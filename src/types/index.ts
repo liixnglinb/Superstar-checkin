@@ -138,6 +138,8 @@ export interface CheckinDetailRet {
 // ===================== 配置 =====================
 
 export interface AppConfig {
+  /** 学期开始日期（'YYYY-MM-DD'，周一为周首的那一周为第 1 周），用于计算教学周；未配置时不显示周数 */
+  semesterStart?: string
   /** 代理地址（如 http://127.0.0.1:7890）；留空或省略则不使用代理。
    *  用于把登录/签到请求走住宅代理，规避数据中心 IP 被学习通风控的问题。 */
   proxy?: string
@@ -274,4 +276,72 @@ export interface NotifyChannel {
   type: 'pushplus' | 'bark' | 'dingtalk' | 'email' | 'telegram' | 'feishu' | 'wecom' | 'serverchan'
   enabled: boolean
   config: Record<string, any>
+}
+
+// ===================== 前端重设计共享类型（桌面 + 移动共用） =====================
+
+/** 主题：light 浅色 / dark 深色 / system 跟随系统 */
+export type Theme = 'light' | 'dark' | 'system'
+
+/** 记录核对状态（全站统一用词，不许另造同义词） */
+export type RecordStatus = '已提醒' | '我已记录' | '待核对'
+
+/** 记录来源：本地记录 ≠ 官方回执；「官方确认」只在真的拿到可信来源时才出现 */
+export type RecordSource = '本人记录' | '官方确认'
+
+/** 提醒权限真实状态：unknown = 还没读到系统值，不许谎称已授权 */
+export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unknown'
+
+export interface Course {
+  courseId: string
+  classId?: string
+  courseName: string
+  teacherName?: string
+  watching?: boolean
+  isRetired?: boolean
+}
+
+export interface TimetableSlot {
+  slot: number
+  label: string
+  startText: string
+  endText: string
+  courseId: string | null
+  courseName?: string
+}
+
+/** 一天的课表：weekday 1=周一 … 7=周日 */
+export interface TimetableDay {
+  weekday: number
+  weekdayName: string
+  slots: TimetableSlot[]
+}
+
+export interface Reminder {
+  id: string
+  courseId: string
+  courseName: string
+  weekday: number
+  slot: number
+  startText: string
+  /** 提前提醒分钟数 */
+  minutesBefore: number
+  enabled: boolean
+  status: RecordStatus
+}
+
+/** 一条出勤记录：本地记录，不等于官方回执 */
+export interface AttendanceRecord {
+  id: string
+  courseId: string
+  courseName: string
+  type: CheckinType
+  /** 签到发生时间戳 */
+  timestamp: number
+  /** 展示用时间，如 '12-06 07:42' */
+  time: string
+  accountName: string
+  status: RecordStatus
+  source: RecordSource
+  note?: string
 }

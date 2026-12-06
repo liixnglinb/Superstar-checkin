@@ -1,22 +1,27 @@
 /**
- * 控制台 UI（软件主界面）—— 深空工作台版
+ * 控制台 UI（软件主界面）—— 课程工作台版（2026-12-06 重设计，见 docs/UI-REDESIGN.md）
  *
- * 设计气质：深空工作台（Deep Desk）—— 中性近黑画布 + 发丝线卡片 + 侧栏三段式 + 页头四要素，
- * 使用低饱和蓝灰强调色，深色为默认主题。契约见主仓库
- * D:/Voyra 个人网站/docs/voyra-suite-design-language.md（套件设计语言 v1）。
+ * 设计气质：安静清楚的课程工作台 —— 日历 / 桌面效率工具的信息密度，字阶、
+ * 对齐、留白做层级；首页最多空间给下一节课和今日时间轴。青绿只用于选中与主要操作。
+ *
+ * 四页：今天（下一节课 + 今日时间轴 + 近期提醒与待核对）/ 课表（周视图 + 监听课程）
+ * / 出勤记录（表格 + 日历 + 核对状态）/ 设置（监听与防风控 / 通知与推送 / 账号管理
+ * / 数据与维护 / 显示 / 日志 / 关于）。日志原来是独立视图，现并入设置页签。
+ *
+ * 诚实性：没有任何官方回查出勤结果的接口 —— 本地记录一律标「待核对」，
+ * 「官方确认」只在有可信来源时才出现；演示模式（UI_DEMO=1）的数据标「演示数据」。
  *
  * 三条重构原则：
  *   1. 状态透明，责任清楚 —— 引擎状态 / 网络与凭据健康 / 课表时段命中，分层级展现；
  *   2. 零依赖自绘 —— 严守 SSR 模板字符串架构，图表与进度环一律轻量内联 SVG 计算；
  *   3. 无缝无障碍与动效克制 —— 过渡收敛在 120~240ms，优先 transform/opacity，完整支持 reduced-motion。
  *
- * 结构（模块 1-14）：
+ * 结构：
  *   · 布局框架：无边框自绘标题栏 + 左侧导航 + 侧栏「引擎心脏监视器」
- *   · 总览：统计方块 + 内联 SVG 趋势图 + 账号/最近活动双栏
- *   · 课程：状态 Pill 语义闭环 + 乐观开关
- *   · 课表：5×8 网格 + 完整度进度
- *   · 历史：类型/结果筛选 + 紧凑流水
- *   · 日志：级别过滤 + 自动滚屏锁
+ *   · 今天：下一节课 Hero + 今日时间轴 + 近期提醒与待核对
+ *   · 课表：5×8 网格 + 完整度进度 + 监听课程表
+ *   · 出勤记录：类型/结果/核对筛选 + 紧凑流水 + 签到日历
+ *   · 日志（设置页签）：级别过滤 + 自动滚屏锁
  *   · 设置：分组卡片 + 危险区隔离
  *   · 二维码签到弹窗 / 手机上传页（dingtalk-server）
  *
@@ -49,16 +54,68 @@ import {
   ICONS,
   esc,
   modeText,
-  renderStatCard,
-  renderTrendSvg,
-  renderRecentRows,
   renderCourseRow,
-  renderAccountRow,
+  fmtTime,
+  isSuccess,
+  VOYRA_COMPONENTS_CSS,
 } from './components'
+
+/**
+ * 每门课的固定配色（名称与颜色各处一致的依据）：
+ * 按课程名哈希 → 8 色 muted 调色板，只用于名称前的圆点，不承载文字。
+ * 用课程名而不用 courseId：出勤记录里只有课程名，名哈希才能让今天页 /
+ * 时间轴 / 课表卡片 / 出勤记录表 / 课程详情的同一门课颜色完全一致。
+ * 桌面与移动共用这一份映射（客户端 courseColor 与之一致）。
+ */
+const COURSE_COLORS = ['var(--course-0)', 'var(--course-1)', 'var(--course-2)', 'var(--course-3)', 'var(--course-4)', 'var(--course-5)', 'var(--course-6)', 'var(--course-7)']
+export function courseColorHex(courseName: string): string {
+  const s = String(courseName ?? '')
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
+  return COURSE_COLORS[h % COURSE_COLORS.length]
+}
+export function courseDot(courseName: string): string {
+  return `<span class="course-dot" style="background:${courseColorHex(courseName)}" aria-hidden="true"></span>`
+}
+
+/**
+ * 核对状态胶囊：本地记录一律「待核对」——没有任何官方回查出勤结果的接口，
+ * 「官方确认」只在有可信来源给出实际结果时才出现，平时不渲染。
+ */
+export function verifyPillHtml(): string {
+  return '<span class="verify-pill"><span class="pill-dot"></span><span class="pill-text">待核对</span></span>'
+}
+
+/**
+ * 今天页右侧「近期提醒与待核对记录」SSR 行：表头是 时间 / 课程 / 结果 / 核对，
+ * 行必须与表头对齐（旧实现复用 4 列的 renderRecentRows，类型列错位到结果列下）。
+ * 来源一律是本软件本地保存的记录，核对一律「待核对」。
+ */
+export function renderTodayRecentRows(recent: Array<any>): string {
+  const list = recent || []
+  if (!list.length) return '<tr><td colspan="4" class="cell-empty">还没有签到记录</td></tr>'
+  return list.map((r: any) => {
+    const ok = isSuccess(r.result)
+    const badge = ok
+      ? '<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">成功</span></span>'
+      : '<span class="status-pill is-err"><span class="pill-dot"></span><span class="pill-text">失败</span></span>'
+    return `
+      <tr>
+        <td class="cell-sub" data-label="时间">${esc(fmtTime(r.timestamp))}</td>
+        <td class="cell-main" data-label="课程">${courseDot(r.courseName || '未知课程')}${esc(r.courseName || '未知课程')}</td>
+        <td class="cell-sub" data-label="结果">${badge}</td>
+        <td class="cell-sub" data-label="核对">${verifyPillHtml()}</td>
+      </tr>`
+  }).join('')
+}
 
 export interface ConsoleStatus {
   version?: string
   mode?: string
+  /** 演示模式：true 时页面展示演示数据并标「演示数据」 */
+  demo?: boolean
+  /** 学期开始日期（YYYY-MM-DD），前端据此算教学周；未配置为空 */
+  semesterStart?: string
   pollInterval?: number
   /** 当前实际轮询间隔（毫秒，上课时段会加密；未下发时用 pollInterval） */
   pollEffectiveIntervalMs?: number
@@ -161,19 +218,6 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
   // 引擎心跳文案
   const engineState = accountsEmpty ? '未配置账号' : status.cookieValid === false ? '登录异常' : !listeningOn ? '已暂停监听' : '后台监听运转中'
   const engineTone = accountsEmpty || status.cookieValid === false ? 'is-warn' : !listeningOn ? 'is-idle' : 'is-running'
-
-  // ---------- 总览：统计方块 ----------
-  const statCards = [
-    renderStatCard({ label: '监控课程', value: courses.length, sub: `当前监听 ${status.listeningCount ?? courses.length} 门`, icon: ICONS.courses, tone: 'brand' }),
-    renderStatCard({ label: '累计记录', value: status.recordCount ?? 0, sub: `今日 ${todayStats.total} 条`, icon: ICONS.history, tone: 'neutral' }),
-    renderStatCard({ label: '签到成功', value: status.successCount ?? 0, sub: `成功率 ${successRate}`, icon: ICONS.check, tone: 'ok' }),
-    renderStatCard({ label: '签到失败', value: status.failCount ?? 0, sub: todayStats.fail > 0 ? `今日失败 ${todayStats.fail}` : '暂无失败', icon: ICONS.x, tone: 'err' }),
-  ].join('')
-
-  // ---------- 总览：账号运行卡片 ----------
-  const accountCards = accounts.length
-    ? accounts.map((a, i) => renderAccountRow(a, { primary: i === 0 })).join('')
-    : `<div class="empty"><p>未配置账号</p><p class="empty-sub">首次使用请在"设置"页填写你的学习通账号（支持多用户各自登录）</p><a class="btn btn-secondary" href="#settings">去配置账号</a></div>`
 
   // ---------- 课程行 ----------
   const courseRows = courses.length
@@ -333,6 +377,21 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
     </div>
 
     <div class="settings-pane" data-pane="notify">
+    <!-- 桌面通知真实状态：Electron Notification.isSupported() + 系统级开关说明，不谎称已授权 -->
+    <div class="card settings-card">
+      <div class="card-head">
+        <div><h3 class="card-title">桌面通知状态</h3><p class="card-desc">这里显示的是系统实际给出的状态，不是软件自己的开关</p></div>
+        <span class="status-chip" id="notifyStatusChip">读取中…</span>
+      </div>
+      <div class="card-body">
+        <p class="form-help" id="notifyStatusBody" style="font-size:var(--text-sm);color:var(--ink-secondary);line-height:1.7;margin:0">正在读取通知状态…</p>
+        <p class="form-help" id="notifyStatusHint" style="margin-top:8px"></p>
+      </div>
+      <div class="card-foot">
+        <button class="btn btn-secondary" id="notifyStatusRefresh">${ICONS.refresh}<span>重新读取状态</span></button>
+        <span class="cfg-msg">测试通知在下方「推送通知与免打扰」卡片里发送。</span>
+      </div>
+    </div>
     <!-- 区域 2：钉钉群图通道 -->
     <div class="card settings-card">
       <div class="card-head">
@@ -462,6 +521,60 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
         <button class="btn btn-danger" id="dangerClearHistoryBtn">${ICONS.trash}<span>清空全部签到记录</span></button>
         <span class="cfg-msg" id="cfgMsg"></span>
       </div>
+    </div>
+    </div>
+
+    <div class="settings-pane" data-pane="display">
+    <!-- 显示：主题与教学周 -->
+    <div class="card settings-card">
+      <div class="card-head">
+        <div><h3 class="card-title">显示</h3><p class="card-desc">主题立即生效；学期开始日期保存后，「今天」页顶部显示教学周</p></div>
+      </div>
+      <div class="card-body form-grid">
+        <div class="form-item">
+          <label class="form-label">主题</label>
+          <div class="input-range-group" role="radiogroup" aria-label="主题">
+            <button type="button" class="btn btn-secondary theme-opt" data-theme-opt="auto">跟随系统</button>
+            <button type="button" class="btn btn-secondary theme-opt" data-theme-opt="light">浅色</button>
+            <button type="button" class="btn btn-secondary theme-opt" data-theme-opt="dark">深色</button>
+          </div>
+          <span class="form-help">跟随系统时，随操作系统的浅色与深色切换。</span>
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="setSemesterStart">学期开始日期</label>
+          <input class="field-input" id="setSemesterStart" type="date" value="${esc(status.semesterStart || '')}" style="max-width:220px">
+          <span class="form-help">用于计算「今天」页顶部的教学周（周一为周首，开始那一周为第 1 周）。留空则不显示周数。</span>
+        </div>
+      </div>
+      <div class="card-foot">
+        <button class="btn btn-primary" id="displaySaveBtn">保存显示设置</button>
+        <span class="cfg-msg" id="displayMsg"></span>
+      </div>
+    </div>
+    </div>
+
+    <div class="settings-pane" data-pane="logs">
+    <!-- 日志：级别过滤 + 自动滚屏锁 -->
+    <div class="card">
+      <div class="log-toolbar">
+        <div class="log-levels" role="tablist" aria-label="日志级别筛选">
+          <button class="log-lvl-btn active" data-level="all">ALL</button>
+          <button class="log-lvl-btn" data-level="debug">DEBUG</button>
+          <button class="log-lvl-btn" data-level="info">INFO</button>
+          <button class="log-lvl-btn" data-level="warn">WARN</button>
+          <button class="log-lvl-btn" data-level="error">ERROR</button>
+        </div>
+        <div class="toolbar-actions">
+          <span class="cell-sub" id="logFile">自动刷新 · 最近 200 行</span>
+          <a class="btn btn-secondary btn-sm" href="/api/logs/export${qs}" download="app.log">${ICONS.download}<span>导出日志</span></a>
+          <button class="btn btn-secondary btn-sm" id="logRefreshBtn">${ICONS.refresh}<span>刷新日志</span></button>
+        </div>
+      </div>
+      <div class="log-scroll">
+        <div class="log-box" id="logBox"><div class="log-empty">加载中…</div></div>
+        <button class="log-pin" id="logPinBtn" type="button">↓ 滚动至最新</button>
+      </div>
+      <div class="card-foot"><span class="cfg-msg" id="logMsg"></span></div>
     </div>
     </div>`
 
@@ -697,6 +810,9 @@ button{font-family:inherit}
 
 /* ===== 表格 ===== */
 .data-table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
+/* 表格横向滚动容器：窄列里表内容再宽也不会把卡片撑出视口，列在容器内可滚到；
+   表本身按容器宽排布（课程名可换行），只在最小内容宽仍超栏宽时才出现横向滚动。 */
+.table-scroll{overflow-x:auto;min-width:0}
 .data-table th{text-align:left;padding:10px var(--sp-5);font-size:var(--text-xs);font-weight:600;color:var(--ink-secondary);border-bottom:1px solid var(--line-dim);background:var(--bg-surface-sub);letter-spacing:.02em;white-space:nowrap}
 .data-table td{padding:11px var(--sp-5);border-bottom:1px solid var(--line-dim);vertical-align:middle}
 .data-table tr:last-child td{border-bottom:none}
@@ -926,6 +1042,15 @@ button{font-family:inherit}
 .qr-mobile-url .cell-mono{flex:1;min-width:0;word-break:break-all;line-height:1.5}
 .qr-mobile-hint{font-size:var(--text-xs);color:var(--ink-tertiary);margin-top:var(--sp-2);line-height:1.6}
 .qr-mobile-warn{font-size:var(--text-xs);color:var(--status-warn-ink);background:var(--status-warn-bg);border-radius:var(--r-xs);padding:8px 10px;margin-top:var(--sp-2);line-height:1.65}
+.qr-share{margin-top:var(--sp-4);padding:var(--sp-3);border:1px solid var(--line-dim);border-radius:var(--r-md);background:var(--bg-surface-sub)}
+.qr-share-desc{font-size:var(--text-xs);color:var(--ink-secondary);margin:0 0 var(--sp-2);line-height:1.65}
+.qr-share-actions{margin-top:var(--sp-2)}
+.qr-share-empty{font-size:var(--text-xs);color:var(--ink-tertiary);line-height:1.6;margin-bottom:var(--sp-2)}
+.share-row{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) 0;border-top:1px solid var(--line-dim)}
+.share-row:first-child{border-top:none}
+.share-row-main{flex:1;min-width:0}
+.share-row-name{font-size:var(--text-sm);font-weight:600;color:var(--ink-primary)}
+.share-row-sub{font-size:var(--text-xs);color:var(--ink-secondary);margin-top:2px;word-break:break-all;line-height:1.5}
 
 /* ===== 拖拽遮罩 ===== */
 .drag-mask{position:fixed;inset:0;z-index:999;display:none;align-items:center;justify-content:center;background:rgba(87,129,160,.09);pointer-events:none}
@@ -1048,8 +1173,80 @@ button{font-family:inherit}
   .stat-box-val{font-size:var(--text-lg)}
   .app-main{padding-left:var(--sp-3);padding-right:var(--sp-3)}
 }
+/* ===== 今天页（课程工作台首屏） ===== */
+.today-date-bar{display:flex;align-items:center;gap:var(--sp-3);margin-bottom:var(--sp-5);flex-wrap:wrap}
+.today-date{flex:1;min-width:0;text-align:center}
+.today-date-main{display:block;font-size:var(--text-md);font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.today-date-sub{display:block;font-size:var(--text-xs);color:var(--ink-tertiary);margin-top:2px}
+.today-date-sub a{color:var(--brand-600)}
+.today-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:var(--sp-5);align-items:start}
+.today-main{min-width:0;display:flex;flex-direction:column}
+.today-side{min-width:0;display:flex;flex-direction:column}
+/* P2-1：1440px 下右栏只有 340px，四列表最小内容宽会把卡片撑出视口裁掉「核对」列；
+   卡片允许收缩到栏宽，单元格横向内边距收窄（20px→8px），仍不够时表在容器内横向滚动。 */
+.today-side .card{min-width:0}
+.today-side .data-table th,.today-side .data-table td{padding-left:var(--sp-2);padding-right:var(--sp-2)}
+@media (max-width:1120px){.today-grid{grid-template-columns:1fr}}
+.next-class-card{border-color:var(--brand-100)}
+.nc-kicker{font-size:var(--text-2xs);font-weight:600;color:var(--brand-600);letter-spacing:.04em;margin-bottom:6px}
+.nc-name{font-size:var(--text-xl);font-weight:600;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
+.nc-time{font-size:var(--text-lg);font-weight:600;font-variant-numeric:tabular-nums;margin-top:6px}
+.nc-meta{font-size:var(--text-sm);color:var(--ink-secondary);margin-top:4px;overflow-wrap:anywhere}
+.nc-actions{display:flex;gap:var(--sp-2);margin-top:var(--sp-4);flex-wrap:wrap}
+.nc-empty{padding:var(--sp-5) 0;text-align:center}
+.nc-empty .t{font-size:var(--text-md);font-weight:600}
+.nc-empty .s{font-size:var(--text-sm);color:var(--ink-secondary);margin-top:6px;line-height:1.7}
+.tl{list-style:none;margin:0;padding:0}
+.tl-item{display:flex;gap:var(--sp-4);padding:var(--sp-3) 0;border-bottom:1px solid var(--line-dim);align-items:flex-start}
+.tl-item:last-child{border-bottom:none}
+.tl-time{flex:none;width:118px;font-size:var(--text-sm);font-variant-numeric:tabular-nums;color:var(--ink-secondary);line-height:1.5;padding-top:1px}
+.tl-body{flex:1;min-width:0}
+.tl-name{font-size:var(--text-base);font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.tl-sub{font-size:var(--text-xs);color:var(--ink-secondary);margin-top:2px;overflow-wrap:anywhere}
+.tl-item.is-now{background:var(--brand-50);margin:0 calc(var(--sp-4) * -1);padding-left:var(--sp-4);padding-right:var(--sp-4);border-radius:var(--r-md)}
+.tl-item.is-next .tl-name{color:var(--brand-600)}
+/* 核对状态：文字 + 语义色，不只靠颜色 */
+.verify-pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:var(--r-full);font-size:var(--text-2xs);font-weight:600;white-space:nowrap;background:var(--status-warn-bg);border:1px solid var(--status-warn-line);color:var(--status-warn-ink)}
+.verify-pill.official{background:var(--status-ok-bg);border-color:var(--status-ok-line);color:var(--status-ok-ink)}
+.verify-pill .pill-dot{width:6px;height:6px;border-radius:50%;background:var(--status-warn-dot);flex-shrink:0}
+.verify-pill.official .pill-dot{background:var(--status-ok-dot)}
+/* 诚实说明条（出勤记录页顶） */
+.honesty-note{padding:var(--sp-4) var(--sp-5);margin-bottom:var(--sp-5);border:1px solid var(--status-warn-line);border-radius:var(--r-lg);background:var(--status-warn-bg);font-size:var(--text-sm);line-height:1.7;color:var(--ink-secondary)}
+.honesty-note b{color:var(--ink-primary)}
+/* 演示数据标记 */
+.demo-chip{background:var(--status-warn-bg)!important;border-color:var(--status-warn-line)!important;color:var(--status-warn-ink)!important}
+/* 主题三档按钮激活态 */
+.theme-opt.active{background:var(--brand-100);border-color:var(--brand-600);color:var(--brand-600)}
+/* 每门课的固定配色圆点（与名称一起出现，各处同一门课同一颜色） */
+.course-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px;flex-shrink:0}
+/* 出勤记录：日期 + 课程筛选行（筛选入口在没有记录时也保留） */
+.hist-filters{display:flex;align-items:flex-end;gap:var(--sp-3);flex-wrap:wrap;padding:var(--sp-3) var(--sp-5);border-bottom:1px solid var(--line-dim)}
+.hist-filter-item{display:flex;flex-direction:column;gap:4px;font-size:var(--text-xs);font-weight:600;color:var(--ink-secondary)}
+.hist-filter-item .field-input{height:32px;min-width:170px}
+/* 下一节课卡片：提醒状态行（文字 + 胶囊，不只靠颜色） */
+.nc-status{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3);font-size:var(--text-sm);color:var(--ink-secondary)}
+.nc-warn{margin-top:var(--sp-3);font-size:var(--text-xs);color:var(--status-warn-ink);background:var(--status-warn-bg);border:1px solid var(--status-warn-line);border-radius:var(--r-sm);padding:8px 10px;line-height:1.6}
+/* 窄窗口：侧栏收窄为图标栏，保住课名、时间与主操作 */
+@media (max-width:900px){
+  .app-sidebar{width:64px;padding:var(--sp-4) var(--sp-2)}
+  .sidebar-brand{padding:0;justify-content:center}
+  .sidebar-brand-name{display:none}
+  .nav-section-label{display:none}
+  .nav-item{justify-content:center;padding:10px 0}
+  .nav-label{display:none}
+  .sidebar-foot-row{justify-content:center}
+  .sidebar-ver{display:none}
+  .theme-toggle span:last-child{display:none}
+  .sidebar-heartbeat{padding:var(--sp-2)}
+  .hb-meta-row{display:none}
+  .hb-state-text{display:none}
+  .hb-status-row{justify-content:center;margin-bottom:0}
+  .app-main{padding:var(--sp-4)}
+  .tl-time{width:96px}
+}
 
 ${VOYRA_UI_CSS}
+${VOYRA_COMPONENTS_CSS}
 </style>
 </head>
 <body>
@@ -1070,6 +1267,7 @@ ${VOYRA_UI_CSS}
       <span class="status-chip ${status.dingtalkStreamConnected ? 'ok' : status.dingtalkStreamEnabled ? 'warn' : ''}" id="chipDing"${status.dingtalkStreamEnabled ? '' : ' style="display:none"'}>${status.dingtalkStreamConnected ? '钉钉通道' : '钉钉连接中'}</span>
       <button type="button" class="status-chip pulse-orange" id="chipQr"${status.qrPending ? '' : ' style="display:none"'}>有二维码待签</button>
       <button type="button" class="status-chip chip-update" id="chipUpdate" style="display:none" title="有新版本可用，点击查看">有新版本</button>
+      <span class="status-chip demo-chip" id="demoChip"${status.demo ? '' : ' style="display:none"'}>演示数据</span>
     </div>
     <div class="titlebar-controls no-drag">
       <button class="win-btn" id="btnMin" title="最小化" aria-label="最小化">${ICONS.winMin}</button>
@@ -1090,19 +1288,10 @@ ${VOYRA_UI_CSS}
       </div>
       <nav class="nav-groups" id="nav" aria-label="主功能导航">
         <div class="nav-section">
-          <div class="nav-section-label">工作台</div>
-          <button class="nav-item active" data-view="overview" aria-current="page">${ICONS.appMark.replace('class="app-mark"', 'class="nav-icon app-mark"')}<span class="nav-label">总览</span></button>
-          <button class="nav-item" data-view="courses">${ICONS.courses.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">课程清单</span></button>
-          <button class="nav-item" data-view="schedule">${ICONS.calendar.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">课表扫描</span></button>
-        </div>
-        <div class="nav-section">
-          <div class="nav-section-label">档案</div>
-          <button class="nav-item" data-view="history">${ICONS.history.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">历史记录</span></button>
-          <button class="nav-item" data-view="logs">${ICONS.log.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">实时日志</span></button>
-        </div>
-        <div class="nav-section">
-          <div class="nav-section-label">系统</div>
-          <button class="nav-item" data-view="settings">${ICONS.settings.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">运行设置</span></button>
+          <button class="nav-item active" data-view="today" aria-current="page">${ICONS.calendar.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">今天</span></button>
+          <button class="nav-item" data-view="schedule">${ICONS.courses.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">课表</span></button>
+          <button class="nav-item" data-view="history">${ICONS.history.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">出勤记录</span></button>
+          <button class="nav-item" data-view="settings">${ICONS.settings.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">设置</span></button>
         </div>
       </nav>
 
@@ -1130,9 +1319,9 @@ ${VOYRA_UI_CSS}
     <main class="app-main" id="mainContentScroll">
       <div class="page-head">
         <div>
-          <div class="page-crumb" aria-label="面包屑"><span id="crumbRoot">工作台</span><span class="crumb-sep">/</span><span class="crumb-page" id="crumbPage">总览</span></div>
-          <div class="page-title" id="pageTitle">总览</div>
-          <div class="page-sub" id="pageSub">自动监听签到活动，发现后自动完成签到</div>
+          <div class="page-crumb" aria-label="面包屑"><span id="crumbRoot">课程工作台</span><span class="crumb-sep">/</span><span class="crumb-page" id="crumbPage">今天</span></div>
+          <div class="page-title" id="pageTitle">今天</div>
+          <div class="page-sub" id="pageSub">下一节课、今日时间轴与待核对记录</div>
         </div>
         <div class="top-actions">
           <button type="button" class="btn btn-primary" id="btnQrModal" aria-label="打开二维码上传与签到">${ICONS.qr}<span>二维码签到</span></button>
@@ -1145,64 +1334,47 @@ ${VOYRA_UI_CSS}
         <span class="sr-only" id="serviceAnnouncement" role="status" aria-live="polite"></span>
       </section>
 
-      <!-- ===== 总览（模块 2） ===== -->
-      <section class="view active" data-view="overview" id="panel-overview">
-        <div class="stats-grid">${statCards}</div>
-        <div id="trendChart">${renderTrendSvg(status.trend || [])}</div>
-        <div class="overview-lower-grid">
-          <div class="card">
-            <div class="card-head"><div><h3 class="card-title">账号</h3><p class="card-desc">多账号独立运行</p></div></div>
-            <div id="accountsBox">${accountCards}</div>
-          </div>
-          <div class="card">
-            <div class="card-head"><div><h3 class="card-title">最近活动</h3><p class="card-desc">自动签到 · 失败自动重试</p></div></div>
-            <table class="data-table">
-              <thead><tr><th>时间</th><th>课程</th><th>类型</th><th>结果</th></tr></thead>
-              <tbody id="recentBody">${renderRecentRows(recent)}</tbody>
-            </table>
-          </div>
+      <!-- ===== 今天：下一节课 + 今日时间轴 + 近期提醒与待核对 ===== -->
+      <section class="view active" data-view="today" id="panel-today">
+        <div class="today-date-bar">
+          <button type="button" class="btn btn-secondary btn-sm" id="todayPrev" aria-label="前一天">‹ 前一天</button>
+          <div class="today-date" id="todayDateLine"><span class="today-date-main" id="todayDateMain">—</span><span class="today-date-sub" id="todayDateSub"></span></div>
+          <button type="button" class="btn btn-secondary btn-sm" id="todayNext" aria-label="后一天">后一天 ›</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="todayReset">回到今天</button>
         </div>
-        <div class="card">
-          <div class="card-head"><div><h3 class="card-title">各账号签到统计</h3><p class="card-desc">按历史记录实时统计</p></div></div>
-          <div class="acct-stat-row" id="acctStatsBox"><div class="cell-empty" style="padding:16px 0">加载中…</div></div>
-        </div>
-      </section>
-
-      <!-- ===== 课程（模块 3） ===== -->
-      <section class="view" data-view="courses" id="panel-courses">
-        <div class="card">
-          <div class="card-head">
-            <div><h3 class="card-title">监控课程</h3><p class="card-desc" id="courseCount">${courses.length} 门 · 轮询发现签到活动</p></div>
+        <div class="today-grid">
+          <div class="today-main">
+            <div class="card next-class-card" id="nextClassCard">
+              <div class="card-body" id="nextClassBody"><div class="cell-empty" style="padding:24px 0">正在读取今日课表…</div></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3 class="card-title">今日时间轴</h3><p class="card-desc" id="todayTimelineDesc">按时间列出当天课程</p></div></div>
+              <div class="card-body" id="todayTimeline"><div class="cell-empty" style="padding:16px 0">正在读取今日课表…</div></div>
+            </div>
           </div>
-          <div class="watch-bar">
-            <button class="btn ${listeningOn ? 'btn-secondary' : 'btn-primary'}" id="listenToggleBtn">${listeningOn ? '⏸ 停止监听' : '▶ 开启监听'}</button>
-            <button class="btn btn-secondary" id="scanNowBtn">⚡ 立即扫描一次</button>
-            <span id="listenState" class="cell-sub">${listeningOn ? `正在监听 ${status.listeningCount ?? courses.length} 门课程` : '已停止监听（不会发送任何轮询请求，二维码上传仍可用）'}</span>
+          <div class="today-side">
+            <div class="card">
+              <div class="card-head"><div><h3 class="card-title">今日统计</h3><p class="card-desc">按本地记录实时统计</p></div></div>
+              <div class="stat-row" id="todayStatsRow">
+                <div class="stat-card"><div class="stat-num" id="todayTotal">—</div><div class="stat-label">今日记录</div></div>
+                <div class="stat-card"><div class="stat-num" id="todaySuccess">—</div><div class="stat-label">成功</div></div>
+                <div class="stat-card"><div class="stat-num" id="todayFail">—</div><div class="stat-label">失败</div></div>
+                <div class="stat-card"><div class="stat-num" id="weekPending">—</div><div class="stat-label">本周待核对</div></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3 class="card-title">近期提醒与待核对记录</h3><p class="card-desc">本地记录尚未与官方出勤结果核对</p></div></div>
+              <div class="table-scroll"><table class="data-table">
+                <thead><tr><th>时间</th><th>课程</th><th>结果</th><th>核对</th></tr></thead>
+                <tbody id="recentBody">${renderTodayRecentRows(recent)}</tbody>
+              </table></div>
+              <div class="card-foot"><a class="btn btn-secondary btn-sm" href="#history">查看全部出勤记录</a></div>
+            </div>
           </div>
-          <div class="watch-bar">
-            扫描严格按课表进行（只在周一~周五 07:30–12:30、14:00–21:00 的对应节次查对应课程）。课表之外临时想确认有没有新签到，点「⚡ 立即扫描一次」——它会立刻查一遍全部课程，不受课表限制。
-          </div>
-          <table class="data-table">
-            <thead><tr><th>课程</th><th>签到时段</th><th>状态</th><th style="text-align:right">监听</th></tr></thead>
-            <tbody id="coursesBody">${courseRows}</tbody>
-          </table>
-          <div class="card-foot">
-            <button class="btn btn-primary" id="watchSaveBtn">保存并立即生效</button>
-            <button class="btn btn-secondary" id="coursesResetBtn">全部恢复监听</button>
-            <button class="btn btn-secondary" id="refreshCoursesBtn">${ICONS.refresh}<span>重新拉取课程列表</span></button>
-            <span class="cfg-msg" id="watchMsg"></span>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-head"><div><h3 class="card-title">课程签到统计</h3><p class="card-desc">按历史记录实时统计</p></div></div>
-          <table class="data-table">
-            <thead><tr><th>课程</th><th>签到成功</th><th>签到失败</th><th>成功率</th></tr></thead>
-            <tbody id="courseStatsBody"></tbody>
-          </table>
         </div>
       </section>
 
-      <!-- ===== 课表（模块 4） ===== -->
+      <!-- ===== 课表（周视图 + 监听课程） ===== -->
       <section class="view" data-view="schedule" id="panel-schedule">
         <div class="card">
           <div class="tt-toolbar">
@@ -1255,10 +1427,41 @@ ${VOYRA_UI_CSS}
           <div class="card-head"><div><h3 class="card-title">课程列表</h3><p class="card-desc">点击卡片切换监听状态</p></div></div>
           <div class="course-grid" id="scheduleGrid"><div class="grid-empty">加载中...</div></div>
         </div>
+        <div class="card">
+          <div class="card-head">
+            <div><h3 class="card-title">监控课程</h3><p class="card-desc" id="courseCount">${courses.length} 门 · 轮询发现签到活动</p></div>
+          </div>
+          <div class="watch-bar">
+            <button class="btn ${listeningOn ? 'btn-secondary' : 'btn-primary'}" id="listenToggleBtn">${listeningOn ? '⏸ 停止监听' : '▶ 开启监听'}</button>
+            <button class="btn btn-secondary" id="scanNowBtn">⚡ 立即扫描一次</button>
+            <span id="listenState" class="cell-sub">${listeningOn ? `正在监听 ${status.listeningCount ?? courses.length} 门课程` : '已停止监听（不会发送任何轮询请求，二维码上传仍可用）'}</span>
+          </div>
+          <div class="watch-bar">
+            扫描严格按课表进行（只在周一~周五 07:30–12:30、14:00–21:00 的对应节次查对应课程）。课表之外临时想确认有没有新签到，点「⚡ 立即扫描一次」——它会立刻查一遍全部课程，不受课表限制。
+          </div>
+          <table class="data-table">
+            <thead><tr><th>课程</th><th>签到时段</th><th>状态</th><th style="text-align:right">监听</th></tr></thead>
+            <tbody id="coursesBody">${courseRows}</tbody>
+          </table>
+          <div class="card-foot">
+            <button class="btn btn-primary" id="watchSaveBtn">保存并立即生效</button>
+            <button class="btn btn-secondary" id="coursesResetBtn">全部恢复监听</button>
+            <button class="btn btn-secondary" id="refreshCoursesBtn">${ICONS.refresh}<span>重新拉取课程列表</span></button>
+            <span class="cfg-msg" id="watchMsg"></span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h3 class="card-title">课程签到统计</h3><p class="card-desc">按历史记录实时统计</p></div></div>
+          <table class="data-table">
+            <thead><tr><th>课程</th><th>签到成功</th><th>签到失败</th><th>成功率</th></tr></thead>
+            <tbody id="courseStatsBody"></tbody>
+          </table>
+        </div>
       </section>
 
-      <!-- ===== 历史（模块 5） ===== -->
+      <!-- ===== 出勤记录 ===== -->
       <section class="view" data-view="history" id="panel-history">
+        <div class="honesty-note" role="note">本地记录不等于官方回执：这里的记录是本软件在本地保存的签到结果，尚未与学习通官方出勤结果核对；最终考勤请以学习通官方记录为准。<span id="weekPendingLine"></span></div>
         <div class="card">
           <div class="card-head">
             <div><h3 class="card-title">签到日历</h3><p class="card-desc" id="calTitle">—</p></div>
@@ -1280,53 +1483,37 @@ ${VOYRA_UI_CSS}
               <button class="filter-pill" data-filter="success" role="tab">成功</button>
               <button class="filter-pill" data-filter="fail" role="tab">异常/失败</button>
               <button class="filter-pill" data-filter="qr" role="tab">二维码</button>
+              <button class="filter-pill" data-filter="pending" role="tab">待核对</button>
             </div>
             <div class="toolbar-actions">
               <span class="cell-sub" id="historyCount"></span>
-              <a class="btn btn-secondary btn-sm" href="/api/history/export${qs}" download="checkin-history.csv">${ICONS.download}<span>导出 CSV</span></a>
+              <button class="btn btn-ghost btn-sm" id="clearFilterBtn">清空筛选</button>
+              <a class="btn btn-secondary btn-sm" id="historyExportBtn" href="/api/history/export${qs}" download="checkin-history.csv">${ICONS.download}<span>导出 CSV</span></a>
               <button class="btn btn-secondary btn-sm btn-danger-hover" id="clearHistoryBtn">${ICONS.trash}<span>清空记录</span></button>
             </div>
           </div>
+          <div class="hist-filters" role="group" aria-label="按日期与课程筛选">
+            <label class="hist-filter-item"><span>日期</span><input class="field-input" id="histDate" type="date" aria-label="按日期筛选"></label>
+            <label class="hist-filter-item"><span>课程</span><select class="field-input" id="histCourse" aria-label="按课程筛选"><option value="">全部课程</option></select></label>
+            <span class="form-help" id="histFilterHint">日期与课程可与上方状态筛选叠加使用</span>
+          </div>
           <table class="data-table">
-            <thead><tr><th>时间</th><th>课程</th><th>类型</th><th>结果</th></tr></thead>
-            <tbody id="historyBody">${renderRecentRows(recent)}</tbody>
+            <thead><tr><th>时间</th><th>课程</th><th>类型</th><th>结果</th><th>来源</th><th>核对</th></tr></thead>
+            <tbody id="historyBody"><tr><td colspan="6" class="cell-empty">正在加载出勤记录…</td></tr></tbody>
           </table>
           <div class="card-foot"><span class="cfg-msg" id="historyMsg"></span></div>
         </div>
       </section>
 
-      <!-- ===== 日志（模块 6） ===== -->
-      <section class="view" data-view="logs" id="panel-logs">
-        <div class="card">
-          <div class="log-toolbar">
-            <div class="log-levels" role="tablist" aria-label="日志级别筛选">
-              <button class="log-lvl-btn active" data-level="all">ALL</button>
-              <button class="log-lvl-btn" data-level="debug">DEBUG</button>
-              <button class="log-lvl-btn" data-level="info">INFO</button>
-              <button class="log-lvl-btn" data-level="warn">WARN</button>
-              <button class="log-lvl-btn" data-level="error">ERROR</button>
-            </div>
-            <div class="toolbar-actions">
-              <span class="cell-sub" id="logFile">自动刷新 · 最近 200 行</span>
-              <a class="btn btn-secondary btn-sm" href="/api/logs/export${qs}" download="app.log">${ICONS.download}<span>导出日志</span></a>
-              <button class="btn btn-secondary btn-sm" id="logRefreshBtn">${ICONS.refresh}<span>刷新日志</span></button>
-            </div>
-          </div>
-          <div class="log-scroll">
-            <div class="log-box" id="logBox"><div class="log-empty">加载中…</div></div>
-            <button class="log-pin" id="logPinBtn" type="button">↓ 滚动至最新</button>
-          </div>
-          <div class="card-foot"><span class="cfg-msg" id="logMsg"></span></div>
-        </div>
-      </section>
-
-      <!-- ===== 设置（模块 7 · 二级分类用下划线 Tab） ===== -->
+      <!-- ===== 设置（二级分类用下划线 Tab） ===== -->
       <section class="view" data-view="settings" id="panel-settings">
         <div class="settings-tabs" role="tablist" aria-label="设置分类">
           <button type="button" class="settings-tab active" data-pane="guard" role="tab" aria-selected="true">监听与防风控</button>
           <button type="button" class="settings-tab" data-pane="notify" role="tab" aria-selected="false">通知与推送</button>
           <button type="button" class="settings-tab" data-pane="account" role="tab" aria-selected="false">账号管理</button>
           <button type="button" class="settings-tab" data-pane="data" role="tab" aria-selected="false">数据与维护</button>
+          <button type="button" class="settings-tab" data-pane="display" role="tab" aria-selected="false">显示</button>
+          <button type="button" class="settings-tab" data-pane="logs" role="tab" aria-selected="false">日志</button>
           <button type="button" class="settings-tab" data-pane="about" role="tab" aria-selected="false">关于</button>
         </div>
         ${settingsCards}
@@ -1387,7 +1574,7 @@ ${VOYRA_UI_CSS}
   <pre id="updHoverBody">—</pre>
 </div>
 
-<div class="modal-mask" id="updateModal">
+<div class="modal-mask" id="updateModal" hidden>
   <div class="modal update-modal">
     <div class="modal-head"><span class="modal-title">${ICONS.update}<span>软件更新</span></span><button class="modal-close" id="updateClose" type="button" aria-label="关闭">${ICONS.x}</button></div>
     <div class="modal-body" style="min-height:110px">
@@ -1405,7 +1592,7 @@ ${VOYRA_UI_CSS}
 </div>
 
 <!-- 免责声明：首次进入软件时显示，同意后进入，不同意退出 -->
-<div class="modal-mask" id="disclaimerModal">
+<div class="modal-mask" id="disclaimerModal" hidden>
   <div class="modal disclaimer-modal">
     <div class="modal-head"><span class="modal-title">${ICONS.shield}<span>免责声明</span></span></div>
     <div class="modal-body">
@@ -1462,7 +1649,7 @@ ${VOYRA_UI_CSS}
 </div>
 
 <!-- 应用内确认/输入对话框（替代系统 confirm 与 prompt） -->
-<div class="modal-mask" id="dialogMask">
+<div class="modal-mask" id="dialogMask" hidden>
   <div class="modal dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
     <div class="modal-head"><span id="dlgTitle">请确认</span><button class="modal-close" id="dlgClose" type="button" aria-label="关闭">${ICONS.x}</button></div>
     <div class="modal-body">
@@ -1478,7 +1665,7 @@ ${VOYRA_UI_CSS}
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <!-- 二维码签到弹窗 -->
-<div class="modal-mask" id="qrModal">
+<div class="modal-mask" id="qrModal" hidden>
   <div class="modal">
     <div class="modal-head">
       <span class="modal-title">${ICONS.qr}<span>二维码签到</span></span>
@@ -1503,6 +1690,19 @@ ${VOYRA_UI_CSS}
           ? `<div class="qr-mobile-warn">当前服务仅监听本机（config.yaml 中 <b>web.host: 127.0.0.1</b>），手机连不上。把该项改为 <b>0.0.0.0</b> 并重启软件后即可用手机访问（已开启 token 鉴权，仅同一 Wi-Fi 可见）。</div>`
           : `<div class="qr-mobile-hint">手机与电脑需连同一 Wi-Fi；地址含访问令牌，请勿发给他人。</div>`}
       </div>
+      <div class="qr-share" id="qrShareSection">
+        <div class="qr-mobile-title">分享给同学</div>
+        <p class="qr-share-desc">只有先识别过的二维码才能分享：IM 检测到活动后，先拍下教室里的二维码完成识别，再创建分享链接发给同学。同学用他自己的超星账号登录签到，不会用到你的账号。链接 10 分钟有效，可随时撤销。</p>
+        <div id="sharePendingList"></div>
+        <div class="qr-share-actions">
+          <button class="btn btn-secondary btn-sm" id="btnSharePickFile" type="button">选择二维码图片创建分享</button>
+          <input type="file" id="shareFileInput" accept="image/*" style="display:none">
+        </div>
+        <div class="qr-status" id="shareStatus"></div>
+        <div id="shareCreated"></div>
+        <div id="shareList"></div>
+        <div class="qr-mobile-hint" id="shareLanNote"></div>
+      </div>
     </div>
     <div class="modal-foot" style="justify-content:flex-start">签到二维码会随时间更新，更新后拖入新码即可</div>
   </div>
@@ -1517,14 +1717,20 @@ ${VOYRA_UI_CSS}
   var API_TOKEN = ${JSON.stringify(token)}
   // 历史详情是否默认折叠（设置页开关，服务端渲染初始值，轮询 render() 再同步）
   var collapseDetails = ${s.collapseSigninDetails ? 'true' : 'false'}
-  var VIEWS = ['overview','courses','schedule','history','logs','settings']
-  var TITLES = {overview:'总览',courses:'课程清单',schedule:'课表扫描',history:'历史记录',logs:'实时日志',settings:'运行设置'}
-  var SUBS = {overview:'自动监听签到活动，发现后自动完成签到',courses:'逐课管控监听范围，状态一眼可辨',schedule:'课表是扫描的唯一依据，请务必填满',history:'签到日历与全部签到记录',logs:'服务运行日志，排查问题时查看',settings:'监听参数、通道与通知配置'}
-  /* 面包屑根分组（与侧栏分组导航一致） */
-  var CRUMB_ROOTS = {overview:'工作台',courses:'工作台',schedule:'工作台',history:'档案',logs:'档案',settings:'系统'}
+  var VIEWS = ['today','schedule','history','settings']
+  var TITLES = {today:'今天',schedule:'课表',history:'出勤记录',settings:'设置'}
+  var SUBS = {today:'下一节课、今日时间轴与待核对记录',schedule:'课表是扫描的唯一依据，请务必填满',history:'本地签到记录 · 尚未与官方出勤结果核对',settings:'提醒、显示、本地数据与关于'}
+  /* 面包屑根分组（与侧栏导航一致） */
+  var CRUMB_ROOTS = {today:'课程工作台',schedule:'课程工作台',history:'课程工作台',settings:'课程工作台'}
   function $(id){return document.getElementById(id)}
   function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
   function fmtTime(ts){if(!ts)return '—';var d=new Date(ts),n=new Date();var hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');if(d.toDateString()===n.toDateString())return '今天 '+hm;var y=new Date(n.getTime()-86400000);if(d.toDateString()===y.toDateString())return '昨天 '+hm;return (d.getMonth()+1)+'月'+d.getDate()+'日 '+hm}
+  /* 每门课固定配色（与服务端 courseColorHex 同一映射，各处同一门课同一颜色） */
+  var COURSE_COLORS=['var(--course-0)','var(--course-1)','var(--course-2)','var(--course-3)','var(--course-4)','var(--course-5)','var(--course-6)','var(--course-7)']
+  function courseColor(id){var s=String(id==null?'':id),h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return COURSE_COLORS[h%COURSE_COLORS.length]}
+  function courseDot(id){return '<span class="course-dot" style="background:'+courseColor(id)+'" aria-hidden="true"></span>'}
+  /* 核对胶囊：本地记录一律「待核对」——没有官方回查接口，「官方确认」只在有可信来源时才出现 */
+  function verifyPill(){return '<span class="verify-pill"><span class="pill-dot"></span><span class="pill-text">待核对</span></span>'}
   function typeText(t){var m={normal:'普通',qr:'二维码',location:'位置'};return m[t]||t}
   function isOk(r){var t=String(r==null?'':r);return !/失败|未确认|未签到|unsuccessful|^failed\\b/i.test(t)&&(/^success(?:\\s|\\[|$)/i.test(t)||/签到成功|您已签到|✅/.test(t))}
   /**
@@ -1569,7 +1775,7 @@ ${VOYRA_UI_CSS}
   // 保存设置等操作会整页刷新，按视图记住滚动位置，刷新后回到原处。
   var appMain = document.querySelector('.app-main')
   var activeView = (location.hash || '').slice(1)
-  if (VIEWS.indexOf(activeView) < 0) activeView = 'overview'
+  if (VIEWS.indexOf(activeView) < 0) activeView = 'today'
   function saveScroll() {
     try { if (appMain) sessionStorage.setItem('cx-scroll-' + activeView, String(appMain.scrollTop || 0)) } catch (e) { }
   }
@@ -1579,7 +1785,9 @@ ${VOYRA_UI_CSS}
   // 离开的面板只负责视觉过渡，不占布局，也不能接收输入；再次切换时立即取消。
   var leavingPanel = null
   var leavingAnimation = null
+  var leavingTimer = null
   function clearLeavingPanel() {
+    if(leavingTimer){clearTimeout(leavingTimer);leavingTimer=null}
     if(leavingAnimation){leavingAnimation.onfinish=null;leavingAnimation.cancel();leavingAnimation=null}
     if(!leavingPanel)return
     leavingPanel.classList.remove('is-leaving')
@@ -1589,7 +1797,7 @@ ${VOYRA_UI_CSS}
     leavingPanel=null
   }
   function show(v){
-    if(VIEWS.indexOf(v)<0)v='overview'
+    if(VIEWS.indexOf(v)<0)v='today'
     if(v!==activeView)saveScroll()
     clearLeavingPanel()
     var previous=document.querySelector('.view.active')
@@ -1607,14 +1815,20 @@ ${VOYRA_UI_CSS}
     if(shouldAnimate){
       leavingAnimation=previous.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-3px)'}],{duration:130,easing:'ease-out'})
       leavingAnimation.onfinish=clearLeavingPanel
+      // P3-1 兜底：隐藏窗口下 WAAPI 时钟不推进，onfinish 可能永远不触发，离场面板
+      // 会以半透明态滞留成重叠帧；250ms（>130ms 动画时长）后强制清理一次。
+      // 正常落定时 clearLeavingPanel 会先清掉本定时器，不会重复清理。
+      leavingTimer=setTimeout(clearLeavingPanel,250)
     }
     document.querySelectorAll('.nav-item').forEach(function(el){el.classList.toggle('active',el.dataset.view===v);el.setAttribute('aria-current',el.dataset.view===v?'page':'false')})
     var pt=$('pageTitle');if(pt)pt.textContent=TITLES[v]
     var ps=$('pageSub');if(ps)ps.textContent=SUBS[v]||''
     var cr=$('crumbPage');if(cr)cr.textContent=TITLES[v]||''
     var crRoot=$('crumbRoot');if(crRoot)crRoot.textContent=CRUMB_ROOTS[v]||'工作台'
-    if(v==='logs')loadLogs()
+    if(v==='today')loadToday()
     if(v==='schedule')loadSchedule()
+    if(v==='history')loadHistory()
+    if(v==='settings'){loadNotifyStatus();if(currentSettingsPane()==='logs')loadLogs()}
     restoreScroll(v)
     // 历史/课表等面板数据是懒加载的，首次恢复时内容还没长高会被 clamp，
     // 渲染完成后再校准一次
@@ -1628,7 +1842,11 @@ ${VOYRA_UI_CSS}
     show(btn.dataset.view)
     if(history.replaceState)history.replaceState(null,'','#'+btn.dataset.view)
   })
-  if(location.hash&&VIEWS.indexOf(location.hash.slice(1))>=0)show(location.hash.slice(1))
+  // 注意：这里不要直接 show(hash 视图)——IIFE 此时尚未执行完，后面
+  // 的 var 初始化（如 historyCache）还未完成，show('today') 会经
+  // loadToday → getHistoryData 读到未初始化的 historyCache 而抛错，
+  // 导致整个 IIFE 中断、poll/loadLogs 都不跑。activeView 已由 hash
+  // 算出，底部 show(activeView) 会在初始化完成后渲染对应视图。
   window.addEventListener('hashchange',function(){var v=location.hash.slice(1);if(VIEWS.indexOf(v)>=0)show(v)})
 
   /* ===== 主题系统（模块 11 · 深空工作台：深色为默认主题） ===== */
@@ -1669,15 +1887,26 @@ ${VOYRA_UI_CSS}
     try{localStorage.setItem('theme_preference',next)}catch(e){}
     applyTheme(next)
     syncThemeToggle()
+    syncThemeOpts()
   })
   syncThemeToggle()
+
+  /* ===== 弹窗统一开关（P0-1）：四处硬编码 .modal-mask 与组件 CSS 的
+     .modal-mask{display:flex}（components.ts）共用一条显示规则，只删 .show
+     关不掉（.show 与否不影响 display:flex）；统一走这里——开 = 去 hidden +
+     加 .show，关 = 加 hidden + 删 .show；X / 点遮罩 / Esc 三路都走同一关法。
+     hidden 自带 [hidden]{display:none!important} 兜底，.show 仅作“正打开着”的状态位。 */
 
   /* ===== 免责声明 ===== */
   function ensureDisclaimer(){
     var box=$('disclaimerModal');if(!box)return
-    apiFetch('/api/disclaimer').then(function(r){return r.json()}).then(function(d){if(!d.accepted)box.classList.add('show')}).catch(function(){box.classList.add('show')})
+    apiFetch('/api/disclaimer').then(function(r){return r.json()}).then(function(d){if(!d.accepted)showMask(box)}).catch(function(){showMask(box)})
   }
-  function closeDisclaimer(){var box=$('disclaimerModal');if(box)box.classList.remove('show')}
+  function closeDisclaimer(){var box=$('disclaimerModal');if(box)hideMask(box)}
+  // showMask/hideMask 定义放在免责声明段内（而非段前），因为 disclaimer.test.js
+  // 会把本段源码单独截出来 eval；函数声明在整段 IIFE 内提升，段外调用方照常可用。
+  function showMask(el){if(!el)return;el.hidden=false;el.classList.add('show')}
+  function hideMask(el){if(!el)return;el.hidden=true;el.classList.remove('show')}
   var disAgree=$('disclaimerAgree')
   if(disAgree)disAgree.addEventListener('click',function(){
     disAgree.disabled=true
@@ -1693,7 +1922,7 @@ ${VOYRA_UI_CSS}
     if(window.appCtl&&window.appCtl.quit){window.appCtl.quit()}else{window.close()}
   })
   var disView=$('disclaimerView')
-  if(disView)disView.addEventListener('click',function(){var box=$('disclaimerModal');if(box)box.classList.add('show')})
+  if(disView)disView.addEventListener('click',function(){var box=$('disclaimerModal');if(box)showMask(box)})
   ensureDisclaimer()
 
   /* ===== 轻提示与应用内对话框 ===== */
@@ -1718,8 +1947,8 @@ ${VOYRA_UI_CSS}
       ok.textContent=o.okText||'确定'
       ok.className='btn '+(o.danger?'btn-danger':'btn-primary')
       cancel.style.display=o.cancel===false?'none':''
-      mask.classList.add('show')
-      function done(v){mask.classList.remove('show');mask.onkeydown=ok.onclick=cancel.onclick=close.onclick=mask.onclick=null;resolve(v)}
+      showMask(mask)
+      function done(v){hideMask(mask);mask.onkeydown=ok.onclick=cancel.onclick=close.onclick=mask.onclick=null;resolve(v)}
       ok.onclick=function(){done(wantInput?input.value:true)}
       cancel.onclick=function(){done(null)}
       close.onclick=function(){done(null)}
@@ -1852,7 +2081,7 @@ ${VOYRA_UI_CSS}
       window.updateCtl.download().then(function(r){if(r&&!r.ok){updInstallIntent=false;toast(r.message||'下载失败，请稍后重试','err')}}).catch(function(){updInstallIntent=false;toast('下载失败，请稍后重试','err')})
     })
   }
-  function openUpdateModal(){if(!updateModal)return;updateModal.classList.add('show');renderUpdateModal(upd)}
+  function openUpdateModal(){if(!updateModal)return;showMask(updateModal);renderUpdateModal(upd)}
   function refreshUpdState(){if(window.updateCtl&&window.updateCtl.getState){window.updateCtl.getState().then(renderUpd).catch(function(){})}}
   if(updBox){
     updBox.addEventListener('click',function(){showUpdateConfirm()})
@@ -1864,9 +2093,9 @@ ${VOYRA_UI_CSS}
   }
   if(chipUpdate)chipUpdate.addEventListener('click',function(){showUpdateConfirm()})
   if(updateGo)updateGo.addEventListener('click',function(){var a=updateActionFor(upd);if(!a||a.disabled)return;if(a.act==='check'){requestUpdateCheck();return}showUpdateConfirm()})
-  if(updateLater)updateLater.addEventListener('click',function(){if(updateModal)updateModal.classList.remove('show');hideUpdHover()})
+  if(updateLater)updateLater.addEventListener('click',function(){if(updateModal)hideMask(updateModal);hideUpdHover()})
   var updateClose=$('updateClose')
-  if(updateClose)updateClose.addEventListener('click',function(){if(updateModal)updateModal.classList.remove('show');hideUpdHover()})
+  if(updateClose)updateClose.addEventListener('click',function(){if(updateModal)hideMask(updateModal);hideUpdHover()})
   var updateCheckBtn=$('updateCheckBtn')
   function requestUpdateCheck(){
     if(!window.updateCtl){toast('自动更新只在安装版里可用（浏览器打开时无效）','err');return}
@@ -1885,40 +2114,6 @@ ${VOYRA_UI_CSS}
     else toast('上次更新未生效（仍是 v'+lr.now+'，目标 v'+lr.to+'），可以再更新一次','err')
   },500)
 
-  /* ===== 趋势图（客户端重绘，与服务端 renderTrendSvg 保持一致） ===== */
-  function trendHtml(trend){
-    var days=(trend||[]).slice(-14)
-    var head='<div class="trend-header"><div><h3 class="trend-title">近 14 天签到走势</h3><p class="trend-sub">绿色代表自动成功，红色代表需人工介入或失败</p></div><div class="trend-legend"><span><i class="legend-dot ok"></i>成功</span><span><i class="legend-dot err"></i>异常/失败</span></div></div>'
-    var hasData=days.some(function(d){return (d.success||0)+(d.fail||0)>0})
-    if(!hasData)return '<div class="trend-card">'+head+'<div class="cell-empty" style="padding:26px 0">暂无签到数据，产生签到记录后自动生成趋势图</div></div>'
-    var W=640,H=150,PL=32,PB=24,PT=16,PR=16
-    var iw=W-PL-PR,ih=H-PT-PB
-    var max=5
-    days.forEach(function(d){var tot=(d.success||0)+(d.fail||0);if(tot>max)max=tot})
-    var n=Math.max(1,days.length),step=iw/n
-    var gy1=PT+ih*0.5,gy0=PT+ih
-    var bars='',labels=''
-    days.forEach(function(d,i){
-      var x=PL+i*step+step*0.15
-      var colW=Math.max(4,step*0.7)
-      var total=(d.success||0)+(d.fail||0)
-      var totalH=(total/max)*ih
-      var succH=total>0?((d.success||0)/max)*ih:0
-      var failH=totalH-succH
-      var ySucc=gy0-succH
-      var yFail=ySucc-failH
-      if(succH>0)bars+='<rect x="'+x.toFixed(1)+'" y="'+ySucc.toFixed(1)+'" width="'+colW.toFixed(1)+'" height="'+succH.toFixed(1)+'" rx="1.5" style="fill:var(--status-ok-dot)"/>'
-      if(failH>0)bars+='<rect x="'+x.toFixed(1)+'" y="'+yFail.toFixed(1)+'" width="'+colW.toFixed(1)+'" height="'+failH.toFixed(1)+'" rx="1.5" style="fill:var(--status-err-dot)"/>'
-      var dl=(d.date||'').slice(5)||String(i+1)
-      if(i%2===0||i===days.length-1)labels+='<text x="'+(x+colW/2).toFixed(1)+'" y="'+(H-6)+'" font-size="10" style="fill:var(--ink-tertiary)" font-family="var(--font-mono)" text-anchor="middle">'+esc(dl)+'</text>'
-    })
-    return '<div class="trend-card">'+head+'<div class="svg-container"><svg viewBox="0 0 '+W+' '+H+'" class="trend-svg" role="img" aria-label="近 14 天签到走势柱状图">'
-      +'<line x1="'+PL+'" y1="'+gy1+'" x2="'+(W-PR)+'" y2="'+gy1+'" stroke="var(--line-dim)" stroke-dasharray="3 3"/>'
-      +'<line x1="'+PL+'" y1="'+gy0+'" x2="'+(W-PR)+'" y2="'+gy0+'" stroke="var(--line-strong)"/>'
-      +'<text x="'+(PL-6)+'" y="'+(gy1+3)+'" font-size="9" font-family="var(--font-mono)" style="fill:var(--ink-tertiary)" text-anchor="end">'+Math.round(max/2)+'</text>'
-      +'<text x="'+(PL-6)+'" y="'+(PT+6)+'" font-size="9" font-family="var(--font-mono)" style="fill:var(--ink-tertiary)" text-anchor="end">'+max+'</text>'
-      +bars+labels+'</svg></div></div>'
-  }
   function courseRowHtml(c,s){
     var cid=String(c.courseId)
     var ws=(s.watchCourses||[]).map(String),wset={};ws.forEach(function(id){wset[id]=true})
@@ -1947,7 +2142,8 @@ ${VOYRA_UI_CSS}
 
   /* ===== 主渲染 ===== */
   var lastServiceStatus=null,pollInFlight=null,serviceOnline=true
-  var lastTrendJson=''
+  /* 待处理二维码活动（/api/qr/pending）：Today Hero 的「分享给同学」按钮据此判断是否出现 */
+  var pendingQrCache=[]
   var watchLocal={}
   function render(s){
     lastServiceStatus=s
@@ -1995,14 +2191,24 @@ ${VOYRA_UI_CSS}
       var ls=$('listenState')
       if(ls&&!on)ls.textContent='已暂停监听；手动上传二维码仍可用。'
     }
-    // 最近活动
+    // 最近活动（今天页右侧：时间 / 课程 / 结果 / 核对，与表头对齐）
     var rows=(s.recent||[]).map(function(r){
-      return '<tr class="history-row" data-ok="'+(isOk(r.result)?'1':'0')+'" data-type="'+esc(String(r.type||''))+'"><td class="cell-sub" data-label="时间">'+esc(fmtTime(r.timestamp))+'</td><td class="cell-main" data-label="课程">'+esc(r.courseName||'未知课程')+'</td><td class="cell-sub" data-label="类型">'+esc(typeText(r.type))+'</td><td class="cell-sub" data-label="结果">'+(isOk(r.result)?'<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">成功</span></span>':'<span class="status-pill is-err"><span class="pill-dot"></span><span class="pill-text">失败</span></span>')+'</td></tr>'
+      return '<tr><td class="cell-sub" data-label="时间">'+esc(fmtTime(r.timestamp))+'</td><td class="cell-main" data-label="课程">'+esc(r.courseName||'未知课程')+'</td><td class="cell-sub" data-label="结果">'+(isOk(r.result)?'<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">成功</span></span>':'<span class="status-pill is-err"><span class="pill-dot"></span><span class="pill-text">失败</span></span>')+'</td><td class="cell-sub" data-label="核对">'+verifyPill()+'</td></tr>'
     }).join('')||'<tr><td colspan="4" class="cell-empty">还没有签到记录</td></tr>'
     if($('recentBody'))$('recentBody').innerHTML=rows
-    if($('historyBody'))$('historyBody').innerHTML=rows
-    applyHistoryFilter()
-    var hc2=$('historyCount');if(hc2)hc2.textContent='共 '+(s.recordCount||0)+' 条'
+    // 出勤记录表与计数由 loadHistory() 拥有（全量 + 筛选）；轮询只刷新今天页，不动它的行
+    // 今日统计（今天页右侧）
+    var tTot=$('todayTotal');if(tTot)tTot.textContent=String(today.total)
+    var tSuc=$('todaySuccess');if(tSuc)tSuc.textContent=String(today.success)
+    var tFai=$('todayFail');if(tFai)tFai.textContent=String(today.fail)
+    // 教学周（今天页顶）：semesterStart 随 /api/status 下发，poll 到达后补写；
+    // loadToday 可能跑在 poll 之前，只在算得出时覆盖（否则保留「未设置」入口）
+    var ds2=$('todayDateSub')
+    if(ds2&&s.semesterStart){
+      var wk2=teachingWeekNum(s.semesterStart,todayViewDate())
+      if(wk2)ds2.textContent='第 '+wk2+' 周'
+      else ds2.textContent='学期未开始（开始日期 '+String(s.semesterStart)+'）'
+    }
     // 账号区
     var ab=$('accountsBox')
     if(ab){
@@ -2034,31 +2240,370 @@ ${VOYRA_UI_CSS}
         return '<tr><td class="cell-main" data-label="课程">'+esc(st.course)+'</td><td class="cell-sub" data-label="签到成功" style="color:var(--status-ok-ink)">'+st.success+'</td><td class="cell-sub" data-label="签到失败" style="color:'+(st.fail?'var(--status-err-ink)':'var(--ink-tertiary)')+'">'+st.fail+'</td><td class="cell-sub" data-label="成功率" style="font-weight:600">'+rt+'%</td></tr>'
       }).join(''):'<tr><td colspan="4" class="cell-empty">暂无统计数据（产生签到记录后显示）</td></tr>'
     }
-    // 趋势图
-    var tj=JSON.stringify(s.trend||[])
-    if(tj!==lastTrendJson){lastTrendJson=tj;var tr=$('trendChart');if(tr)tr.innerHTML=trendHtml(s.trend||[])}
   }
 
-  /* ===== 历史筛选（模块 5） ===== */
-  var historyFilter='all'
-  function applyHistoryFilter(){
-    var body=$('historyBody');if(!body)return
-    var rows=body.querySelectorAll('tr.history-row')
-    rows.forEach(function(tr){
-      var ok=tr.getAttribute('data-ok')==='1'
-      var type=tr.getAttribute('data-type')||''
-      var vis=historyFilter==='all'?true:historyFilter==='success'?ok:historyFilter==='fail'?!ok:historyFilter==='qr'?(type==='qr'):true
-      tr.style.display=vis?'':'none'
+  /* ===== 出勤记录：全量 + 日期 / 课程 / 状态筛选（模块 5） ===== */
+  var historyCache = { at: 0, records: null, total: 0, error: '' }
+  var historyFilter = 'all' // 状态 pill：all / success / fail / qr / pending
+  var historyDate = '' // YYYY-MM-DD，空 = 全部日期
+  var historyCourse = '' // 课程名，空 = 全部课程
+  var historyLoading = null
+  function getHistoryData(force) {
+    var now = Date.now()
+    if (!force && historyCache.records && now - historyCache.at < 30000) return Promise.resolve(historyCache)
+    if (historyLoading) return historyLoading
+    historyLoading = apiFetch('/api/history?limit=500').then(function (r) { return r.json() }).then(function (d) {
+      if (!d.ok) throw new Error(d.message || '加载失败')
+      historyCache = { at: Date.now(), records: d.records || [], total: d.total || 0, error: '' }
+      return historyCache
+    }).catch(function (e) {
+      historyCache.error = (e && e.message) || '加载失败'
+      throw e
+    })
+    historyLoading = historyLoading.finally ? historyLoading.finally(function () { historyLoading = null }) : historyLoading
+    return historyLoading
+  }
+  function historyRowHtml(r) {
+    var ok = isOk(r.result)
+    return '<tr><td class="cell-sub" data-label="时间">' + esc(fmtTime(r.timestamp)) + '</td>'
+      + '<td class="cell-main" data-label="课程">' + courseDot(r.courseName || '未知课程') + esc(r.courseName || '未知课程') + '</td>'
+      + '<td class="cell-sub" data-label="类型">' + esc(typeText(r.type)) + '</td>'
+      + '<td class="cell-sub" data-label="结果">' + (ok ? '<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">成功</span></span>' : '<span class="status-pill is-err"><span class="pill-dot"></span><span class="pill-text">失败</span></span>') + '</td>'
+      + '<td class="cell-sub" data-label="来源">本人记录</td>'
+      + '<td class="cell-sub" data-label="核对">' + verifyPill() + '</td></tr>'
+  }
+  function historyFiltered() {
+    var list = historyCache.records || []
+    return list.filter(function (r) {
+      var ok = isOk(r.result)
+      if (historyFilter === 'success' && !ok) return false
+      if (historyFilter === 'fail' && ok) return false
+      if (historyFilter === 'qr' && String(r.type || '') !== 'qr') return false
+      // 'pending' 不过滤：全部本地记录都是待核对（没有官方回查接口），筛了等于全部
+      if (historyDate) {
+        var d = r.timestamp ? new Date(r.timestamp) : null
+        var key = d ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : ''
+        if (key !== historyDate) return false
+      }
+      if (historyCourse && String(r.courseName || '') !== historyCourse) return false
+      return true
     })
   }
-  document.querySelectorAll('.filter-pill').forEach(function(btn){
-    btn.addEventListener('click',function(){
-      document.querySelectorAll('.filter-pill').forEach(function(b){b.classList.remove('active')})
+  function renderHistoryView() {
+    var body = $('historyBody'); if (!body) return
+    if (historyCache.error && !historyCache.records) {
+      body.innerHTML = '<tr><td colspan="6" class="cell-empty">出勤记录加载失败：' + esc(historyCache.error) + ' <button type="button" class="btn btn-secondary btn-sm" data-history-retry>重试</button></td></tr>'
+      return
+    }
+    var list = historyFiltered()
+    var countEl = $('historyCount')
+    if (countEl) countEl.textContent = '共 ' + (historyCache.total || 0) + ' 条' + (list.length !== (historyCache.records || []).length ? ' · 筛选出 ' + list.length + ' 条' : '')
+    if (!historyCache.records) { body.innerHTML = '<tr><td colspan="6" class="cell-empty">正在加载出勤记录…</td></tr>'; return }
+    if (!(historyCache.records || []).length) {
+      body.innerHTML = '<tr><td colspan="6" class="cell-empty">还没有出勤记录<br><span style="font-size:var(--text-xs)">签到成功或失败后，记录会自动出现在这里；日期与课程筛选入口保留在上方。</span></td></tr>'
+      return
+    }
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="6" class="cell-empty">没有符合筛选条件的记录 <button type="button" class="btn btn-secondary btn-sm" data-history-clear>清空筛选</button></td></tr>'
+      return
+    }
+    body.innerHTML = list.map(historyRowHtml).join('')
+  }
+  function fillHistoryCourseOptions() {
+    var sel = $('histCourse'); if (!sel) return
+    var names = []
+    ;(historyCache.records || []).forEach(function (r) { var n = String(r.courseName || ''); if (n && names.indexOf(n) < 0) names.push(n) })
+    ;((lastServiceStatus && lastServiceStatus.courses) || []).forEach(function (c) { var n = String(c.courseName || ''); if (n && names.indexOf(n) < 0) names.push(n) })
+    names.sort()
+    var cur = sel.value
+    sel.innerHTML = '<option value="">全部课程</option>' + names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>' }).join('')
+    if (names.indexOf(cur) >= 0) sel.value = cur
+  }
+  function updateWeekPending() {
+    var n = new Date(); n.setHours(0, 0, 0, 0)
+    var from = n.getTime() - 6 * 86400000
+    var count = (historyCache.records || []).filter(function (r) { return (r.timestamp || 0) >= from }).length
+    var el = $('weekPending'); if (el) el.textContent = String(count)
+    var line = $('weekPendingLine'); if (line) line.textContent = '过去 7 天共有 ' + count + ' 条记录待核对。'
+  }
+  function loadHistory(force) {
+    var body = $('historyBody')
+    if (body && !historyCache.records && !historyCache.error) body.innerHTML = '<tr><td colspan="6" class="cell-empty">正在加载出勤记录…</td></tr>'
+    return getHistoryData(force).then(function () {
+      fillHistoryCourseOptions()
+      updateWeekPending()
+      renderHistoryView()
+    }).catch(function (e) {
+      toast('出勤记录刷新失败：' + ((e && e.message) || '未知错误'), 'err')
+      renderHistoryView()
+    })
+  }
+  // 筛选控件：状态 pill / 日期 / 课程；清空筛选恢复全部
+  document.querySelectorAll('.filter-pill').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.filter-pill').forEach(function (b) { b.classList.remove('active') })
       btn.classList.add('active')
-      historyFilter=btn.getAttribute('data-filter')||'all'
-      applyHistoryFilter()
+      historyFilter = btn.getAttribute('data-filter') || 'all'
+      renderHistoryView()
     })
   })
+  var histDateEl = $('histDate'), histCourseEl = $('histCourse')
+  if (histDateEl) histDateEl.addEventListener('change', function () { historyDate = histDateEl.value || ''; renderHistoryView() })
+  if (histCourseEl) histCourseEl.addEventListener('change', function () { historyCourse = histCourseEl.value || ''; renderHistoryView() })
+  function clearHistoryFilters() {
+    historyFilter = 'all'; historyDate = ''; historyCourse = ''
+    document.querySelectorAll('.filter-pill').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-filter') === 'all') })
+    if (histDateEl) histDateEl.value = ''
+    if (histCourseEl) histCourseEl.value = ''
+    renderHistoryView()
+  }
+  var clearFilterBtn = $('clearFilterBtn')
+  if (clearFilterBtn) clearFilterBtn.addEventListener('click', clearHistoryFilters)
+  var historyBodyEl = $('historyBody')
+  if (historyBodyEl) historyBodyEl.addEventListener('click', function (e) {
+    if (e.target.closest('[data-history-retry]')) { loadHistory(true); return }
+    if (e.target.closest('[data-history-clear]')) { clearHistoryFilters(); return }
+  })
+  /* ===== 出勤记录导出：显示实际进度、失败原因与重试入口 ===== */
+  var historyExportBtn = $('historyExportBtn')
+  if (historyExportBtn) historyExportBtn.addEventListener('click', function (e) {
+    e.preventDefault()
+    if (historyExportBtn.dataset.busy === 'true') return
+    historyExportBtn.dataset.busy = 'true'
+    var msg = $('historyMsg')
+    if (msg) { msg.textContent = '正在导出 CSV…'; msg.style.color = 'var(--ink-tertiary)' }
+    apiFetch('/api/history/export').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status)
+      return r.blob()
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob)
+      var a = document.createElement('a')
+      a.href = url; a.download = 'checkin-history.csv'
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(function () { URL.revokeObjectURL(url) }, 5000)
+      if (msg) { msg.textContent = '✅ 已导出 CSV（共 ' + (historyCache.total || 0) + ' 条记录）'; msg.style.color = 'var(--status-ok-ink)' }
+    }).catch(function (err) {
+      if (msg) { msg.textContent = '❌ 导出失败：' + ((err && err.message) || '未知错误') + '，点「导出 CSV」重试'; msg.style.color = 'var(--status-err-ink)' }
+    }).finally(function () { historyExportBtn.dataset.busy = 'false' })
+  })
+
+  /* ===== 今天页：下一节课 + 今日时间轴（模块 2） ===== */
+  var todayOffset = 0
+  var WEEKDAY_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  var ttLoadFailed = false
+  var courseNotesCache = null
+  var courseNotesLoading = null
+  function getCourseNotesData() {
+    if (courseNotesCache) return Promise.resolve(courseNotesCache)
+    if (courseNotesLoading) return courseNotesLoading
+    courseNotesLoading = apiFetch('/api/course-notes').then(function (r) { return r.json() }).then(function (d) {
+      courseNotesCache = (d && d.notes) || {}
+      return courseNotesCache
+    }).catch(function () { return {} })
+    return courseNotesLoading
+  }
+  function todayViewDate() { var d = new Date(); d.setDate(d.getDate() + todayOffset); d.setHours(0, 0, 0, 0); return d }
+  function mondayOfDate(d) { var o = new Date(d.getFullYear(), d.getMonth(), d.getDate()); var dow = o.getDay(); o.setDate(o.getDate() + (dow === 0 ? -6 : 1 - dow)); return o }
+  /** 教学周（与 src/utils/teaching-week.ts 同规则：周一为周首，开始那周为第 1 周） */
+  function teachingWeekNum(start, at) {
+    if (!start) return null
+    var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(start).trim())
+    if (!m) return null
+    var s = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    if (Number.isNaN(s.getTime())) return null
+    var diff = Math.round((mondayOfDate(at).getTime() - mondayOfDate(s).getTime()) / 86400000)
+    if (diff < 0) return null
+    return Math.floor(diff / 7) + 1
+  }
+  function courseIdByName(name) {
+    var cs = (lastServiceStatus && lastServiceStatus.courses) || []
+    for (var i = 0; i < cs.length; i++) if (String(cs[i].courseName) === String(name)) return String(cs[i].courseId)
+    return ''
+  }
+  function isCourseWatching(courseId, s) {
+    if (!courseId) return false
+    var dis = (s.disabledCourses || []).map(String)
+    if (dis.indexOf(String(courseId)) >= 0) return false
+    if (s.listening === false) return false
+    var w = (s.watchCourses || []).map(String)
+    return w.length === 0 || w.indexOf(String(courseId)) >= 0
+  }
+  function todayHasRecord(courseName) {
+    var n = new Date(); n.setHours(0, 0, 0, 0)
+    return (historyCache.records || []).some(function (r) { return String(r.courseName || '') === String(courseName) && (r.timestamp || 0) >= n.getTime() })
+  }
+  function dayClassesOf(viewDate) {
+    var dow = viewDate.getDay()
+    if (dow < 1 || dow > 5) return []
+    var row = ((ttState && ttState.table) || {})[String(dow)] || []
+    var out = []
+    ;((ttState && ttState.slots) || []).forEach(function (sl) {
+      var id = row[sl.index]
+      if (!id) return
+      var name = ''
+      ;((ttState && ttState.courses) || []).forEach(function (c) { if (String(c.courseId) === String(id)) name = c.courseName })
+      out.push({ slot: sl.index, courseId: String(id), courseName: name || String(id), startMin: sl.startMin, endMin: sl.endMin, startText: sl.startText, endText: sl.endText, label: sl.label })
+    })
+    return out
+  }
+  function renderNextClass(viewDate) {
+    var body = $('nextClassBody'); if (!body) return
+    var s = lastServiceStatus || {}
+    var isToday = todayOffset === 0
+    var nowMin = new Date().getHours() * 60 + new Date().getMinutes()
+    if (ttLoadFailed) {
+      body.innerHTML = '<div class="nc-empty"><div class="t">今日课表加载失败</div><div class="s">没能读到本地课表，下一节课暂时算不出来。<br>请检查服务是否正常，或稍后重试。</div><div class="nc-actions" style="justify-content:center"><button type="button" class="btn btn-primary" data-today-retry>重试</button></div></div>'
+      return
+    }
+    var filled = 0, total = 0
+    Object.keys((ttState && ttState.table) || {}).forEach(function (k) { ((ttState.table || {})[k] || []).forEach(function (v) { total++; if (v) filled++ }) })
+    var complete = !!((ttState || {}).savedComplete)
+    var classes = dayClassesOf(viewDate)
+    var warnHtml = ''
+    if (!complete) {
+      warnHtml = filled === 0
+        ? '<div class="nc-warn">课表未导入：还没有填写任何课程，软件不知道你什么时候上课。先去课表页填好课表，下一节课才算得出来。</div>'
+        : '<div class="nc-warn">课表未填完（已填 ' + filled + '/' + total + ' 格）：以下只按已填的部分推算，空白时段不会提醒。</div>'
+    }
+    if (!classes.length) {
+      var weekend = viewDate.getDay() === 0 || viewDate.getDay() === 6
+      body.innerHTML = '<div class="nc-empty"><div class="t">' + (weekend ? '今天没有课' : '这天没有课') + '</div><div class="s">' + (weekend ? '周末没有安排，好好休息。' : complete ? '课表里这天没有安排，好好休息。' : '先把课表填完，之后这里会显示下一节课。') + '</div><div class="nc-actions" style="justify-content:center"><button type="button" class="btn btn-primary" data-goto-schedule>查看课表</button>' + (isToday ? '' : '<button type="button" class="btn btn-secondary" data-today-reset>回到今天</button>') + '</div></div>' + warnHtml
+      return
+    }
+    var current = null, next = null
+    if (isToday) {
+      classes.forEach(function (c) { if (nowMin >= c.startMin && nowMin < c.endMin) current = c; else if (!next && c.startMin > nowMin) next = c })
+    } else {
+      next = classes[0]
+    }
+    var target = current || next
+    if (!target) {
+      var last = classes[classes.length - 1]
+      body.innerHTML = '<div class="nc-empty"><div class="t">今天的课都上完了</div><div class="s">最后一节 ' + esc(last.courseName) + ' ' + last.startText + '–' + last.endText + ' 已结束。</div><div class="nc-actions" style="justify-content:center"><button type="button" class="btn btn-primary" data-goto-schedule>查看课表</button></div></div>' + warnHtml
+      return
+    }
+    var cid = courseIdByName(target.courseName) || target.courseId
+    var watching = isCourseWatching(cid, s)
+    var recorded = isToday && todayHasRecord(target.courseName)
+    var inWindow = isToday && nowMin >= target.startMin - 30 && nowMin < target.endMin
+    var kicker = current ? '正在上' : (isToday ? '下一节' : '当天第 1 节')
+    var statusHtml = '', actionHtml = ''
+    if (recorded) {
+      statusHtml = '<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">我已记录</span></span><span>今天已有这门课的本地签到记录</span>' + verifyPill()
+      actionHtml = '<a class="btn btn-primary" href="https://www.chaoxing.com" target="_blank" rel="noopener">打开学习通</a>'
+    } else if (watching && inWindow) {
+      statusHtml = '<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">已提醒</span></span><span>正在监听这门课，上课前 30 分钟起已提醒</span>'
+      actionHtml = '<a class="btn btn-primary" href="https://www.chaoxing.com" target="_blank" rel="noopener">打开学习通</a>'
+    } else if (watching) {
+      statusHtml = '<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">监听中</span></span><span>将在上课前 30 分钟提醒</span>'
+      actionHtml = '<a class="btn btn-primary" href="https://www.chaoxing.com" target="_blank" rel="noopener">打开学习通</a>'
+    } else {
+      statusHtml = '<span class="status-pill is-warn"><span class="pill-dot"></span><span class="pill-text">未监听</span></span><span>这门课不在监听中，不会提醒</span>'
+      actionHtml = '<button type="button" class="btn btn-primary" data-set-remind="' + esc(cid) + '">设置提醒</button>'
+    }
+    var note = (courseNotesCache || {})[cid] || ''
+    /* 分享给同学：只在 IM 检测到的二维码签到活动上出现——待处理活动的课程名与这节课匹配时 */
+    var shareable = pendingQrCache.some(function (p) { return p.courseName === target.courseName })
+    body.innerHTML = '<div class="nc-kicker">' + kicker + ' · ' + esc(target.label) + '</div>'
+      + '<div class="nc-name">' + courseDot(target.courseName) + esc(target.courseName) + '</div>'
+      + '<div class="nc-time">' + esc(target.startText) + ' – ' + esc(target.endText) + '</div>'
+      + (note ? '<div class="nc-meta">' + esc(note) + '</div>' : '')
+      + '<div class="nc-status">' + statusHtml + '</div>'
+      + warnHtml
+      + '<div class="nc-actions">' + actionHtml + (shareable ? '<button type="button" class="btn btn-secondary" data-share-qr>分享给同学</button>' : '') + '<button type="button" class="btn btn-secondary" data-goto-schedule>查看课表</button></div>'
+  }
+  function renderTimeline(viewDate) {
+    var box = $('todayTimeline'); if (!box) return
+    var desc = $('todayTimelineDesc')
+    var classes = dayClassesOf(viewDate)
+    if (ttLoadFailed) { box.innerHTML = '<div class="cell-empty" style="padding:16px 0">课表加载失败，时间轴暂时不可用</div>'; return }
+    if (!classes.length) {
+      if (desc) desc.textContent = '这天没有课程安排'
+      box.innerHTML = '<div class="cell-empty" style="padding:16px 0">' + (viewDate.getDay() === 0 || viewDate.getDay() === 6 ? '周末没有课' : '这天没有课') + '</div>'
+      return
+    }
+    if (desc) desc.textContent = '按时间列出当天课程'
+    var isToday = todayOffset === 0
+    var nowMin = new Date().getHours() * 60 + new Date().getMinutes()
+    var nextMarked = false
+    box.innerHTML = '<ul class="tl">' + classes.map(function (c) {
+      var isNow = isToday && nowMin >= c.startMin && nowMin < c.endMin
+      var isNext = false
+      if (isToday && !isNow && !nextMarked && c.startMin > nowMin) { isNext = true; nextMarked = true }
+      var note = (courseNotesCache || {})[courseIdByName(c.courseName) || c.courseId] || ''
+      var tag = isNow ? '<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">正在上</span></span>'
+        : isNext ? '<span class="status-pill is-warn"><span class="pill-dot"></span><span class="pill-text">下一节</span></span>' : ''
+      return '<li class="tl-item' + (isNow ? ' is-now' : '') + (isNext ? ' is-next' : '') + '"><span class="tl-time">' + esc(c.startText) + ' – ' + esc(c.endText) + '</span><div class="tl-body"><div class="tl-name">' + courseDot(c.courseName) + esc(c.courseName) + '</div>' + (note ? '<div class="tl-sub">' + esc(note) + '</div>' : '') + '</div>' + tag + '</li>'
+    }).join('') + '</ul>'
+  }
+  function renderToday() {
+    var viewDate = todayViewDate()
+    var dm = $('todayDateMain'), ds = $('todayDateSub')
+    if (dm) dm.textContent = (viewDate.getMonth() + 1) + '月' + viewDate.getDate() + '日 ' + WEEKDAY_CN[viewDate.getDay()] + (todayOffset === 0 ? ' · 今天' : '')
+    if (ds) {
+      var wk = teachingWeekNum(lastServiceStatus && lastServiceStatus.semesterStart, viewDate)
+      if (wk) ds.textContent = '第 ' + wk + ' 周'
+      else if (lastServiceStatus && lastServiceStatus.semesterStart) ds.textContent = '学期未开始（开始日期 ' + lastServiceStatus.semesterStart + '）'
+      else ds.innerHTML = '教学周未设置，<a href="#settings" data-settings-pane="display">去设置学期开始日期</a>'
+    }
+    var reset = $('todayReset'); if (reset) reset.style.display = todayOffset === 0 ? 'none' : ''
+    renderNextClass(viewDate)
+    renderTimeline(viewDate)
+    updateWeekPending()
+  }
+  var todayLoading = null
+  function loadToday(force) {
+    var body = $('nextClassBody')
+    if (body && !(ttState && ttState.table)) body.innerHTML = '<div class="cell-empty" style="padding:24px 0">正在读取今日课表…</div>'
+    if (todayLoading && !force) return todayLoading
+    // P1-1：memo 必须在本次加载落定后复位，否则首次加载后每次调用都直接 return，
+    // todayOffset 变了也没人重渲染。用 p 捕获本次 Promise，避免后一次 force 加载
+    // 被前一次的落定回调误清。
+    var p = Promise.all([
+      ttLoad(force).catch(function () { return null }),
+      getHistoryData(force).catch(function () { return null }),
+      getCourseNotesData().catch(function () { return {} }),
+      apiFetch('/api/qr/pending').then(function (r) { return r.json() }).then(function (d) { pendingQrCache = (d && d.pending) || [] }).catch(function () { pendingQrCache = [] }),
+    ]).then(function () { renderToday() })
+    todayLoading = p
+    p.then(function () { if (todayLoading === p) todayLoading = null }, function () { if (todayLoading === p) todayLoading = null })
+    return p
+  }
+  function setRemindFor(courseId) {
+    if (!courseId) return
+    var btn = document.querySelector('[data-set-remind="' + courseId + '"]')
+    if (btn) { btn.disabled = true; btn.textContent = '设置中…' }
+    function enableCourse() {
+      return apiFetch('/api/courses/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ courseId: courseId, on: true }) }).then(function (r) { return r.json() })
+    }
+    var p = Promise.resolve()
+    if (lastServiceStatus && lastServiceStatus.listening === false) {
+      p = p.then(function () { return apiFetch('/api/listen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: true }) }).then(function (r) { return r.json() }) })
+    }
+    p.then(enableCourse).then(function (d) {
+      if (!d.ok) throw new Error(d.message || '设置失败')
+      toast('已设置提醒：上课前 30 分钟会提醒', 'ok')
+      poll()
+      loadToday(true)
+    }).catch(function (e) { toast('设置提醒失败：' + ((e && e.message) || '未知错误'), 'err'); loadToday(true) })
+  }
+  var nextClassBodyEl = $('nextClassBody')
+  if (nextClassBodyEl) nextClassBodyEl.addEventListener('click', function (e) {
+    var go = e.target.closest('[data-goto-schedule]')
+    if (go) { show('schedule'); if (history.replaceState) history.replaceState(null, '', '#schedule'); return }
+    var sh = e.target.closest('[data-share-qr]')
+    if (sh) { openQrModal(); var sec = $('qrShareSection'); if (sec && sec.scrollIntoView) sec.scrollIntoView(); return }
+    var rt = e.target.closest('[data-today-retry]')
+    if (rt) { loadToday(true); return }
+    var rs = e.target.closest('[data-today-reset]')
+    if (rs) { todayOffset = 0; loadToday(); return }
+    var sr = e.target.closest('[data-set-remind]')
+    if (sr) { setRemindFor(sr.getAttribute('data-set-remind')); return }
+  })
+  var todayPrevBtn = $('todayPrev'), todayNextBtn = $('todayNext'), todayResetBtn = $('todayReset')
+  if (todayPrevBtn) todayPrevBtn.addEventListener('click', function () { todayOffset--; loadToday() })
+  if (todayNextBtn) todayNextBtn.addEventListener('click', function () { todayOffset++; loadToday() })
+  if (todayResetBtn) todayResetBtn.addEventListener('click', function () { todayOffset = 0; loadToday() })
 
   /* ===== 服务连接通告 ===== */
   function serviceConnection(online,message){
@@ -2346,19 +2891,103 @@ ${VOYRA_UI_CSS}
     })}).then(function(r){return r.json()}).then(function(d){
       msg.textContent=(d.ok?'✅ ':'❌ ')+(d.message||'保存失败');msg.style.color=d.ok?'var(--status-ok-ink)':'var(--status-err-ink)'
       settingsSaveBtn.disabled=false;settingsSaveBtn.textContent='保存设置'
-      if(d.ok)setTimeout(function(){location.reload()},1200)
+      if(d.ok){
+        // P1-3：不再整页刷新——刷新会清空刚显示的保存结果，且旧实现里刷新后开关
+        // 会从过期状态回滚。通知开关服务端已即时生效，这里只按 /api/status 的最新值
+        // 重同步桌面通知开关，并刷新通知状态区；表单其余项本就显示刚提交的值。
+        apiFetch('/api/status').then(function(r){return r.json()}).then(function(st){
+          var dsw=$('setDesktop');if(dsw){var on=st.notifyDesktop!==false;dsw.classList.toggle('on',on);dsw.setAttribute('aria-checked',String(on))}
+        }).catch(function(){})
+        loadNotifyStatus()
+      }
     }).catch(function(e){msg.textContent='❌ 保存失败：' + ((e&&e.message)||'未知错误');msg.style.color='var(--status-err-ink)';settingsSaveBtn.disabled=false;settingsSaveBtn.textContent='保存设置'})
   })
   function bindSwitch(id){var el=$(id);if(el)el.addEventListener('click',function(){var on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-checked',String(on))})}
   ;['setDesktop','setRing','setCollapseDetails','setQuiet','setReport','setVerify','setWeeklyReport','setPreCheck','setSmartPoll','setHumanDelay','setConfirmBefore'].forEach(bindSwitch)
 
   /* ===== 设置页二级分类（下划线 Tab 切面板） ===== */
+  function currentSettingsPane(){var p=document.querySelector('#panel-settings .settings-pane.active');return p?p.getAttribute('data-pane')||'':''}
+  function showSettingsPane(pane){
+    var tabsEl=document.querySelector('.settings-tabs');if(!tabsEl)return
+    tabsEl.querySelectorAll('.settings-tab').forEach(function(b){var on=b.getAttribute('data-pane')===pane;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on))})
+    document.querySelectorAll('#panel-settings .settings-pane').forEach(function(p){p.classList.toggle('active',p.getAttribute('data-pane')===pane)})
+    if(pane==='logs')loadLogs()
+    if(pane==='notify')loadNotifyStatus()
+  }
   var settingsTabsEl=document.querySelector('.settings-tabs')
   if(settingsTabsEl)settingsTabsEl.addEventListener('click',function(e){
     var tab=e.target.closest('.settings-tab');if(!tab)return
-    var pane=tab.getAttribute('data-pane')||''
-    settingsTabsEl.querySelectorAll('.settings-tab').forEach(function(b){var on=b===tab;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on))})
-    document.querySelectorAll('#panel-settings .settings-pane').forEach(function(p){p.classList.toggle('active',p.getAttribute('data-pane')===pane)})
+    showSettingsPane(tab.getAttribute('data-pane')||'')
+  })
+  // 今天页「教学周未设置」等入口：跳到设置页并打开指定页签
+  document.addEventListener('click',function(e){
+    var a=e.target.closest('[data-settings-pane]')
+    if(!a)return
+    e.preventDefault()
+    show('settings')
+    showSettingsPane(a.getAttribute('data-settings-pane')||'')
+    if(history.replaceState)history.replaceState(null,'','#settings')
+  })
+
+  /* ===== 桌面通知真实状态（设置页「通知与推送」）=====
+     只读 Electron Notification.isSupported()（/api/notify/status），取不到时如实写
+     「无法确认」；桌面通知是否真的弹出取决于 Windows 系统级通知开关，这里只给开启路径，
+     不谎称已授权。 */
+  function loadNotifyStatus(){
+    var chip=$('notifyStatusChip'),body=$('notifyStatusBody'),hint=$('notifyStatusHint')
+    if(!chip||!body)return
+    chip.textContent='读取中…';chip.className='status-chip'
+    body.textContent='正在读取通知状态…'
+    if(hint)hint.textContent=''
+    apiFetch('/api/notify/status').then(function(r){return r.json()}).then(function(d){
+      if(!d.ok)throw new Error(d.message||'读取失败')
+      var s=d.supported
+      if(s===true){chip.textContent='桌面通知可用';chip.className='status-chip ok'}
+      else if(s===false){chip.textContent='系统不支持桌面通知';chip.className='status-chip err'}
+      else{chip.textContent='无法确认';chip.className='status-chip warn'}
+      var lines=[]
+      if(s===true)lines.push('系统支持桌面通知。')
+      else if(s===false)lines.push('当前系统不支持桌面通知，签到提醒不会以系统通知弹出。')
+      else lines.push('当前无法读取 Electron 通知状态（用浏览器打开控制台时会出现这个提示）；桌面安装版里会显示真实状态。')
+      lines.push('桌面通知是否真的弹出，取决于 Windows 系统级通知开关，不是本软件自己的开关。')
+      if(d.desktopEnabled===false)lines.push('软件内的桌面通知开关目前是关闭的（见下方「推送通知与免打扰」），即使系统允许也不会弹出。')
+      if(d.quiet&&d.quiet.enabled)lines.push('免打扰 '+d.quiet.start+'–'+d.quiet.end+' 期间不弹通知，签到照常进行。')
+      body.textContent=lines.join('')
+      if(hint)hint.textContent=d.hint||''
+    }).catch(function(e){
+      chip.textContent='读取失败';chip.className='status-chip err'
+      body.textContent='通知状态读取失败：'+((e&&e.message)||'未知错误')
+      if(hint)hint.textContent='点「重新读取状态」再试一次。'
+    })
+  }
+  var notifyStatusRefresh=$('notifyStatusRefresh')
+  if(notifyStatusRefresh)notifyStatusRefresh.addEventListener('click',loadNotifyStatus)
+
+  /* ===== 显示：主题三档 + 学期开始日期 ===== */
+  function syncThemeOpts(){
+    var cur=themePref()
+    document.querySelectorAll('.theme-opt').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-theme-opt')===cur)})
+  }
+  document.querySelectorAll('.theme-opt').forEach(function(b){
+    b.addEventListener('click',function(){
+      var pref=b.getAttribute('data-theme-opt')||'dark'
+      try{localStorage.setItem('theme_preference',pref)}catch(e){}
+      applyTheme(pref)
+      syncThemeToggle()
+      syncThemeOpts()
+    })
+  })
+  syncThemeOpts()
+  var displaySaveBtn=$('displaySaveBtn')
+  if(displaySaveBtn)displaySaveBtn.addEventListener('click',function(){
+    var msg=$('displayMsg')
+    var v=$('setSemesterStart').value||''
+    displaySaveBtn.disabled=true;displaySaveBtn.textContent='保存中…'
+    apiFetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({semesterStart:v})}).then(function(r){return r.json()}).then(function(d){
+      if(msg){msg.textContent=(d.ok?'✅ ':'❌ ')+(d.message||'保存失败');msg.style.color=d.ok?'var(--status-ok-ink)':'var(--status-err-ink)'}
+      displaySaveBtn.disabled=false;displaySaveBtn.textContent='保存显示设置'
+      if(d.ok)setTimeout(function(){location.reload()},1200)
+    }).catch(function(e){if(msg){msg.textContent='❌ 保存失败：'+((e&&e.message)||'未知错误');msg.style.color='var(--status-err-ink)'}displaySaveBtn.disabled=false;displaySaveBtn.textContent='保存显示设置'})
   })
 
   /* ===== 时刻滚轮选择器 ===== */
@@ -2443,8 +3072,27 @@ ${VOYRA_UI_CSS}
   tpBindFields()
 
   /* ===== 配置导出 / 导入 ===== */
+  /* ===== 配置导出：显示实际进度、失败原因与重试入口（不用裸跳转，失败会静默 401） ===== */
   var cfgExportBtn=$('cfgExportBtn')
-  if(cfgExportBtn)cfgExportBtn.addEventListener('click',function(){window.location.href='/api/config/export${qs}'})
+  if(cfgExportBtn)cfgExportBtn.addEventListener('click',function(){
+    if(cfgExportBtn.dataset.busy==='true')return
+    cfgExportBtn.dataset.busy='true'
+    var msg=$('cfgMsg')
+    if(msg){msg.textContent='正在导出配置…';msg.style.color='var(--ink-tertiary)'}
+    apiFetch('/api/config/export').then(function(r){
+      if(!r.ok)throw new Error('HTTP '+r.status)
+      return r.blob()
+    }).then(function(blob){
+      var url=URL.createObjectURL(blob)
+      var a=document.createElement('a')
+      a.href=url;a.download='checkin-config.json'
+      document.body.appendChild(a);a.click();a.remove()
+      setTimeout(function(){URL.revokeObjectURL(url)},5000)
+      if(msg){msg.textContent='✅ 配置已导出（密码等敏感字段已脱敏）';msg.style.color='var(--status-ok-ink)'}
+    }).catch(function(err){
+      if(msg){msg.textContent='❌ 导出失败：'+((err&&err.message)||'未知错误')+'，点「导出当前配置」重试';msg.style.color='var(--status-err-ink)'}
+    }).finally(function(){cfgExportBtn.dataset.busy='false'})
+  })
   var cfgImportBtn=$('cfgImportBtn'),cfgFileInput=$('cfgFileInput')
   if(cfgImportBtn&&cfgFileInput)cfgImportBtn.addEventListener('click',function(){cfgFileInput.click()})
   if(cfgFileInput)cfgFileInput.addEventListener('change',function(){
@@ -2479,7 +3127,7 @@ ${VOYRA_UI_CSS}
         var cls='cal-cell'+(isToday?' cal-today':'')+(calState.sel===day?' cal-sel':'')
         var body='<div class="cal-day-num">'+day+'</div>'
         if(e&&(e.success||e.fail)){body+='<div class="cal-badges">';if(e.success)body+='<span class="cal-ok">'+e.success+' 成功</span>';if(e.fail)body+='<span class="cal-err">'+e.fail+' 失败</span>';body+='</div>'}
-        cells+='<div class="'+cls+'" data-day="'+day+'">'+body+'</div>'
+        cells+='<div class="'+cls+'" data-day="'+day+'" tabindex="0" role="button" aria-label="'+y+'年'+m+'月'+day+'日">'+body+'</div>'
       }
       var grid=$('calGrid');if(grid)grid.innerHTML=cells
       showCalDetail(calState.sel)
@@ -2505,6 +3153,7 @@ ${VOYRA_UI_CSS}
   if(calDetailEl)calDetailEl.addEventListener('click',function(ev){var b=ev.target.closest('[data-expand-cal]');if(!b)return;var day=Number(b.getAttribute('data-expand-cal'));calState.expanded[day]=true;showCalDetail(day)})
   var calGridEl=$('calGrid')
   if(calGridEl)calGridEl.addEventListener('click',function(ev){var cell=ev.target.closest('.cal-cell[data-day]');if(!cell)return;var day=Number(cell.getAttribute('data-day'));calState.sel=calState.sel===day?null:day;renderCal()})
+  if(calGridEl)calGridEl.addEventListener('keydown',function(ev){if(ev.key!=='Enter'&&ev.key!==' ')return;var cell=ev.target.closest('.cal-cell[data-day]');if(!cell)return;ev.preventDefault();cell.click()})
   var calPrev=$('calPrev'),calNext=$('calNext')
   if(calPrev)calPrev.addEventListener('click',function(){calState.m--;if(calState.m<1){calState.m=12;calState.y--}calState.sel=null;calState.expanded={};renderCal()})
   if(calNext)calNext.addEventListener('click',function(){calState.m++;if(calState.m>12){calState.m=1;calState.y++}calState.sel=null;calState.expanded={};renderCal()})
@@ -2724,21 +3373,40 @@ ${VOYRA_UI_CSS}
     })})
     var missingSaved=ttState.weekdays.some(function(d){return (ttState.savedTable&&ttState.savedTable[String(d.value)]||[]).some(function(id){return id&&!ttState.courses.some(function(c){return String(c.courseId)===String(id)})})})
     var mode=missingSaved?'已保存课表含失效课程，该时段兜底轮询':ttState.savedComplete?'当前按已保存课表扫描':'当前在扫描时段内兜底轮询'
-    if(badge)badge.textContent=all.length?(filled+'/'+all.length+' 已填'+(dirty?' · 未保存 · ':' · ')+mode):'正在读取课表…'
+    if(badge)badge.textContent=all.length?(filled===0?'课表未导入：还没有填写任何课程':filled+'/'+all.length+' 已填'+(dirty?' · 未保存 · ':' · ')+mode):'正在读取课表…'
     var warn=$('ttWarn'),ok=$('ttOk')
     if(warn){warn.style.display=(all.length&&(filled<all.length||dirty||missingSaved))?'':'none';warn.textContent=missingSaved?'已保存课表含失效课程，请重新选择并保存；'+mode+'。':dirty?'课表修改尚未保存；'+mode+'。请填满全部格子后保存。':('课表尚未填满；'+mode+'。请填满全部格子后保存。')}
     if(ok){ok.style.display=(all.length>0&&filled===all.length&&!dirty&&ttState.savedComplete&&!missingSaved)?'':'none';ok.textContent='课表已保存，扫描将按已保存的课表进行。'}
   }
-  function ttLoad(){
-    apiFetch('/api/timetable').then(function(r){return r.json()}).then(function(d){
-      if(!d.ok){var b=$('ttBody');if(b)b.innerHTML='<tr><td colspan="6" class="cell-empty">'+ttEsc(d.message||'加载失败')+'</td></tr>';return}
+  var ttLoadCache=null
+  function ttLoad(force){
+    if(ttLoadCache&&!force)return ttLoadCache
+    ttLoadCache=apiFetch('/api/timetable').then(function(r){return r.json()}).then(function(d){
+      if(!d.ok)throw new Error(d.message||'加载失败')
+      ttLoadFailed=false
       ttState.table=d.table||{};ttState.savedTable=d.table||{};ttState.savedComplete=!!(d.status&&d.status.complete);ttState.slots=d.slots||[];ttState.weekdays=d.weekdays||[];ttState.courses=d.courses||[]
       ttState.suggested={}
       ttRender()
-    }).catch(function(){var b=$('ttBody');if(b)b.innerHTML='<tr><td colspan="6" class="cell-empty">加载失败</td></tr>'})
+      return d
+    }).catch(function(e){
+      ttLoadFailed=true
+      var msg=$('ttMsg')
+      // 加载失败保留用户已输入的内容：已有格子不动，只提示错误与重试
+      if(msg){msg.textContent='❌ 课表加载失败：'+((e&&e.message)||'未知错误')+'（已输入的内容已保留）';msg.style.color='var(--status-err-ink)'}
+      var b=$('ttBody')
+      if(b&&!b.querySelector('select.tt-cell')){
+        b.innerHTML='<tr><td colspan="6" class="cell-empty">课表加载失败：'+ttEsc((e&&e.message)||'未知错误')+' <button type="button" class="btn btn-secondary btn-sm" data-tt-retry>重试</button></td></tr>'
+      }
+      throw e
+    })
+    return ttLoadCache
   }
   var ttBodyEl=$('ttBody')
   if(ttBodyEl){
+    ttBodyEl.addEventListener('click',function(e){
+      var rb=e.target.closest('[data-tt-retry]');if(!rb)return
+      ttLoadCache=null;ttLoad(true)
+    })
     ttBodyEl.addEventListener('change',function(e){
       var sel=e.target.closest('select.tt-cell');if(!sel)return
       delete ttState.suggested[String(sel.getAttribute('data-dow'))+'-'+sel.getAttribute('data-slot')]
@@ -2780,11 +3448,34 @@ ${VOYRA_UI_CSS}
       apiFetch('/api/timetable/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({table:table})}).then(function(r){return r.json()}).then(function(d){
         ttSaveBtn.disabled=false;ttSaveBtn.textContent='保存课表'
         if(msg){msg.textContent=(d.ok?'✅ ':'❌ ')+(d.message||'');msg.style.color=d.ok?'var(--status-ok-ink)':'var(--status-err-ink)'}
-        if(d.ok){ttState.table=table;ttState.suggested={};ttLoad()}
+        if(d.ok){ttState.table=table;ttState.suggested={};ttLoadCache=null;ttLoad(true)}
       }).catch(function(e){ttSaveBtn.disabled=false;ttSaveBtn.textContent='保存课表';if(msg){msg.textContent='❌ 保存失败：' + ((e&&e.message)||'未知错误');msg.style.color='var(--status-err-ink)'}})
     }
     if(filled<all){if(msg){msg.textContent='❌ 还有 '+(all-filled)+' 个时段未选择课程，请填满后保存。';msg.style.color='var(--status-err-ink)'}return}
-    doSave()
+    // 保存前预览变更与冲突，用户确认后才保存（导入约定：预览 → 确认 → 落盘）；
+    // 失败不刷新页面，已输入的内容原样保留。
+    var changes=[]
+    var conflicts=[]
+    var saved=ttState.savedTable||{}
+    var weekdayName=function(d){var w=(ttState.weekdays||[]).filter(function(x){return String(x.value)===String(d)})[0];return w?w.name:('周'+d)}
+    var courseNameOf=function(id){var c=(ttState.courses||[]).filter(function(x){return String(x.courseId)===String(id)})[0];return c?c.courseName:String(id)}
+    Object.keys(table).forEach(function(d){
+      (table[d]||[]).forEach(function(v,i){
+        var prev=(saved[d]||[])[i]||null
+        var slot=(ttState.slots||[])[i]
+        var label=slot?slot.label:('第'+(i+1)+'节')
+        if(String(v||'')!==String(prev||'')){
+          changes.push(weekdayName(d)+' '+label+'：'+(prev?courseNameOf(prev):'（空）')+' → '+(v?courseNameOf(v):'（空）'))
+        }
+        if(v&&!(ttState.courses||[]).some(function(c){return String(c.courseId)===String(v)})){
+          conflicts.push(weekdayName(d)+' '+label+' 的课程已不在课程列表中')
+        }
+      })
+    })
+    if(!changes.length&&!conflicts.length){if(msg){msg.textContent='课表没有改动，无需保存。';msg.style.color='var(--ink-tertiary)'}return}
+    if(conflicts.length){if(msg){msg.textContent='❌ 课表有 '+conflicts.length+' 处冲突：'+conflicts.slice(0,3).join('；')+'。请重新选择这些格子的课程后再保存。';msg.style.color='var(--status-err-ink)'}return}
+    var previewText='将保存以下改动（共 '+changes.length+' 处）：\\n'+changes.slice(0,8).join('\\n')+(changes.length>8?'\\n…等 '+(changes.length-8)+' 处':'')
+    askConfirm({title:'确认保存课表',text:previewText,okText:'确认保存'}).then(function(yes){if(yes)doSave()})
   })
   var ttClearBtn=$('ttClearBtn')
   if(ttClearBtn)ttClearBtn.addEventListener('click',function(){
@@ -2816,7 +3507,7 @@ ${VOYRA_UI_CSS}
         var badge=c.isRetired?'<span class="course-card-badge badge-retired">已结课</span>':(c.watching?'<span class="course-card-badge badge-on">监听中</span>':'<span class="course-card-badge badge-off">已停用</span>')
         var cls='course-card'+(c.watching&&!c.isRetired?' watching':'')+(c.isRetired?' retired':'')
         var note=notes[c.courseId]?'<div class="course-note" title="点击编辑备注">📝 '+esc(notes[c.courseId])+'</div>':''
-        return '<div class="'+cls+'" data-cid="'+esc(c.courseId)+'" data-cname="'+esc(c.courseName)+'">'+badge+'<div class="course-card-name">'+esc(c.courseName)+'</div><div class="course-card-teacher">'+esc(c.teacherName||'未知老师')+'</div>'+note+'<div class="course-card-stats"><span class="course-card-stat-ok">成功 '+(c.success||0)+'</span><span class="course-card-stat-fail">失败 '+(c.fail||0)+'</span><button class="btn btn-secondary btn-sm detail-btn" data-cname="'+esc(c.courseName)+'" style="margin-left:auto">详情</button></div></div>'
+        return '<div class="'+cls+'" data-cid="'+esc(c.courseId)+'" data-cname="'+esc(c.courseName)+'">'+badge+'<div class="course-card-name">'+courseDot(c.courseName)+esc(c.courseName)+'</div><div class="course-card-teacher">'+esc(c.teacherName||'未知老师')+'</div>'+note+'<div class="course-card-stats"><span class="course-card-stat-ok">成功 '+(c.success||0)+'</span><span class="course-card-stat-fail">失败 '+(c.fail||0)+'</span><button class="btn btn-secondary btn-sm detail-btn" data-cid="'+esc(c.courseId)+'" data-cname="'+esc(c.courseName)+'" style="margin-left:auto">详情</button></div></div>'
       }).join('')
       grid.querySelectorAll('.course-note').forEach(function(el2){
         el2.addEventListener('click',function(e){
@@ -2829,7 +3520,7 @@ ${VOYRA_UI_CSS}
             var payload={};payload[cid]=text
             // 旧写法只看请求是否发出去，不看 d.ok：服务端拒绝时界面毫无提示
             apiFetch('/api/course-notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(function(r){return r.json()}).then(function(d){
-              if(d.ok){loadSchedule()}else{toast('❌ '+(d.message||'备注保存失败'),'err')}
+              if(d.ok){courseNotesCache=null;courseNotesLoading=null;loadSchedule()}else{toast('❌ '+(d.message||'备注保存失败'),'err')}
             }).catch(function(){toast('❌ 备注保存失败','err')})
           })
         })
@@ -2837,6 +3528,10 @@ ${VOYRA_UI_CSS}
       grid.querySelectorAll('.detail-btn').forEach(function(btn){btn.addEventListener('click',function(e){e.stopPropagation();showCourseDetail(btn.dataset.cname)})})
       grid.querySelectorAll('.course-card').forEach(function(card){
         card.style.cursor='pointer'
+        card.setAttribute('tabindex','0')
+        card.setAttribute('role','button')
+        card.setAttribute('aria-label',card.dataset.cname+'（回车切换监听，详情按钮查看记录）')
+        card.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();card.click()}})
         card.addEventListener('click',function(){
           var cid=card.dataset.cid;if(!cid)return
           var list2=[],allOn=true
@@ -2855,20 +3550,46 @@ ${VOYRA_UI_CSS}
     }).catch(function(){grid.innerHTML='<div class="grid-empty">加载失败，请检查服务状态</div>'})
   }
 
-  /* ===== 课程签到详情弹窗 ===== */
+  /* ===== 课程签到详情弹窗：时间 / 地点·备注 / 提醒 + 记录（与课表页、今天页同一份数据） ===== */
   function showCourseDetail(courseName){
     var modal=$('courseDetailModal');if(!modal)return
     modal.classList.add('show')
     $('detailTitle').textContent=courseName+' - 签到记录'
     $('detailBody').innerHTML='<div style="text-align:center;padding:30px;color:var(--ink-tertiary)">加载中...</div>'
-    apiFetch('/api/course-detail?course='+encodeURIComponent(courseName)).then(function(r){return r.json()}).then(function(d){
-      if(!d.ok||!d.records||d.records.length===0){$('detailBody').innerHTML='<div style="text-align:center;padding:30px;color:var(--ink-tertiary)">暂无签到记录</div>';return}
-      var rows=d.records.map(function(r){
-        var ok2=isOk(r.result||'')
-        return '<tr><td class="cell-mono" data-label="时间">'+esc(r.time||'')+'</td><td data-label="类型">'+esc(r.type||'普通')+'</td><td data-label="账号">'+esc(r.account||'')+'</td><td data-label="结果">'+(ok2?'<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">'+esc(r.result||'')+'</span></span>':'<span class="status-pill is-idle"><span class="pill-dot"></span><span class="pill-text">'+esc(r.result||'')+'</span></span>')+'</td></tr>'
-      }).join('')
-      $('detailBody').innerHTML='<div style="margin-bottom:10px;font-size:var(--text-xs);color:var(--ink-tertiary)">共 '+d.total+' 条记录（最近100条）</div><table class="data-table"><thead><tr><th>时间</th><th>类型</th><th>账号</th><th>结果</th></tr></thead><tbody>'+rows+'</tbody></table>'
-    }).catch(function(){$('detailBody').innerHTML='<div style="text-align:center;padding:30px;color:var(--ink-tertiary)">加载失败</div>'})
+    var cid=courseIdByName(courseName)
+    function infoHtml(){
+      var parts=[]
+      var times=[]
+      Object.keys(((ttState&&ttState.table)||{})).forEach(function(d){
+        var wname='周'+d
+        ;(ttState.weekdays||[]).forEach(function(w){if(String(w.value)===String(d))wname=w.name})
+        ;(((ttState&&ttState.table)||{})[d]||[]).forEach(function(v,i){
+          if(String(v||'')===String(cid)){
+            var sl=(ttState.slots||[])[i]
+            times.push(wname+' '+((sl&&sl.label)||('第'+(i+1)+'节'))+' '+((sl&&sl.startText)||'')+'–'+((sl&&sl.endText)||''))
+          }
+        })
+      })
+      parts.push('<div><b>时间：</b>'+(times.length?esc(times.join('、')):'课表里没有这门课（可能未填课表）')+'</div>')
+      var note=(courseNotesCache||{})[cid]||''
+      parts.push('<div><b>地点 / 备注：</b>'+(note?esc(note):'未填写（在课表页点课程卡片的备注可添加）')+'</div>')
+      var s=lastServiceStatus||{}
+      var watching=isCourseWatching(cid,s)
+      var win=((s.signinWindows||{})[cid]||{}).text||''
+      parts.push('<div><b>提醒：</b>'+(watching?'监听中'+(win?' · 常在 '+esc(win)+' 有签到':'' ):'未监听，不会提醒')+'</div>')
+      return '<div style="font-size:var(--text-sm);line-height:1.9;margin-bottom:12px;padding:10px 12px;background:var(--bg-surface-sub);border:1px solid var(--line-dim);border-radius:var(--r-sm)">'+parts.join('')+'</div>'
+    }
+    Promise.all([ttLoad().catch(function(){return null}),getCourseNotesData().catch(function(){return{}})]).then(function(){
+      var head=infoHtml()
+      apiFetch('/api/course-detail?course='+encodeURIComponent(courseName)).then(function(r){return r.json()}).then(function(d){
+        if(!d.ok||!d.records||d.records.length===0){$('detailBody').innerHTML=head+'<div style="text-align:center;padding:30px;color:var(--ink-tertiary)">暂无签到记录</div>';return}
+        var rows=d.records.map(function(r){
+          var ok2=isOk(r.result||'')
+          return '<tr><td class="cell-mono" data-label="时间">'+esc(r.time||'')+'</td><td data-label="类型">'+esc(r.type||'普通')+'</td><td data-label="账号">'+esc(r.account||'')+'</td><td data-label="结果">'+(ok2?'<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">'+esc(r.result||'')+'</span></span>':'<span class="status-pill is-idle"><span class="pill-dot"></span><span class="pill-text">'+esc(r.result||'')+'</span></span>')+'</td><td data-label="核对">'+verifyPill()+'</td></tr>'
+        }).join('')
+        $('detailBody').innerHTML=head+'<div style="margin-bottom:10px;font-size:var(--text-xs);color:var(--ink-tertiary)">共 '+d.total+' 条记录（最近100条）</div><table class="data-table"><thead><tr><th>时间</th><th>类型</th><th>账号</th><th>结果</th><th>核对</th></tr></thead><tbody>'+rows+'</tbody></table>'
+      }).catch(function(){$('detailBody').innerHTML=head+'<div style="text-align:center;padding:30px;color:var(--ink-tertiary)">加载失败</div>'})
+    })
   }
 
   /* ===== 日志（模块 6） ===== */
@@ -2926,8 +3647,8 @@ ${VOYRA_UI_CSS}
   loadLogs()
 
   /* ===== 二维码弹窗 ===== */
-  function openQrModal(){if(dragMask)dragMask.classList.remove('show');if(qrModal)qrModal.classList.add('show');if(qrStatus){qrStatus.textContent='';qrStatus.className='qr-status'}}
-  function closeQrModal(){if(qrModal)qrModal.classList.remove('show')}
+  function openQrModal(){if(dragMask)dragMask.classList.remove('show');if(qrModal)showMask(qrModal);if(qrStatus){qrStatus.textContent='';qrStatus.className='qr-status'}loadSharePanel()}
+  function closeQrModal(){if(qrModal)hideMask(qrModal)}
   var btnQrModal=$('btnQrModal')
   if(btnQrModal)btnQrModal.addEventListener('click',openQrModal)
   var fabQr=$('fabQr')
@@ -2965,18 +3686,102 @@ ${VOYRA_UI_CSS}
     qrFileInput.addEventListener('change',function(){if(qrFileInput.files&&qrFileInput.files[0])uploadQrFile(qrFileInput.files[0]);qrFileInput.value=''})
   }
 
+  /* ===== 分享给同学（feat/share-qr） =====
+   * 分享面板在二维码弹窗里：待识别活动列表 + 上传图片创建分享 +
+   * 有效分享列表（复制链接 / 撤销）+ 局域网说明。
+   * 只有先识别过的码才能分享：创建走 POST /api/share/create，
+   * 入参是已解码的 qrToken（手机端）或当场上传的图片（桌面拖拽流程没有 qrToken 暂存）。
+   * 链接分享的是活动引用（aid + enc），不是分享者的账号；enc 绝不下发前端。
+   */
+  var shareStatus=$('shareStatus'),shareCreatedEl=$('shareCreated'),shareListEl=$('shareList'),sharePendingEl=$('sharePendingList'),shareLanEl=$('shareLanNote')
+  function fmtRemain(ms){
+    if(ms<=0)return '已过期'
+    var s=Math.floor(ms/1000),m=Math.floor(s/60)
+    return m>0?('剩余 '+m+' 分 '+String(s%60).padStart(2,'0')+' 秒'):('剩余 '+s+' 秒')
+  }
+  function renderSharePanel(pending,shares,lanReachable){
+    if(sharePendingEl){
+      if(!pending.length)sharePendingEl.innerHTML='<div class="qr-share-empty">当前没有检测到的二维码签到活动。IM 检测到二维码签到后，这里会列出课程名；先拍下教室里的二维码完成识别，才能创建分享。</div>'
+      else sharePendingEl.innerHTML=pending.map(function(p){
+        return '<div class="share-row"><div class="share-row-main"><div class="share-row-name">'+esc(p.courseName)+'</div><div class="share-row-sub">IM 已检测到二维码签到 · 待识别：先拍下教室里的二维码完成识别，再创建分享</div></div></div>'
+      }).join('')
+    }
+    if(shareListEl){
+      if(!shares.length)shareListEl.innerHTML=''
+      else shareListEl.innerHTML=shares.map(function(sh){
+        return '<div class="share-row"><div class="share-row-main"><div class="share-row-name">'+esc(sh.courseName)+'</div><div class="share-row-sub">分享 '+esc(sh.tokenPreview)+'… · '+fmtRemain(sh.remainingMs)+'</div></div><button type="button" class="btn btn-secondary btn-sm" data-share-copy="'+esc(sh.shareUrl)+'">复制链接</button><button type="button" class="btn btn-secondary btn-sm" data-share-revoke="'+esc(sh.shareToken)+'">撤销</button></div>'
+      }).join('')
+    }
+    if(shareLanEl){
+      shareLanEl.textContent=lanReachable
+        ? '同一 Wi-Fi 下的同学可以直接打开分享链接；不在同一局域网时打不开（默认只做局域网，不会把服务暴露到公网）。'
+        : '这个链接同学的手机打不开：当前服务只监听本机。先把 config.yaml 里 web.host 改成 0.0.0.0 并重启软件。'
+      shareLanEl.className=lanReachable?'qr-mobile-hint':'qr-mobile-warn'
+    }
+  }
+  var sharePanelLoading=null
+  function loadSharePanel(){
+    if(sharePanelLoading)return sharePanelLoading
+    sharePanelLoading=Promise.all([
+      apiFetch('/api/qr/pending').then(function(r){return r.json()}).catch(function(){return {pending:[]}}),
+      apiFetch('/api/share').then(function(r){return r.json()}).catch(function(){return {shares:[],lanReachable:false}})
+    ]).then(function(res){
+      var pending=(res[0]&&res[0].pending)||[]
+      var shares=(res[1]&&res[1].shares)||[]
+      pendingQrCache=pending
+      renderSharePanel(pending,shares,!!(res[1]&&res[1].lanReachable))
+      /* Today Hero 可能正显示这门课：缓存更新后重渲染一次，按钮随之出现/消失 */
+      try{renderToday()}catch(e){}
+    }).finally(function(){sharePanelLoading=null})
+    return sharePanelLoading
+  }
+  function createShareFromFile(file){
+    if(!file)return
+    if(!shareStatus)return
+    if(file.type.indexOf('image/')!==0){shareStatus.textContent='请选择图片文件';shareStatus.className='qr-status err';return}
+    shareStatus.textContent='正在识别二维码并创建分享…';shareStatus.className='qr-status'
+    apiFetch('/api/share/create',{method:'POST',body:file,headers:{'Content-Type':file.type}}).then(function(r){return r.json()}).then(function(d){
+      if(d.ok){
+        shareStatus.textContent='✅ 分享已创建（'+d.courseName+'，10 分钟有效）';shareStatus.className='qr-status ok'
+        if(shareCreatedEl)shareCreatedEl.innerHTML='<div class="share-row"><div class="share-row-main"><div class="share-row-name">分享链接已生成</div><div class="share-row-sub cell-mono">'+esc(d.shareUrl)+'</div></div><button type="button" class="btn btn-secondary btn-sm" data-share-copy="'+esc(d.shareUrl)+'">复制链接</button></div>'
+        loadSharePanel()
+      }else{
+        shareStatus.textContent='❌ '+((d&&d.message)||'创建失败');shareStatus.className='qr-status err'
+      }
+    }).catch(function(err){shareStatus.textContent='❌ 创建失败: '+err.message;shareStatus.className='qr-status err'})
+  }
+  function revokeShare(token){
+    if(!token)return
+    apiFetch('/api/share/'+encodeURIComponent(token)+'/revoke',{method:'POST'}).then(function(r){return r.json()}).then(function(d){
+      if(d.ok){toast('分享已撤销，链接立即失效','ok');loadSharePanel()}
+      else toast(d.message||'撤销失败','err')
+    }).catch(function(e){toast('撤销失败：'+((e&&e.message)||'未知错误'),'err')})
+  }
+  var shareSection=$('qrShareSection')
+  if(shareSection)shareSection.addEventListener('click',function(e){
+    var cp=e.target.closest('[data-share-copy]')
+    if(cp){copyText(cp.getAttribute('data-share-copy'));return}
+    var rv=e.target.closest('[data-share-revoke]')
+    if(rv){revokeShare(rv.getAttribute('data-share-revoke'));return}
+  })
+  var btnSharePick=$('btnSharePickFile'),shareFileInput=$('shareFileInput')
+  if(btnSharePick&&shareFileInput){
+    btnSharePick.addEventListener('click',function(){shareFileInput.click()})
+    shareFileInput.addEventListener('change',function(){if(shareFileInput.files&&shareFileInput.files[0])createShareFromFile(shareFileInput.files[0]);shareFileInput.value=''})
+  }
+
   /* ===== 浮层统一关闭 ===== */
   var detailModal=$('courseDetailModal'),detailClose=$('detailClose')
   if(detailClose)detailClose.addEventListener('click',function(){detailModal.classList.remove('show')})
   if(detailModal)detailModal.addEventListener('click',function(e){if(e.target===detailModal)detailModal.classList.remove('show')})
-  if(updateModal)updateModal.addEventListener('click',function(e){if(e.target===updateModal)updateModal.classList.remove('show')})
+  if(updateModal)updateModal.addEventListener('click',function(e){if(e.target===updateModal)hideMask(updateModal)})
   function closeTopOverlay(){
     var uhp=$('updHover');if(uhp&&uhp.classList.contains('show')){uhp.classList.remove('show');return true}
     var tp=$('tpMask');if(tp&&tp.classList.contains('show')){tpClose(false);return true}
     var dlg=$('dialogMask');if(dlg&&dlg.classList.contains('show')){var b=$('dlgCancel');if(b)b.click();return true}
     if(detailModal&&detailModal.classList.contains('show')){detailModal.classList.remove('show');return true}
     if(qrModal&&qrModal.classList.contains('show')){closeQrModal();return true}
-    if(updateModal&&updateModal.classList.contains('show')){updateModal.classList.remove('show');return true}
+    if(updateModal&&updateModal.classList.contains('show')){hideMask(updateModal);return true}
     if(dragMask&&dragMask.classList.contains('show')){dragMask.classList.remove('show');return true}
     return false
   }
@@ -2986,6 +3791,8 @@ ${VOYRA_UI_CSS}
   poll()
   setInterval(function(){if(!document.hidden)poll()},5000)
   document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()})
+  // 首次进入即渲染当前视图（今天页 / 出勤记录页 / 设置页的懒加载不能只靠导航点击触发）
+  show(activeView)
 })();
 </script>
 <script${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>

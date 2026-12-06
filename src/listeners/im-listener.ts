@@ -5,15 +5,27 @@ import type { ImMessage } from '../types'
 import { fetchEasemobToken } from '../providers/im-token'
 
 const { JSDOM } = jsdom
-const { window } = new JSDOM('<!doctype html><html><body></body></html>', {
-  url: 'https://im.chaoxing.com/webim/me',
-})
 
-Object.defineProperty(global, 'window', { value: window, writable: true, configurable: true })
-Object.defineProperty(global, 'navigator', { value: window.navigator, writable: true, configurable: true })
-Object.defineProperty(global, 'location', { value: window.location, writable: true, configurable: true })
-Object.defineProperty(global, 'document', { value: window.document, writable: true, configurable: true })
-Object.defineProperty(global, 'WebSocket', { value: window.WebSocket, writable: true, configurable: true })
+// 给环信 SDK 准备 window/document/navigator/WebSocket。
+//
+// 只有 Node（桌面端）才需要 jsdom 造一个假 window；浏览器（移动端 WebView）
+// 里这些全是真实存在的，直接用即可。
+//
+// 注意：绝不能在模块顶层引用裸 `global`——浏览器里没有 `global`，
+// 整个 bundle 会在加载时直接崩掉（2026-12-06 实测：安卓 App 只剩标题栏
+// “启动中…”、内容区全黑，因为 app.js 在求值阶段就抛错，boot() 从未执行）。
+// 一律用 globalThis，且只在 window 不存在时才补。
+if (typeof window === 'undefined') {
+  const { window: jsdomWindow } = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'https://im.chaoxing.com/webim/me',
+  })
+  const g = globalThis as any
+  Object.defineProperty(g, 'window', { value: jsdomWindow, writable: true, configurable: true })
+  Object.defineProperty(g, 'navigator', { value: jsdomWindow.navigator, writable: true, configurable: true })
+  Object.defineProperty(g, 'location', { value: jsdomWindow.location, writable: true, configurable: true })
+  Object.defineProperty(g, 'document', { value: jsdomWindow.document, writable: true, configurable: true })
+  Object.defineProperty(g, 'WebSocket', { value: jsdomWindow.WebSocket, writable: true, configurable: true })
+}
 
 // 学习通环信 SDK：文件较大且为外部资源，用 require 动态加载并容错。
 // 缺失时 IM 监听不可用，但进程仍可启动（轮询/上传页不受影响）。

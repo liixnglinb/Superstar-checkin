@@ -10,12 +10,21 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getAliases } from './aliases.mjs'
+import { extractTokens } from './extract-tokens.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = path.resolve(root, '..')
 
 const outdir = path.join(root, 'www')
 fs.mkdirSync(outdir, { recursive: true })
+
+// 共享令牌：从桌面唯一来源 src/server/voyra-ui.ts 抽取，生成 www/tokens.css
+// （移动端不另写一套令牌；值不一致时 tests/tokens-sync.test.js 会失败）
+fs.writeFileSync(
+  path.join(outdir, 'tokens.css'),
+  extractTokens(path.join(repoRoot, 'src', 'server', 'voyra-ui.ts')),
+)
+console.log('[mobile] tokens: src/server/voyra-ui.ts -> www/tokens.css')
 
 // index.html / 样式拷贝进 www/
 for (const f of ['index.html', 'styles.css']) {
@@ -37,6 +46,9 @@ const result = await esbuild.build({
   logLevel: 'info',
   metafile: true,
   alias: getAliases(root),
+  // 浏览器没有全局 process：裸引用 process 的 Node 兼容包（如 util）
+  // 会在模块顶层崩掉，见 shims/process-inject.ts
+  inject: [path.join(root, 'src', 'shims', 'process-inject.ts')],
   define: {
     __dirname: '"/app-data"',
     'process.env.NODE_ENV': '"production"',

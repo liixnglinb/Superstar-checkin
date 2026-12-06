@@ -1,0 +1,59 @@
+name: Publish Mobile Beta.2 Pre-release
+
+# 把 beta.2 的移动端测试包挂到 GitHub 预发布上。
+# 为什么不用 API 直接传文件：上传 Release 资产要走 uploads.github.com，
+# 本机的 GitHub 凭据只被授权给 api.github.com，在 Actions 里用 GITHUB_TOKEN 传才行。
+# 触发方式：推送本文件即运行（只认本文件路径的变更）。
+# 只创建/更新预发布 v3.15.0-beta.2（prerelease: true），绝不碰 latest（仍是 v3.15.0）。
+
+on:
+  push:
+    branches: [feat/mobile-beta2]
+    paths:
+      - '.github/workflows/publish-beta2.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-mobile-beta2:
+    name: 发布安卓 / iOS 测试包到预发布 beta.2
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载安卓构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-beta.2-android
+          run-id: 47639111960
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-mobile/android
+
+      - name: 下载 iOS 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-beta.2-ios
+          run-id: 47639111885
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-mobile/ios
+
+      - name: 核对产物
+        run: |
+          ls -lh dist-mobile/android/ dist-mobile/ios/
+          test -f dist-mobile/android/SuperstarCheckin-3.15.0-beta.2-android.apk
+          test -f dist-mobile/ios/SuperstarCheckin-3.15.0-beta.2-ios.ipa
+
+      - name: 上传到预发布 v3.15.0-beta.2
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.15.0-beta.2
+          name: 学习通自动签到 v3.15.0 移动端测试版 (beta.2)
+          body_path: docs/release-notes-3.15.0-beta.2.md
+          prerelease: true
+          files: |
+            dist-mobile/android/SuperstarCheckin-3.15.0-beta.2-android.apk
+            dist-mobile/ios/SuperstarCheckin-3.15.0-beta.2-ios.ipa
+          fail_on_unmatched_files: true

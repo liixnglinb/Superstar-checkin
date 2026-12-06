@@ -3,6 +3,29 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## v3.15.0-beta.3（移动端测试版，2026-12-06，未经真实账号验证）
+
+分支 feat/mobile-beta2（同 beta.2 的分支，继续打磨）。只改移动端视觉与启动健壮性；桌面行为不变。
+
+- **色值精确化（设计报告打磨项 1）**：强调色分两个 token——文字/激活态 #0a84ff（Apple 蓝）、主按钮底 #007aff（白字）；警告改 Apple 橙 #ff9f0a；危险改 Apple 红 #ff453a（之前是 #4da3ff / #f5b83d / #ff5a5a）。旧色值已全清。
+- **底部导航药丸指示器（打磨项 2，MD3）**：Tab 栏高 64px；激活项图标后加 56×28 药丸（rgba(10,132,255,.16)）；激活图标用填充版、标签 11px；四个 Tab 都有描边/填充两套 SVG 图标（签到/课程/扫码/我的）。
+- **空状态图标（打磨项 4）**：暂无签到记录、暂无课程改用 64px 线性 SVG 图标，不再用 ✓/○ 字符凑合。
+- **BootGuard 启动看门狗（打磨项 5，抄 FlClash）**：localStorage 存 boot 记录，首屏成功渲染后才标 running；连续 2 次死在 starting，第 3 次启动自动进安全模式——清 WebView 本地/会话存储 + Cache API、检测方式重置回混合（账号与 config.yaml 不动），首页弹安全模式提示、监听不自动启动（手动扫描确认）；核心状态最短保持 1500ms 防闪烁。
+- **没做的**：Tab 常驻保活、iOS 风格开关（往后放）；骨架屏动画保持 shimmer（不改脉冲）。
+- 测试：全量 164 个，162 通过，2 个失败是已知的 Linux DPAPI 旧失败（与基线一致）；移动端冒烟 10/10；`validate:ui` 与 `security:check:all`（135 个文件）通过；移动端 `tsc --noEmit` 通过。新增测试：`tests/boot-guard.test.js`（6 个用例）与 `tests/mobile-beta3-polish.test.js`（4 个用例，打真实产物断言）。
+
+## v3.15.0-beta.2（移动端测试版，2026-12-06，未经真实账号验证）
+
+分支 feat/mobile-beta2（基于 release/v3.15.0-test）。只改移动端 + 一个桌面也受益的 IM 监听修补；桌面行为不变。
+
+- **修好了安卓 App 打开黑屏只剩“启动中…”（Kai 真机截图复现）**：根因是 app.js 在浏览器加载阶段就崩掉，boot() 从未执行——两处：① `src/listeners/im-listener.ts` 模块顶层引用裸 `global`（浏览器里没有 global；Node 冒烟测不出来，因为 Node 自带 global）；② npm `util` 包模块顶层直接读 `process.env.NODE_DEBUG`（WebView 里没有 process）。修法：① jsdom 造假 window 只在 `typeof window === 'undefined'`（Node/桌面）时做，浏览器里直接用真实 window，且一律用 `globalThis`；② build-web.mjs 用 esbuild inject 给浏览器 bundle 补全局 `process`（mobile/src/shims/process-inject.ts）。复现方法：把 www/app.js 放进无 global、无 process 的 vm 沙箱里加载，修前在 im-listener 行抛错，修后正常加载并注册 DOMContentLoaded。新增回归测试 `tests/mobile-web-boot.test.js`（打包后沙箱加载断言）。
+- **启动流程重做，不再是死 splash**：首页先出骨架屏（FlClash 式卡片 + 闪烁占位），引擎后台分步初始化并显示真实进度（加载本地数据 → 检查登录状态 → 拉取课程列表 → 启动签到监听），网络步骤每步 20 秒超时、失败只标错不阻塞界面；通知权限不等弹窗结果；30 秒本地初始化未完成会明确报“启动超时”+ 重试按钮；window.onerror / unhandledrejection 兜底成可读错误卡（不再无声黑屏）。
+- **首页做成真正的首页**：状态 Hero 卡（监听运行中 / 未添加账号 / 监听未启动）+ 通道 chips（IM / 轮询 / 账号 / 课程 / 最近一次签到是哪个通道发现的）；检测方式改成带说明的单选行；空状态有图文（暂无签到记录 / 暂无课程）。视觉按调研规范统一：shadcn/zinc 深色中性底 + Apple 系统语义色 + MD3 字号/间距/圆角刻度，FlClash 蓝 #4da3ff 作强调色。
+- **检测通道（Kai 问能不能删轮询）**：不删。IM 未经真实账号验证通过前，轮询是唯一已验证通道；这次把 IM 设为首选（混合模式默认 IM 优先 + 轮询兜底），首页随时看得见当前生效通道（IM 已连接/未连接·未验证、轮询运行中、最近一次签到由哪个通道发现）。等 Kai 在真实课堂上看到“IM 协议连接成功”+“IM 收到签到”后，下一步再删轮询。
+- **每门课一个预设位置**：课程页每门课可设置/更换/删除预设位置（从常用位置选、本机 GPS 填、手动输经纬度），存进桌面已有的 `config.geo.locations`（`src/providers/course-locations.ts` 纯函数 + `tests/course-locations.test.js` 7 个用例）。优先级不变：教师发布坐标 > 地址地理编码 > 本预设 > 通配 '*' > 降级普通签到。设置预设会替换该课原有的全部配置坐标（含按星期分的）。
+- **位置签到与虚拟定位检测（实话）**：接口提交只发 `latitude/longitude/address`，没有精度、来源、海拔、传感器、mock 标志这些字段——“让上报位置看起来像真实 GPS 精度”在接口上没有对应字段可填，做不到；App 端的 mock 标志（Android `isMock()` 等）只有学习通 App 自己能读，接口提交既触发不了也伪造不了。能做的都做了：教师坐标周围 10 米内随机漂移（多人不撞点）、地址与坐标同源、漂移半径移动端限制 5–30 米（默认 10）、设置页写明风险。超星的判定是事后抽查式的，教师端会直接红屏公示“该用户使用虚拟定位签到”，签到当时显示成功不等于没被发现；不要关漂移、不要把半径设大、不要用云服务器 IP 提交。三角定位的多点试探（一次失败连发 5–7 个不同坐标）是高风险行为，本次未改其逻辑。
+- 测试：全量 154 个，152 通过，2 个失败是已知的 Linux DPAPI 旧失败（storage.test.js，与基线一致）；移动端冒烟 10/10；`validate:ui` 与 `security:check:all`（129 个文件）通过；移动端 `tsc --noEmit` 通过。
+
 ## v3.15.0（测试预发布，2026-12-06，未经真实账号验证）
 
 - 测试预发布，仅供 Kai 在 Windows 上验证；不是正式版，不会触发正式用户的自动更新，latest 仍为 v3.14.0。

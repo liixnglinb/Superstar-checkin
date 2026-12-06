@@ -9,11 +9,13 @@ import { encryptPassword, isEncrypted } from '../utils/crypto'
 import { getConsolePage, ConsoleStatus } from './console-ui'
 import { writeFileAtomic } from '../utils/fs'
 import { PendingQrStore, maskEnc } from './mobile-qr'
+import { ShareQrStore } from './share-qr'
+import { listPendingQr } from '../providers/sign-state'
 import { listCommonLocations, addCommonLocation, deleteCommonLocation } from '../providers/common-locations'
 import type { QrPayload } from '../utils/qr-decoder'
-import type { CheckinResult } from '../types'
+import type { CheckinResult, AccountMetaData } from '../types'
 import { BadRequestError, boolFlag, intInRange, proxyUrl, requiredText, textField, timeOfDay } from '../utils/validate'
-import { isSuccessfulRecord } from '../utils/checkin-result'
+import { isSuccessfulMessage, isSuccessfulRecord } from '../utils/checkin-result'
 
 /** 上传图片读取失败（带 HTTP 状态）：413 超限 / 415 非图片 */
 class ImageUploadError extends Error {
@@ -82,6 +84,11 @@ export interface DingTalkServerOptions {
   clearHistory?: () => string
   /** 发送测试通知 */
   sendTestNotify?: () => Promise<void>
+  /**
+   * 运行设置保存后即时应用通知类设置（桌面开关 / 免打扰 / 收到签到响铃），
+   * 由宿主更新内存配置与通知器；其余设置（轮询间隔等）仍需重启（见 RESTART_HINT）。
+   */
+  applyNotifySettings?: (s: { desktop: boolean; quiet: { enabled: boolean; start: string; end: string }; ringOnNewSignin: boolean }) => void
   /** 重新拉取课程列表并重建轮询监听 */
   refreshCourses?: () => Promise<{ ok: boolean; count: number; message: string }>
   /**
@@ -136,6 +143,22 @@ export interface DingTalkServerOptions {
   addAccount?: (username: string, password: string) => Promise<{ ok: boolean; message: string; account?: AccountSummary }>
   decodeQr?: (buffer: Buffer) => Promise<QrPayload | null>
   signQrForAccounts?: (aid: string, enc: string, usernames: string[]) => Promise<CheckinResult[]>
+  /**
+   * 「分享给同学」（feat/share-qr）的注入依赖。
+   *
+   * shareBaseUrl：分享链接的基址，宿主传 getMobileBaseUrl(config)——
+   *   优先 config.dingtalk.publicUrl，否则局域网 IP，未配 host 时回 127.0.0.1；
+   *   未传时退回 http://127.0.0.1:端口（同学打不开，分享面板会如实提示）。
+   * loginForShare / getUserInfoForShare / qrCheckinForShare：同学签到用的
+   *   一次性登录与签到，宿主接 core/login 的 login/getUserInfo 与
+   *   CheckinEngine.qrCheckin；未注入时 POST /share/:token/sign 回 503。
+   *   同学密码只进这一次请求：内存登录一次、用完即丢，不写 config、不进
+   *   accountManager、不落盘；任何日志、错误信息、返回值里都不出现密码。
+   */
+  shareBaseUrl?: string
+  loginForShare?: (username: string, password: string) => Promise<{ cookie: string; uid: number; fid: number }>
+  getUserInfoForShare?: (cookie: string) => Promise<{ name: string; schoolname: string }>
+  qrCheckinForShare?: (meta: AccountMetaData, aid: string, enc: string) => Promise<string>
 }
 
 /** 账号摘要：手机端展示用。密码与 Cookie 永远不经过这个结构。 */
@@ -177,6 +200,7 @@ export class DingTalkServer {
   private historyProvider?: () => any[]
   private clearHistory?: () => string
   private sendTestNotify?: () => Promise<void>
+  private applyNotifySettings?: (s: { desktop: boolean; quiet: { enabled: boolean; start: string; end: string }; ringOnNewSignin: boolean }) => void
   private refreshCourses?: () => Promise<{ ok: boolean; count: number; message: string }>
   private setListening?: (on: boolean) => { ok: boolean; listening: boolean; listeningCount: number }
   private toggleCourse?: (courseId: string, on: boolean) => { ok: boolean; listening: boolean; listeningCount: number; message?: string }
@@ -195,8 +219,14 @@ export class DingTalkServer {
   private addAccount?: (username: string, password: string) => Promise<{ ok: boolean; message: string; account?: AccountSummary }>
   private decodeQr?: (buffer: Buffer) => Promise<QrPayload | null>
   private signQrForAccounts?: (aid: string, enc: string, usernames: string[]) => Promise<CheckinResult[]>
+  private shareBaseUrl?: string
+  private loginForShare?: (username: string, password: string) => Promise<{ cookie: string; uid: number; fid: number }>
+  private getUserInfoForShare?: (cookie: string) => Promise<{ name: string; schoolname: string }>
+  private qrCheckinForShare?: (meta: AccountMetaData, aid: string, enc: string) => Promise<string>
   /** 手机端二维码待确认暂存（aid/enc 只放内存，见 mobile-qr.ts） */
   private pendingQr = new PendingQrStore()
+  /** 「分享给同学」暂存（aid/enc 的引用只放内存，见 share-qr.ts） */
+  private shareQr = new ShareQrStore()
 
   constructor(
     private port: number,
@@ -211,6 +241,7 @@ export class DingTalkServer {
     this.historyProvider = options.historyProvider
     this.clearHistory = options.clearHistory
     this.sendTestNotify = options.sendTestNotify
+    this.applyNotifySettings = options.applyNotifySettings
     this.refreshCourses = options.refreshCourses
     this.setListening = options.setListening
     this.toggleCourse = options.toggleCourse
@@ -229,6 +260,10 @@ export class DingTalkServer {
     this.addAccount = options.addAccount
     this.decodeQr = options.decodeQr
     this.signQrForAccounts = options.signQrForAccounts
+    this.shareBaseUrl = options.shareBaseUrl
+    this.loginForShare = options.loginForShare
+    this.getUserInfoForShare = options.getUserInfoForShare
+    this.qrCheckinForShare = options.qrCheckinForShare
   }
 
   /**
@@ -695,6 +730,126 @@ export class DingTalkServer {
         return
       }
 
+      // 待处理二维码活动（分享面板与 Today Hero 用）：只含 aid 与课程名，不含 enc。
+      // 活动来自 IM 检测（processCheckin 里 type==='qr' 时 setPendingQr），TTL 30 分钟。
+      if (req.method === 'GET' && routePath === '/api/qr/pending') {
+        try {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, pending: listPendingQr() }))
+        } catch (e: any) {
+          this.fail(res, e, '获取待处理二维码失败: ')
+        }
+        return
+      }
+
+      // 创建分享（feat/share-qr）：链接分享的是这次活动（aid + enc 的引用），
+      // 绝不是分享者的账号凭据或会话。入参二选一：
+      //   1. JSON { qrToken }：复用已解码的凭证（手机 /upload 页、App 扫码弹层）；
+      //   2. 直接上传一张二维码图片（raw body，桌面控制台拖拽流程没有 qrToken 暂存，
+      //      服务端当场解码，不替分享者签到）。
+      // 出参 { ok, shareToken, shareUrl, expiresAt, courseName, lanReachable }。
+      // shareUrl = getMobileBaseUrl + /share/{shareToken}，不带 web.token、不带 enc、不带 aid。
+      if (req.method === 'POST' && routePath === '/api/share/create') {
+        if (!this.allowRequest(req, 5, 60000)) {
+          res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '创建分享过于频繁，请稍后再试' }))
+          return
+        }
+        try {
+          if (!this.decodeQr) throw new Error('二维码识别未接入')
+          const contentType = String(req.headers['content-type'] || '')
+          let aid = ''
+          let enc = ''
+          if (contentType.includes('application/json')) {
+            const body = await this.parseJsonBody(req)
+            const qrToken = requiredText(body.qrToken, '二维码凭证', 64)
+            const pending = this.pendingQr.peek(qrToken)
+            if (!pending) {
+              res.writeHead(410, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, expired: true, message: '二维码凭证已过期（10 分钟），请重新拍照/上传' }))
+              return
+            }
+            aid = pending.aid
+            enc = pending.enc
+          } else {
+            const buffer = await this.readUploadImage(req)
+            const payload = await this.decodeQr(buffer)
+            if (!payload) {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: '未能识别二维码，请发送原图（不要截图压缩或转发压缩后的图）' }))
+              return
+            }
+            aid = payload.aid || ''
+            enc = payload.enc
+          }
+          if (!aid || !enc) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '二维码里没有签到活动信息，无法创建分享' }))
+            return
+          }
+          const courseName = this.pendingCourseName(aid)
+          const shareToken = this.shareQr.create(aid, enc, courseName)
+          const share = this.shareQr.peek(shareToken)!
+          logger.info(`已创建二维码分享: ${courseName}（aid=${aid}），10 分钟有效`)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({
+            ok: true,
+            shareToken,
+            shareUrl: this.shareUrlFor(shareToken),
+            expiresAt: share.expiresAt,
+            courseName,
+            lanReachable: this.shareLanReachable(),
+          }))
+        } catch (e: any) {
+          if (e instanceof ImageUploadError) {
+            res.writeHead(e.status, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: e.message }))
+            return
+          }
+          this.fail(res, e, '创建分享失败: ')
+        }
+        return
+      }
+
+      // 列出当前有效分享（控制台展示与撤销用）：shareToken 前 8 位展示用；
+      // 完整 shareToken 也一并返回——控制台持有者就是分享者本人，撤销需要它；
+      // 响应里绝不能含 enc。
+      if (req.method === 'GET' && routePath === '/api/share') {
+        try {
+          const shares = this.shareQr.list().map(s => ({
+            shareToken: s.token,
+            tokenPreview: s.token.slice(0, 8),
+            shareUrl: this.shareUrlFor(s.token),
+            courseName: s.courseName,
+            expiresAt: s.expiresAt,
+            remainingMs: Math.max(0, s.expiresAt - Date.now()),
+          }))
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, shares, lanReachable: this.shareLanReachable() }))
+        } catch (e: any) {
+          this.fail(res, e, '获取分享列表失败: ')
+        }
+        return
+      }
+
+      // 撤销指定分享（控制台分享面板用）
+      if (req.method === 'POST' && routePath.startsWith('/api/share/') && routePath.endsWith('/revoke')) {
+        try {
+          const token = routePath.slice('/api/share/'.length, -'/revoke'.length)
+          if (!token || !this.shareQr.revoke(token)) {
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '分享不存在或已过期' }))
+            return
+          }
+          logger.info(`已撤销二维码分享: ${token.slice(0, 8)}…`)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, message: '分享已撤销，链接立即失效' }))
+        } catch (e: any) {
+          this.fail(res, e, '撤销分享失败: ')
+        }
+        return
+      }
+
       // 运行设置（轮询间隔 / 桌面通知 / 免打扰时段 → 写 config.yaml → 重启生效）
       if (req.method === 'POST' && routePath === '/api/settings') {
         try {
@@ -803,12 +958,57 @@ export class DingTalkServer {
               waitSeconds: wait !== null ? wait : ((existing.checkin.confirmBefore || {}).waitSeconds ?? 10),
             }
           }
+          // 学期开始日期（YYYY-MM-DD，周一为周首的那一周为第 1 周），用于计算教学周
+          if (body.semesterStart !== undefined) {
+            const v = String(body.semesterStart || '').trim()
+            if (v === '') {
+              existing.semesterStart = ''
+            } else if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00'))) {
+              existing.semesterStart = v
+            } else {
+              throw new BadRequestError('学期开始日期格式应为 YYYY-MM-DD')
+            }
+          }
           writeFileAtomic(CONFIG_FILE_PATH, YAML.stringify(existing))
-          logger.info('运行设置已保存，' + RESTART_HINT)
+          // P1-3：通知类设置即时生效——只写盘不更新内存的话，/api/status 仍返回旧值，
+          // 前端刷新后开关看起来“回滚”。其余设置（轮询间隔等）仍需重启，见返回文案。
+          if (this.applyNotifySettings) {
+            const n = existing.notify || {}
+            const q = n.quiet || { enabled: false, start: '23:00', end: '07:00' }
+            this.applyNotifySettings({
+              desktop: n.desktop !== false,
+              quiet: { enabled: !!q.enabled, start: q.start || '23:00', end: q.end || '07:00' },
+              ringOnNewSignin: !!n.ringOnNewSignin,
+            })
+          }
+          logger.info('运行设置已保存（桌面通知已即时生效），其余设置' + RESTART_HINT)
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: true, message: '设置已保存，' + RESTART_HINT }))
+          res.end(JSON.stringify({ ok: true, message: '设置已保存：桌面通知开关已即时生效；其他设置' + RESTART_HINT }))
         } catch (e: any) {
           this.fail(res, e, '保存设置失败: ')
+        }
+        return
+      }
+
+      // 历史记录：全量列表（出勤记录页按日期 / 课程 / 状态筛选；/api/status 只下发最近 10 条不够筛）
+      // 返回字段与导出 CSV 同源；limit 上限 2000，默认 500。
+      if (req.method === 'GET' && routePath === '/api/history') {
+        try {
+          const url = new URL(req.url || '/', `http://localhost:${this.port}`)
+          const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 500) || 500, 1), 2000)
+          const rows = this.historyProvider ? this.historyProvider() : []
+          const records = rows.slice(0, limit).map((r: any) => ({
+            time: r.time || '',
+            courseName: r.courseName || '',
+            type: r.type || '',
+            result: r.message || r.result || '',
+            accountName: r.accountName || r.account || '',
+            timestamp: r.timestamp || Date.parse(r.time || '') || 0,
+          }))
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, total: rows.length, records }))
+        } catch (e: any) {
+          this.fail(res, e, '获取签到记录失败: ')
         }
         return
       }
@@ -1220,9 +1420,56 @@ export class DingTalkServer {
         return
       }
 
+      // 桌面通知真实状态（设置页展示用，不谎称已授权）
+      // supported: Electron Notification.isSupported()；非 Electron 进程（如纯 node 启动）
+      // 里 require('electron') 拿不到 API 时返回 null，界面如实写「无法确认」。
+      // 系统级开关 Electron 查不到，只能给开启路径说明。
+      if (req.method === 'GET' && routePath === '/api/notify/status') {
+        try {
+          let supported: boolean | null = null
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const el: any = require('electron')
+            if (el && el.Notification && typeof el.Notification.isSupported === 'function') {
+              supported = el.Notification.isSupported()
+            }
+          } catch {
+            supported = null
+          }
+          const st: any = this.statusProvider ? this.statusProvider() : {}
+          const platform = process.platform
+          const hint =
+            platform === 'win32'
+              ? 'Windows：设置 → 系统 → 通知 → 找到「学习通自动签到」并开启；还要确认「免打扰」没有开着。'
+              : platform === 'darwin'
+                ? 'macOS：系统设置 → 通知 → 找到「学习通自动签到」并允许通知。'
+                : 'Linux：通知由系统通知服务提供；桌面环境需允许本应用发送通知。'
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({
+            ok: true,
+            supported,
+            platform,
+            desktopEnabled: st.notifyDesktop !== false,
+            quiet: st.quiet || { enabled: false, start: '23:00', end: '07:00' },
+            hint,
+          }))
+        } catch (e: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: `读取通知状态失败: ${e.message}` }))
+        }
+        return
+      }
+
       // 测试通知
       if (req.method === 'POST' && routePath === '/api/notify/test') {
         try {
+          // P1-3：桌面通知已关闭时根本没有 desktop 通道，不能谎报「已发送」。
+          const st: any = this.statusProvider ? this.statusProvider() : {}
+          if (st.notifyDesktop === false) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '桌面通知已关闭，未发送测试通知：请先在设置里开启桌面通知' }))
+            return
+          }
           if (this.sendTestNotify) await this.sendTestNotify()
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: true, message: '测试通知已发送（免打扰时段内桌面通知不会弹出）' }))
@@ -1610,6 +1857,115 @@ export class DingTalkServer {
         return
       }
 
+      // 同学打开分享链接（公开路径，不走控制台 token；凭路径里的 shareToken 鉴权）。
+      // authorize() 只拦截 /api/*、/、/console、/upload、/dingtalk/callback，
+      // /share/* 本来就不在拦截范围，不要改它的保护范围。
+      // 限流 30/分钟/IP；无效/过期显示「分享已过期，请让同学重新分享」；
+      // 页面绝不输出 enc（连掩码也不输出）。
+      if (req.method === 'GET' && routePath.startsWith('/share/')) {
+        if (!this.allowRequest(req, 30, 60000)) {
+          res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end('<html><body style="font-family:sans-serif;text-align:center;padding:40px">请求过于频繁，请稍后再试</body></html>')
+          return
+        }
+        const shareToken = routePath.slice('/share/'.length)
+        const share = shareToken && !shareToken.includes('/') ? this.shareQr.peek(shareToken) : null
+        const scriptNonce = crypto.randomBytes(18).toString('base64url')
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': `default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'nonce-${scriptNonce}'; connect-src 'self'`,
+          'X-Frame-Options': 'DENY',
+        })
+        res.end(this.getSharePage(shareToken, share, scriptNonce))
+        return
+      }
+
+      // 同学用自己的超星账号签到（公开路径，凭路径里的 shareToken 鉴权；限流 5/分钟/IP）。
+      // 流程：login(phone, password) → getUserInfo 取姓名 → 组一次性 AccountMetaData
+      // （不写 config、不进 accountManager、不落盘）→ CheckinEngine.qrCheckin。
+      // 密码只存在于这一次请求处理中：任何日志、错误信息、返回值里都不出现密码；
+      // 上游报错里万一含密码原文，先 scrub 再返回/记录。
+      if (req.method === 'POST' && routePath.startsWith('/share/') && routePath.endsWith('/sign')) {
+        if (!this.allowRequest(req, 5, 60000)) {
+          res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '签到过于频繁，请稍后再试' }))
+          return
+        }
+        let password = ''
+        try {
+          const shareToken = routePath.slice('/share/'.length, -'/sign'.length)
+          const share = shareToken && !shareToken.includes('/') ? this.shareQr.peek(shareToken) : null
+          if (!share) {
+            res.writeHead(410, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, expired: true, message: '分享已过期，请让同学重新分享' }))
+            return
+          }
+          if (!this.loginForShare || !this.qrCheckinForShare) {
+            res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '分享签到未接入，请让同学联系分享者' }))
+            return
+          }
+          const body = await this.parseJsonBody(req)
+          const username = requiredText(body.username, '手机号', 64)
+          password = requiredText(body.password, '密码', 128, { trim: false })
+          let loginResult: { cookie: string; uid: number; fid: number }
+          try {
+            loginResult = await this.loginForShare(username, password)
+          } catch (e: any) {
+            logger.warn(`分享签到登录失败（${username}）: ${this.scrubSecret(e.message || '登录失败', password)}`)
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, success: false, message: `登录失败：${this.scrubSecret(e.message || '请检查账号密码', password)}` }))
+            return
+          }
+          let accountName = username
+          let schoolname = ''
+          try {
+            if (this.getUserInfoForShare) {
+              const info = await this.getUserInfoForShare(loginResult.cookie)
+              if (info?.name) accountName = info.name
+              schoolname = info?.schoolname || ''
+            }
+          } catch {
+            // 用户信息拿不到不影响签到，用手机号当显示名
+          }
+          const meta: AccountMetaData = {
+            cookie: loginResult.cookie,
+            name: accountName,
+            schoolname,
+            uid: loginResult.uid,
+            fid: loginResult.fid,
+          }
+          let message = ''
+          try {
+            message = await this.qrCheckinForShare(meta, share.aid, share.enc)
+          } catch (e: any) {
+            message = this.scrubSecret(e.message || '签到失败', password)
+            logger.warn(`分享签到失败（${accountName}，${share.courseName}）: ${message}`)
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, success: false, accountName, message }))
+            return
+          }
+          const success = isSuccessfulMessage(message)
+          logger.info(`分享签到${success ? '成功' : '失败'}（${accountName}，${share.courseName}）`)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: success, success, accountName, message }))
+        } catch (e: any) {
+          // fail() 会记日志：先 scrub，密码绝不能进日志
+          if (e instanceof BadRequestError) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: this.scrubSecret(e.message, password) }))
+            return
+          }
+          logger.error(`分享签到异常: ${this.scrubSecret(e.message || '未知错误', password)}`)
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '签到失败，请稍后重试' }))
+        } finally {
+          password = ''
+        }
+        return
+      }
+
       res.writeHead(404)
       res.end('not found')
     })
@@ -1827,6 +2183,280 @@ export class DingTalkServer {
     if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true
     if (buffer[0] === 0x42 && buffer[1] === 0x4d) return true
     return buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP'
+  }
+
+  /** 待处理二维码活动里的课程名（分享创建时用）；没登记过就用通用名 */
+  private pendingCourseName(aid: string): string {
+    const found = listPendingQr().find(p => p.aid === aid)
+    return found?.courseName || '二维码签到'
+  }
+
+  /** 分享链接：getMobileBaseUrl + /share/{shareToken}；URL 里不带 web.token、不带 enc、不带 aid */
+  private shareUrlFor(token: string): string {
+    const base = (this.shareBaseUrl || '').replace(/\/+$/, '')
+    return `${base || `http://127.0.0.1:${this.port}`}/share/${token}`
+  }
+
+  /** 分享链接同学的手机能不能打开：基址是 127.0.0.1/localhost 时打不开 */
+  private shareLanReachable(): boolean {
+    const base = (this.shareBaseUrl || '').trim()
+    if (!base) return false
+    try {
+      const host = new URL(base).hostname
+      return host !== '127.0.0.1' && host !== 'localhost' && host !== '::1'
+    } catch {
+      return false
+    }
+  }
+
+  /** 上游报错里万一含密码原文，先抹掉再返回/记录；密码绝不能进日志与响应 */
+  private scrubSecret(message: string, secret: string): string {
+    const m = String(message || '')
+    if (!secret) return m
+    return m.split(secret).join('******')
+  }
+
+  /**
+   * 同学打开的分享页（服务端直出，仿 getUploadPage 的写法：内联样式+脚本、注意转义）。
+   *
+   * 展示：课程名、剩余有效期倒计时、登录表单（手机号 + 密码）、
+   * 一次性使用说明与密码处理说明；token 无效/过期显示
+   * 「分享已过期，请让同学重新分享」。
+   * 绝不输出 enc（连掩码也不输出）；视觉沿用 voyra-ui.ts 的 token
+   * （浅色 #F2F6F5 / #196454，深色 #10171B / #84D5BE）。
+   */
+  private getSharePage(shareToken: string, share: { courseName: string; expiresAt: number } | null, scriptNonce = ''): string {
+    const escHtml = (s: string) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+    const head = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>同学分享的二维码签到</title>
+<style>
+:root {
+  --bg-canvas: #F2F6F5;
+  --bg-surface: #FFFFFF;
+  --bg-surface-sub: #E8EFEC;
+  --ink-primary: #182522;
+  --ink-secondary: #4A5A54;
+  --ink-tertiary: #6B7B74;
+  --brand-500: #2E7D64;
+  --brand-600: #196454;
+  --brand-700: #124B3F;
+  --brand-on: #FFFFFF;
+  --line-dim: #DCE5E0;
+  --status-ok-bg: #EDFDF5;
+  --status-ok-ink: #065F46;
+  --status-ok-line: #A7F3D0;
+  --status-err-bg: #FEF2F2;
+  --status-err-ink: #991B1B;
+  --status-err-line: #FECACA;
+  --status-warn-bg: #FFFBEB;
+  --status-warn-ink: #92400E;
+  --status-warn-line: #FDE68A;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #10171B;
+    --bg-surface: #182228;
+    --bg-surface-sub: #1F2C33;
+    --ink-primary: #F0F6F4;
+    --ink-secondary: #A9B8B2;
+    --ink-tertiary: #8CA09A;
+    --brand-500: #84D5BE;
+    --brand-600: #A5E2CF;
+    --brand-700: #C4EFE0;
+    --brand-on: #10171B;
+    --line-dim: rgba(240, 246, 244, 0.14);
+    --status-ok-bg: #16241E;
+    --status-ok-ink: #6EE7B7;
+    --status-ok-line: #2E463C;
+    --status-err-bg: #271918;
+    --status-err-ink: #FCA5A5;
+    --status-err-line: #4A2C29;
+    --status-warn-bg: #26201A;
+    --status-warn-ink: #FCD34D;
+    --status-warn-line: #4A3A26;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-dim);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.08);
+  margin-bottom: 12px;
+  max-width: 560px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.card.center { text-align: center; }
+h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+p.sub { font-size: 13px; color: var(--ink-secondary); margin: 0 0 16px; line-height: 1.7; }
+p.desc { font-size: 13px; color: var(--ink-secondary); margin: 0 0 12px; line-height: 1.7; }
+.kv { font-size: 14px; color: var(--ink-secondary); line-height: 1.9; }
+.kv b { color: var(--ink-primary); }
+.countdown { font-size: 28px; font-weight: 700; color: var(--brand-600); font-variant-numeric: tabular-nums; }
+.text-input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  margin-bottom: 10px;
+  font-size: 16px;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-dim);
+  border-radius: 10px;
+  outline: none;
+}
+.text-input:focus { border-color: var(--brand-500); }
+.btn {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  background: var(--brand-600);
+  color: var(--brand-on);
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(25, 100, 84, 0.22);
+  margin-bottom: 10px;
+}
+.btn:active { transform: scale(.98); }
+.btn.disabled { opacity: .6; pointer-events: none; }
+.hint { font-size: 12px; color: var(--ink-tertiary); margin-top: 12px; line-height: 1.7; }
+.warn-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.7;
+  background: var(--status-warn-bg);
+  color: var(--status-warn-ink);
+  border: 1px solid var(--status-warn-line);
+  text-align: left;
+}
+.result-box {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.7;
+  display: none;
+  word-break: break-all;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.result-box.ok { background: var(--status-ok-bg); color: var(--status-ok-ink); border: 1px solid var(--status-ok-line); }
+.result-box.err { background: var(--status-err-bg); color: var(--status-err-ink); border: 1px solid var(--status-err-line); }
+.result-box.loading { background: var(--bg-surface-sub); color: var(--brand-700); border: 1px solid var(--brand-500); }
+</style>
+</head>
+<body>`
+    if (!share) {
+      return head + `
+  <div class="card center">
+    <h1>分享已过期</h1>
+    <p class="sub">分享已过期，请让同学重新分享。</p>
+    <p class="sub">链接 10 分钟有效，过期或被分享者撤销后都会失效。</p>
+  </div>
+</body>
+</html>`
+    }
+    return head + `
+  <div class="card center">
+    <h1>同学分享的二维码签到</h1>
+    <p class="sub">用你自己的超星账号登录，只签这一次课，不会用到分享者的账号。</p>
+    <div class="kv">课程：<b>${escHtml(share.courseName)}</b></div>
+    <div class="kv">链接剩余有效期</div>
+    <div class="countdown" id="countdown">--:--</div>
+  </div>
+
+  <div class="card">
+    <h2>用我的超星账号签到</h2>
+    <p class="desc">登录只用于这一次签到。你的密码只发给提供分享的这台电脑，
+    在内存里登录一次、用完即丢弃，不写磁盘、不记日志、不保存成账号。</p>
+    <input type="tel" class="text-input" id="username" placeholder="手机号（学习通账号）" autocomplete="off" inputmode="numeric">
+    <input type="password" class="text-input" id="password" placeholder="密码（仅用于登录一次）" autocomplete="off">
+    <button type="button" class="btn" id="signBtn">用我的账号签到</button>
+    <div id="resultBox" class="result-box"></div>
+    <div class="warn-box">⚠️ 不信任分享者就不要用这个链接登录：密码会发给分享者的电脑，
+    虽然承诺只用一次、不保存，但你无法验证对方的电脑有没有被动过手脚。
+    链接 10 分钟后失效，过期请让同学重新分享。</div>
+    <div class="hint">签到结果只代表本次提交是否成功，最终考勤以学习通官方记录为准。</div>
+  </div>
+  <script${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>
+    var TOKEN = ${JSON.stringify(shareToken).replace(/<\//g, '<\\/')}
+    var EXPIRES_AT = ${share.expiresAt}
+    function el(id) { return document.getElementById(id) }
+    var resultBox = el('resultBox')
+    var countdown = el('countdown')
+    function showMsg(kind, text) {
+      resultBox.style.display = 'block'
+      resultBox.className = 'result-box ' + kind
+      resultBox.textContent = text
+    }
+    function tick() {
+      var ms = EXPIRES_AT - Date.now()
+      if (ms <= 0) {
+        countdown.textContent = '已过期'
+        return
+      }
+      var s = Math.floor(ms / 1000)
+      var m = Math.floor(s / 60)
+      countdown.textContent = String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0')
+    }
+    tick()
+    setInterval(tick, 1000)
+    el('signBtn').addEventListener('click', function () {
+      var u = el('username').value.trim()
+      var p = el('password').value
+      if (!u || !p) { showMsg('err', '请填写手机号和密码'); return }
+      var btn = this
+      btn.classList.add('disabled')
+      showMsg('loading', '正在用你的账号登录并签到…')
+      fetch('/share/' + encodeURIComponent(TOKEN) + '/sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, password: p }),
+      }).then(function (r) { return r.json() }).then(function (d) {
+        btn.classList.remove('disabled')
+        el('password').value = ''
+        if (!d) { showMsg('err', '服务端无响应'); return }
+        if (d.expired) {
+          showMsg('err', '分享已过期，请让同学重新分享')
+          return
+        }
+        if (d.success) {
+          showMsg('ok', '✅ ' + (d.accountName || '') + ' 签到成功：' + (d.message || ''))
+        } else {
+          showMsg('err', '❌ ' + ((d && d.message) || '签到失败'))
+        }
+      }).catch(function (e) {
+        btn.classList.remove('disabled')
+        showMsg('err', '网络请求异常：' + e.message)
+      })
+    })
+  </script>
+</body>
+</html>`
   }
 
   /**

@@ -32,6 +32,7 @@ import {
 import { effectivePollPlan, worstDetectionDelaySec, shouldScanCourse, coursesToday, type PollPlan } from './providers/poll-schedule'
 import { initDisclaimer, getConsent, acceptDisclaimer } from './providers/disclaimer'
 import { DingTalkServer } from './server/dingtalk-server'
+import { getDemoStatus, getDemoTimetablePayload, demoHistoryWithTimestamps } from './demo-data'
 import { decodeQrFromBuffer } from './utils/qr-decoder'
 import { login, getUserInfo } from './core/login'
 import { setProxy } from './providers/runtime-config'
@@ -137,6 +138,10 @@ function openBrowser(url: string) {
 }
 
 async function main() {
+  // 演示模式（前端验证用）：UI_DEMO=1 时控制台 /api/status、/api/timetable、
+  // 日历与导出全部返回演示数据（页面标「演示数据」），不读真实账号、不写真实课表。
+  const UI_DEMO = process.env.UI_DEMO === '1'
+  if (UI_DEMO) logger.info('演示模式已开启（UI_DEMO=1）：控制台展示演示数据，不使用真实账号')
   // 1. 加载配置
   //    版本号从 package.json 动态读取（此前硬编码 v3.1，已滞后多个版本）
   let bootVersion = ''
@@ -211,7 +216,15 @@ async function main() {
       /** 局域网地址 + 监听范围：手机端访问地址由前端据此拼装（见 console-ui 的二维码弹窗） */
       lanIp: getLanIp(),
       webHost: config.web?.host || '127.0.0.1',
+      /** 学期开始日期（YYYY-MM-DD），前端据此算教学周；未配置为空 */
+      semesterStart: config.semesterStart || '',
+      /** 桌面通知开关（内存配置里的实时值；演示模式的 getDemoStatus 也据此返回，不再硬编码） */
+      notifyDesktop: config.notify.desktop !== false,
+      /** 演示模式：UI_DEMO=1 时返回演示数据，页面标「演示数据」，不碰真实账号/课表 */
+      demo: UI_DEMO,
     }
+    // 演示模式：不读真实账号/课程/记录，直接返回演示状态
+    if (UI_DEMO) return getDemoStatus(base)
     try {
       const history = checkinHandler.getHistory()
       const successCount = history.filter(isSuccessfulRecord).length
@@ -411,10 +424,23 @@ async function main() {
     token: config.web?.token,
     allowedOrigin: config.web?.allowedOrigin,
     statusProvider: getConsoleStatus,
-    historyProvider: () => checkinHandler.getHistory(),
+    historyProvider: () => (UI_DEMO ? demoHistoryWithTimestamps() : checkinHandler.getHistory()),
     clearHistory: () => checkinHandler.clearHistory(),
     sendTestNotify: () =>
       notifier.notify('✅ 测试通知', '通知通道工作正常\n（免打扰时段内桌面通知不会弹出）').catch(() => {}),
+    /**
+     * P1-3：运行设置保存后，通知类设置即时生效——更新内存配置与通知器，
+     * /api/status 随即返回新值，前端刷新后开关不再“回滚”；其余设置仍需重启。
+     * （与 sendTestNotify 一样引用后方声明的 notifier：回调只在请求时执行，
+     * 届时通知器早已初始化完成。）
+     */
+    applyNotifySettings: (s) => {
+      config.notify.desktop = s.desktop
+      config.notify.quiet = s.quiet
+      config.notify.ringOnNewSignin = s.ringOnNewSignin
+      notifier.setDesktopEnabled(s.desktop)
+      notifier.setQuiet(s.quiet)
+    },
     refreshCourses,
     /**
      * 监听总开关 / 逐课开关。原 IM 通道被学习通关掉后，用这个替代：
@@ -462,6 +488,7 @@ async function main() {
     },
     /** 课表：读取（含节次定义与可填课程，供界面渲染 5×8 网格） */
     getTimetablePayload: () => {
+      if (UI_DEMO) return getDemoTimetablePayload()
       return {
         table: getTimetable(),
         slots: SLOTS,
@@ -480,6 +507,7 @@ async function main() {
     },
     /** 课表：保存（未填满会拒绝，避免"填一半以为在工作"导致的静默漏签） */
     saveTimetable: (table: any) => {
+      if (UI_DEMO) return { ok: false, message: '演示模式不保存课表（演示数据仅供查看）' }
       const known = new Set(courses.map(c => String(c.courseId)))
       const unknown = Object.values(table || {}).flatMap((v: any) => Array.isArray(v) ? v : []).filter(v => v != null && String(v).trim() && !known.has(String(v).trim()))
       if (unknown.length) return { ok: false, message: '课表含已不存在的课程，请重新选择后保存' }
@@ -556,6 +584,15 @@ async function main() {
     decodeQr: (buffer: Buffer) => decodeQrFromBuffer(buffer, config.ocr),
     signQrForAccounts: (aid: string, enc: string, usernames: string[]) =>
       checkinHandler.handleQrForAccounts(aid, enc, usernames),
+    /**
+     * 「分享给同学」（feat/share-qr）：分享链接的基址与同学一次性签到用的
+     * 登录/签到依赖。同学密码只进 POST /share/:token/sign 这一次请求，
+     * 内存登录一次、用完即丢，不写 config、不进 accountManager、不落盘。
+     */
+    shareBaseUrl: getMobileBaseUrl(config),
+    loginForShare: (username: string, password: string) => login(username, password),
+    getUserInfoForShare: (cookie: string) => getUserInfo(cookie),
+    qrCheckinForShare: (meta, aid: string, enc: string) => CheckinEngine.qrCheckin(meta, aid, enc),
     /**
      * 手机端新增账号（帮别人登录）：先 login() 验明身份，成功才写内存 + 落盘 + 热生效。
      * 登录失败不留任何痕迹；密码在内存里是明文（与 loadConfig 解密后的既有形态一致），

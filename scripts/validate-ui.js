@@ -7,7 +7,7 @@
  *   1. <style> 块花括号是否配平（含 @media 嵌套）；
  *   2. 每个 <script> 块能否通过 Node 语法检查；
  *   3. 关键元素/钩子（FAB、状态条、导航项）是否存在于产物中；
- *   4. 结构完整性：<div> 开闭配平、设置页五个 pane 互为兄弟、页签与 pane、
+ *   4. 结构完整性：<div> 开闭配平、设置页七个 pane 互为兄弟、页签与 pane、
  *      导航与视图面板一一对应（缺 </div> 导致嵌套时，切页签内容会整块消失，
  *      而构建与单测都不报错——2026-10-13 v3.13.0 就是这么漏出去的）。
  *
@@ -109,7 +109,9 @@ const hooks = [
   ['id="pageSub"', '页面副标题'],
   ['id="btnQrModal"', '二维码签到按钮'],
   ['id="qrModal"', '二维码签到弹窗'],
-  ['data-view="overview"', '总览视图'],
+  ['data-view="today"', '今天视图'],
+  ['data-view="schedule"', '课表视图'],
+  ['data-view="history"', '出勤记录视图'],
   ['data-view="settings"', '设置视图'],
   ['class="fab"', 'FAB 样式类'],
   ['sheetIn', '移动端底部弹层动画'],
@@ -125,8 +127,8 @@ const hooks = [
   ['class="app-shell"', 'app-shell 布局骨架'],
   ['class="app-titlebar"', '自绘无边框标题栏'],
   ['id="sidebarHeartbeat"', '侧栏引擎心脏监视器'],
-  ['id="trendChart"', '趋势图容器'],
-  ['class="trend-svg"', '内联 SVG 趋势图'],
+  ['id="weekPending"', '本周待核对统计'],
+  ['class="verify-pill"', '待核对胶囊'],
   ['class="status-pill is-', '状态胶囊'],
   ['class="switch-control"', '课程监听开关'],
   ['id="logPinBtn"', '日志滚动至最新按钮'],
@@ -217,20 +219,12 @@ check('上传页仅支持二维码（无 photo 分支）', !upload.includes("'ph
   check('检测到新版本不擅自下载', !/^\s*startUpdateDownload\(\)\.catch/m.test(mainSrc))
 }
 
-// 12. 趋势图：内联 SVG 柱状图存在且标签配平（模块 2 零依赖自绘）
+// 12. 今天页：待核对统计与诚实说明（总览趋势图已随重设计移除；图表只在回答具体问题时出现）
 {
-  const svg = (html.match(/<svg[^>]*class="trend-svg"[\s\S]*?<\/svg>/) || [''])[0]
-  check('趋势图内联 SVG 存在', svg.length > 0)
-  const rects = (svg.match(/<rect/g) || []).length
-  const selfClose = (svg.match(/\/>/g) || []).length
-  check('趋势图柱体已按数据渲染', rects > 0, `${rects} 根柱体`)
-  check('趋势图 SVG 标签自闭合配平', rects > 0 && selfClose >= rects, `rect=${rects} self=${selfClose}`)
-  check('趋势图含刻度与日期文本', (svg.match(/<text/g) || []).length >= 2)
-  check('趋势图使用语义色（成功/失败）', svg.includes('--status-ok-dot') && svg.includes('--status-err-dot'))
-  // 柱体没有可读文字，必须自带 <title> 数值提示 + 带摘要的 aria-label（读屏/悬停都拿得到数）
-  check('趋势图柱体带数值提示', (svg.match(/<g><title>[^<]*成功 \d+ · 失败 \d+/g) || []).length >= 1,
-    `${(svg.match(/<title>/g) || []).length} 个 title`)
-  check('趋势图 aria-label 带数据摘要', /aria-label="近 \d+ 天签到走势柱状图：成功 \d+ 次，失败 \d+ 次/.test(svg))
+  check('今天页含本周待核对统计', html.includes('id="weekPending"') && html.includes('本周待核对'))
+  check('待核对胶囊存在', html.includes('verify-pill') && html.includes('待核对'))
+  check('本地记录不等于官方回执的说明存在', html.includes('本地记录尚未与官方出勤结果核对') || html.includes('尚未与官方出勤结果核对'))
+  check('出勤记录页有筛选与清空入口', html.includes('filter-pill') && html.includes('清空筛选'))
 }
 
 // 12b. 进度类组件必须有progressbar语义（更新下载进度、课表完整度）
@@ -251,7 +245,7 @@ check('上传页仅支持二维码（无 photo 分支）', !upload.includes("'ph
   check('voyra-ui.ts 承载完整双模令牌', src.includes('--bg-canvas') && src.includes('[data-theme="dark"]') && src.includes('--shadow-modal'))
 }
 
-// 14. 结构完整性：div 配平 + 设置页五个 pane 必须互为兄弟
+// 14. 结构完整性：div 配平 + 设置页七个 pane 必须互为兄弟
 // （2026-10-13 v3.13.0 事故：guard pane 第一张卡少一个 </div>，导致 notify/account
 //  /data 全部嵌套进 guard。切到这些页签时 guard 被隐藏，嵌套其中的 pane 一起消失，
 //   用户看到「账号管理等菜单完全不显示内容」。构建、单测、CSS/JS 语法检查全不报错。）
@@ -264,11 +258,11 @@ check('上传页仅支持二维码（无 photo 分支）', !upload.includes("'ph
   const doc = new JSDOM(html).window.document
   const panels = Array.from(doc.querySelectorAll('#panel-settings > .settings-pane'))
   const names = panels.map(p => p.getAttribute('data-pane'))
-  check('设置页五个 pane 均为直系子女（未互相嵌套）',
-    panels.length === 5 && ['guard', 'notify', 'account', 'data', 'about'].every(n => names.includes(n)),
+  check('设置页七个 pane 均为直系子女（未互相嵌套）',
+    panels.length === 7 && ['guard', 'notify', 'account', 'data', 'display', 'logs', 'about'].every(n => names.includes(n)),
     `实际: ${names.join(',') || '无'}`)
   const tabs = Array.from(doc.querySelectorAll('.settings-tab')).map(t => t.getAttribute('data-pane'))
-  check('页签与 pane 一一对应', tabs.length === 5 && tabs.every(t => names.includes(t)),
+  check('页签与 pane 一一对应', tabs.length === 7 && tabs.every(t => names.includes(t)),
     `页签: ${tabs.join(',')}`)
   check('每个 pane 都渲染出内容', panels.every(p => (p.textContent || '').trim().length > 20))
   // 同理：侧栏导航项与 .view 面板一一对应，且都是 .app-main 直系子女

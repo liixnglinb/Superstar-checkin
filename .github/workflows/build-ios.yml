@@ -13,7 +13,7 @@ on:
   # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
   # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
   push:
-    branches: [release/v3.15.0-test]
+    branches: [release/v3.15.0-test, feat/mobile-beta2]
     paths:
       - 'mobile/**'
       - '.github/workflows/build-ios.yml'
@@ -82,16 +82,16 @@ jobs:
           test -d "$APP"
           ls -la "$APP"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
-          rm -rf Payload SuperstarCheckin-3.15.0-test-ios.ipa
+          rm -rf Payload SuperstarCheckin-3.15.0-beta.3-ios.ipa
           mkdir -p Payload
           cp -r "$APP" Payload/
-          zip -r SuperstarCheckin-3.15.0-test-ios.ipa Payload
-          ls -la SuperstarCheckin-3.15.0-test-ios.ipa
-          unzip -l SuperstarCheckin-3.15.0-test-ios.ipa | head -20
+          zip -r SuperstarCheckin-3.15.0-beta.3-ios.ipa Payload
+          ls -la SuperstarCheckin-3.15.0-beta.3-ios.ipa
+          unzip -l SuperstarCheckin-3.15.0-beta.3-ios.ipa | head -20
 
       - name: 上传 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.15.0-test-ios
-          path: mobile/SuperstarCheckin-3.15.0-test-ios.ipa
+          name: SuperstarCheckin-3.15.0-beta.3-ios
+          path: mobile/SuperstarCheckin-3.15.0-beta.3-ios.ipa
           if-no-files-found: error

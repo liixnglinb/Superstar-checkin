@@ -58,6 +58,26 @@ export class NotificationManager {
     logger.info(`已启用 ${this.notifiers.size} 个通知通道`)
   }
 
+  /**
+   * 桌面通知开关即时生效（P1-3）：保存设置后不用重启——开则注册 desktop 通道，
+   * 关则摘掉；只改内存里的通道表，不碰其他通道。
+   */
+  setDesktopEnabled(on: boolean): void {
+    this.desktopEnabled = on
+    if (on) {
+      if (!this.notifiers.has('desktop')) this.notifiers.set('desktop', new DesktopNotifier())
+      logger.info('桌面通知已开启（即时生效）')
+    } else {
+      this.notifiers.delete('desktop')
+      logger.info('桌面通知已关闭（即时生效）')
+    }
+  }
+
+  /** 免打扰时段即时生效（与 setDesktopEnabled 同一批保存里一起应用） */
+  setQuiet(quiet: { enabled: boolean; start: string; end: string }): void {
+    this.quiet = quiet
+  }
+
   /** 当前是否处于免打扰时段 */
   inQuietHours(now = new Date()): boolean {
     if (!this.quiet.enabled) return false

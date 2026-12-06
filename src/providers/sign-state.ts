@@ -163,6 +163,16 @@ export function setPendingQr(aid: string, info: Omit<PendingQr, 'createdAt'>): v
   scheduleStatePersist()
 }
 
+/** 列出当前待处理的二维码签到（分享面板与 Today Hero 匹配课程用；只含 aid 与课程名） */
+export function listPendingQr(): Array<{ aid: string; courseName: string; createdAt: number }> {
+  sweepPending(pendingQr)
+  return Array.from(pendingQr.entries()).map(([aid, info]) => ({
+    aid,
+    courseName: info.courseName,
+    createdAt: info.createdAt,
+  }))
+}
+
 /** 是否还有待处理的二维码签到 */
 export function hasPendingQr(): boolean {
   // 不先过期的话，控制台会一直挂着「有二维码待签」

@@ -82,9 +82,9 @@ npx cap open android   # Android Studio；或 npx cap open ios（需 macOS + Xco
 ## 发布（CI）
 
 - `.github/workflows/build-android.yml`：Linux runner，`assembleDebug`，产物
-  `SuperstarCheckin-3.15.0-test-android.apk`（debug 包，可直接安装测试）。
+  `SuperstarCheckin-3.15.0-beta.3-android.apk`（debug 包，可直接安装测试）。
 - `.github/workflows/build-ios.yml`：macOS runner，`xcodebuild` 不签名，
-  产物 `SuperstarCheckin-3.15.0-test-ios.ipa`（AltStore 侧载）。
+  产物 `SuperstarCheckin-3.15.0-beta.3-ios.ipa`（AltStore 侧载）。
 - 两个工作流都是 `workflow_dispatch` 手动触发；正式版发布仍走原有
   `build-release.yml`（Windows NSIS）。
 
