@@ -4,6 +4,8 @@
 # （Windows NSIS）。本工作流打的是 DEBUG + CODE_SIGNING_ALLOWED=NO 的
 # 未签名包，需用 AltStore / Sideloadly 自签安装；免费 Apple ID 证书 7 天过期，
 # 到期重签一次。有 Apple Developer 账号后可改为签名打包。
+# 2026-12-06：与 Android 工作流同批触发——setup-android 在 ubuntu-latest 上
+# 因 `sdkmanager tools` 包已下架而失败，已改为直接用 runner 自带的 SDK。
 name: Build iOS (test, unsigned)
 
 on:
