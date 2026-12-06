@@ -440,7 +440,7 @@ button{font-family:inherit}
 
 /* ===== 布局框架（模块 1） ===== */
 .app-shell{display:flex;flex-direction:column;width:100vw;height:100vh;background:var(--bg-canvas);color:var(--ink-primary);overflow:hidden}
-.app-titlebar{display:flex;align-items:center;height:38px;flex-shrink:0;background:var(--bg-surface);border-bottom:1px solid var(--line-dim);padding:0 var(--sp-2) 0 var(--sp-3);z-index:100}
+.app-titlebar{display:flex;align-items:center;height:42px;flex-shrink:0;background:var(--bg-surface);border-bottom:1px solid var(--line-dim);padding:0 var(--sp-2) 0 var(--sp-4);z-index:100}
 .titlebar-drag{flex:1;display:flex;align-items:center;-webkit-app-region:drag;height:100%;min-width:0}
 .app-branding{display:inline-flex;align-items:center;gap:var(--sp-2)}
 .app-mark{width:16px;height:16px;flex-shrink:0;display:block}
@@ -482,9 +482,9 @@ button{font-family:inherit}
 .nav-item{display:flex;align-items:center;gap:var(--sp-3);min-height:44px;padding:10px var(--sp-3);border-radius:var(--r-xs);border:1px solid transparent;background:transparent;color:var(--ink-secondary);font-size:var(--text-sm);line-height:1.5;font-weight:500;cursor:pointer;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out);text-align:left;width:100%}
 .nav-item:hover{background:var(--bg-surface-hover);color:var(--ink-primary)}
 .nav-item:focus-visible,.theme-toggle:focus-visible{outline:2px solid var(--brand-500);outline-offset:2px}
-/* 激活态 = hover 级底色 + 主文字色（不加彩色左边条，参考图语言） */
-.nav-item.active{background:var(--bg-surface-hover);color:var(--ink-primary);font-weight:600}
-.nav-icon{width:12px;height:12px;flex-shrink:0}
+/* 同时用底色和字重标出当前位置。 */
+.nav-item.active{background:var(--brand-100);color:var(--brand-700);border-color:var(--line-dim);font-weight:650}
+.nav-icon{width:16px;height:16px;flex-shrink:0}
 .nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 底部状态块：引擎心跳一行 + 主题切换 + 版本 */
 .sidebar-foot{display:flex;flex-direction:column;gap:var(--sp-3)}
@@ -507,14 +507,14 @@ button{font-family:inherit}
 .hb-meta-item svg{width:12px;height:12px}
 
 /* ===== 主区 ===== */
-.app-main{flex:1;overflow-y:auto;overflow-x:hidden;padding:var(--sp-5) var(--sp-6);position:relative;min-width:0}
+.app-main{flex:1;overflow-y:auto;overflow-x:hidden;padding:var(--sp-6) clamp(24px,3vw,48px);position:relative;min-width:0}
 /* 页头四要素：面包屑 / 标题 + 一句描述 / 右侧操作区 */
-.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--sp-4);margin-bottom:var(--sp-5)}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);margin-bottom:var(--sp-6);padding-bottom:var(--sp-4);border-bottom:1px solid var(--line-dim)}
 .page-crumb{display:flex;align-items:center;gap:6px;font-size:var(--text-2xs);color:var(--ink-tertiary);margin-bottom:4px}
 .page-crumb .crumb-sep{color:var(--ink-tertiary);opacity:.7}
 .page-crumb .crumb-page{color:var(--ink-secondary);font-weight:600}
-.page-title{font-size:var(--text-lg);font-weight:600;letter-spacing:-.02em;line-height:1.2;text-wrap:balance}
-.page-sub{font-size:var(--text-sm);color:var(--ink-tertiary);margin-top:3px}
+.page-title{margin:0;font-size:clamp(var(--text-lg),2.65vw,var(--text-2xl));font-weight:700;letter-spacing:-.02em;line-height:1.2;text-wrap:balance}
+.page-sub{font-size:var(--text-sm);color:var(--ink-secondary);margin-top:var(--sp-2)}
 .top-actions{display:flex;gap:var(--sp-2);flex-shrink:0}
 .view{display:none}
 .view.active{display:block;animation:fadeIn var(--dur-base) var(--ease-out)}
@@ -797,19 +797,18 @@ button{font-family:inherit}
 .diag-detail{font-size:var(--text-xs);color:var(--ink-secondary);line-height:1.5;flex:1;min-width:120px}
 
 /* ===== 功能总览 ===== */
-.feature-grid{display:flex;flex-direction:column;padding:var(--sp-2) var(--sp-5)}
-.feature-item{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) 0}
-.feature-item+.feature-item{border-top:1px solid var(--line-dim)}
-.feature-ico{width:34px;height:34px;border-radius:var(--r-sm);background:var(--brand-100);color:var(--brand-700);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.feature-ico svg{width:16px;height:16px}
-.feature-name{font-size:var(--text-sm);font-weight:600}
-.feature-desc{font-size:var(--text-xs);color:var(--ink-secondary);margin-top:2px;line-height:1.6}
 
 /* ===== 关于 ===== */
-.about-box{padding:var(--sp-1) var(--sp-5)}
-.about-line{display:flex;gap:var(--sp-3);padding:9px 0;font-size:var(--text-sm);border-bottom:1px solid var(--line-dim);line-height:1.6;align-items:center}
+.about-summary{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-6);background:linear-gradient(120deg,var(--brand-100),var(--bg-surface));border-bottom:1px solid var(--line-dim)}
+.about-summary img{width:56px;height:56px;object-fit:contain;border-radius:var(--r-md);background:var(--bg-surface);border:1px solid var(--line-dim);padding:var(--sp-2);flex-shrink:0}
+.about-summary .card-title{font-size:var(--text-lg);line-height:1.3}
+.about-summary .cell-mono{display:inline-block;margin-top:var(--sp-1);color:var(--brand-700)}
+.about-box{margin:0;padding:0 var(--sp-6)}
+.about-line{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:var(--sp-3);padding:var(--sp-4) 0;font-size:var(--text-sm);border-bottom:1px solid var(--line-dim);line-height:1.6;align-items:center}
 .about-line:last-child{border-bottom:none}
-.about-key{width:56px;flex-shrink:0;color:var(--ink-tertiary);font-size:var(--text-xs)}
+.about-line>span:nth-child(2){overflow-wrap:anywhere}
+.about-line>span:nth-child(2):last-child{grid-column:2/-1}
+.about-key{color:var(--ink-secondary);font-size:var(--text-xs);font-weight:650}
 
 /* ===== 时刻滚轮选择器 ===== */
 .tp-field{cursor:pointer;user-select:none;padding-right:28px;background-repeat:no-repeat;background-position:right 8px center;background-size:14px 14px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23EF7429' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5l3 2'/%3E%3C/svg%3E")}
@@ -938,10 +937,16 @@ button{font-family:inherit}
   .nav-section-label{display:none}
   .nav-item{flex:1 1 0;width:auto;flex-direction:column;gap:3px;justify-content:center;align-items:center;height:auto;min-width:48px;min-height:56px;padding:8px 2px 6px;font-size:var(--text-2xs);border-radius:0;text-align:center;border:none}
   .nav-item .nav-icon{width:20px;height:20px}
-  .nav-item.active{background:none;color:var(--brand-600)}
+  .nav-item.active{background:var(--brand-50);color:var(--brand-700)}
   .settings-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
   .settings-tab{flex:0 0 auto;white-space:nowrap}
   .app-main{padding:var(--sp-4) var(--sp-4) calc(76px + env(safe-area-inset-bottom,0px))}
+  .page-head{align-items:flex-start;margin-bottom:var(--sp-4)}
+  .about-summary{padding:var(--sp-4)}
+  .about-box{padding:0 var(--sp-4)}
+  .about-line{grid-template-columns:minmax(0,1fr) auto;gap:var(--sp-2)}
+  .about-line>span:nth-child(2),.about-line>span:nth-child(2):last-child{grid-column:1/-1;grid-row:2}
+  .about-line button{grid-column:2;grid-row:1}
   .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3)}
   .stat-box-val{font-size:var(--text-xl)}
   /* 表格 → 卡片列表 */
@@ -1081,8 +1086,8 @@ ${VOYRA_UI_CSS}
       <div class="page-head">
         <div>
           <div class="page-crumb" aria-label="面包屑"><span id="crumbRoot">工作台</span><span class="crumb-sep">/</span><span class="crumb-page" id="crumbPage">总览</span></div>
-          <div class="page-title" id="pageTitle">总览</div>
-          <div class="page-sub" id="pageSub">自动监听签到活动，发现后自动完成签到</div>
+          <h1 class="page-title" id="pageTitle">总览</h1>
+          <div class="page-sub" id="pageSub">查看课程、历史记录与本机服务状态</div>
         </div>
         <div class="top-actions">
           <button type="button" class="btn btn-primary" id="btnQrModal" aria-label="打开二维码上传与签到">${ICONS.qr}<span>二维码签到</span></button>
@@ -1283,33 +1288,17 @@ ${VOYRA_UI_CSS}
 
         <div class="settings-pane" data-pane="about">
         <div class="card">
-          <div class="card-head"><div><h3 class="card-title">支持的签到方式</h3></div></div>
-          <div class="feature-grid">
-            <div class="feature-item">
-              <div class="feature-ico">${ICONS.check}</div>
-              <div><div class="feature-name">普通签到</div><div class="feature-desc">检测到老师发布签到后自动完成，无需任何操作</div></div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-ico">${ICONS.location}</div>
-              <div><div class="feature-name">位置签到</div><div class="feature-desc">读取老师发布的位置坐标，在设定半径内自动生成签到点并完成</div></div>
-            </div>
-            <div class="feature-item">
-              <div class="feature-ico">${ICONS.qr}</div>
-              <div><div class="feature-name">二维码签到</div><div class="feature-desc">把任意签到二维码图片直接拖入本窗口即可自动识别签到，二维码更新后拖入新码即可</div></div>
+          <div class="about-summary">
+            <img src="/assets/app-icon.png" alt="" width="56" height="56">
+            <div>
+              <h2 class="card-title">学习通自动签到</h2>
+              <span class="cell-mono">v${esc(version)}</span>
             </div>
           </div>
-          <div class="card-foot" style="border-top:1px solid var(--line-dim);color:var(--ink-tertiary);display:block;font-size:var(--text-xs);line-height:1.7">
-            也可点击右上角「二维码签到」按钮，或手机在同一 Wi-Fi 下访问 <span class="cell-mono">${esc(mobileUploadUrl)}</span> 上传。签到失败会自动重试；检测到手势 / 拍照类签到会推送提醒（请在学习通 APP 手动完成）。
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><div><h3 class="card-title">关于</h3></div></div>
           <div class="about-box">
-            <div class="about-line"><span class="about-key">版本</span><span>学习通自动签到 v${esc(version)}</span><button class="btn btn-secondary btn-sm" id="updateCheckBtn" style="margin-left:auto">${ICONS.refresh}<span>检查更新</span></button></div>
-            <div class="about-line"><span class="about-key">仓库</span><span class="cell-mono">github.com/liixnglinb/superstar-checkin</span></div>
-            <div class="about-line"><span class="about-key">说明</span><span>仅用于个人学习场景的自动签到辅助，请遵守学校考勤规定。</span></div>
-            <div class="about-line"><span class="about-key">声明</span><button class="btn btn-secondary btn-sm" id="disclaimerView">${ICONS.shield}<span>查看免责声明</span></button></div>
+            <div class="about-line"><span class="about-key">软件更新</span><span>检查当前版本是否有更新</span><button class="btn btn-secondary btn-sm" id="updateCheckBtn">${ICONS.refresh}<span>检查更新</span></button></div>
+            <div class="about-line"><span class="about-key">源代码</span><span class="cell-mono">liixnglinb / Superstar-checkin</span></div>
+            <div class="about-line"><span class="about-key">使用说明</span><span>请按任课教师和学校的考勤要求记录出勤。</span><button class="btn btn-secondary btn-sm" id="disclaimerView">${ICONS.shield}<span>查看免责声明</span></button></div>
           </div>
         </div>
         </div>
@@ -1467,7 +1456,7 @@ ${VOYRA_UI_CSS}
   var API_TOKEN = ${JSON.stringify(token)}
   var VIEWS = ['overview','courses','schedule','history','logs','settings']
   var TITLES = {overview:'总览',courses:'课程清单',schedule:'课表扫描',history:'历史记录',logs:'实时日志',settings:'运行设置'}
-  var SUBS = {overview:'自动监听签到活动，发现后自动完成签到',courses:'逐课管控监听范围，状态一眼可辨',schedule:'课表是扫描的唯一依据，请务必填满',history:'签到日历与全部签到记录',logs:'服务运行日志，排查问题时查看',settings:'监听参数、通道与通知配置'}
+  var SUBS = {overview:'查看课程、历史记录与本机服务状态',courses:'查看课程与当前配置',schedule:'管理课程与每周时段',history:'按日期查看已有记录',logs:'查看本机服务的运行信息',settings:'账号、通知与本地数据设置'}
   /* 面包屑根分组（与侧栏分组导航一致） */
   var CRUMB_ROOTS = {overview:'工作台',courses:'工作台',schedule:'工作台',history:'档案',logs:'档案',settings:'系统'}
   function $(id){return document.getElementById(id)}
