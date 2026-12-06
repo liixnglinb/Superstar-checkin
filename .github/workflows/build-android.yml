@@ -94,15 +94,20 @@ jobs:
       - name: 校验包名与产物
         working-directory: mobile
         run: |
-          MANIFEST=android/app/build/intermediates/merged_manifest/debug/AndroidManifest.xml
-          test -f "$MANIFEST"
+          # 注意：合并后的 Manifest 路径随 AGP 版本变（merged_manifests/merged_manifest
+          # 等），不要硬编码；用 find 定位。实测 2026-12-06：AGP 8.x 下
+          # android/app/build/intermediates/merged_manifest/debug/AndroidManifest.xml
+          # 不存在，导致 test -f 静默失败。
+          MANIFEST=$(find android/app/build/intermediates -name AndroidManifest.xml -path '*merged_manifest*' | head -1)
+          test -n "$MANIFEST" || { echo "::error::找不到合并后的 AndroidManifest.xml"; find android/app/build/intermediates -maxdepth 3 -type d | head -20; exit 1; }
+          echo "Manifest: $MANIFEST"
           grep -o 'package="[^"]*"' "$MANIFEST"
           grep -q 'package="com.liixnglinb.chaoxingcheckin"' "$MANIFEST" || {
             echo "::error::包名不是 com.liixnglinb.chaoxingcheckin"
             exit 1
           }
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          test -f "$APK"
+          APK=$(find android/app/build/outputs/apk -name 'app-debug.apk' | head -1)
+          test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
           ls -la "$APK"
           unzip -l "$APK" | head -30
           cp "$APK" SuperstarCheckin-3.15.0-test-android.apk
