@@ -92,7 +92,7 @@ export const MODE_DESC: Record<DetectionMode, string> = {
 
 export const DATA_DIR = '/app-data'
 export const CONFIG_FILE = '/app-data/config.yaml'
-const MODE_KEY = 'mob-mode'
+export const MODE_KEY = 'mob-mode'
 
 export interface EngineStatus {
   booted: boolean
@@ -733,7 +733,7 @@ export function removeCommonLocation(id: string): void {
  *     只在进度里标错并记日志，界面照常能用，用户随时点“重试”。
  * 通知权限不阻塞启动（不等弹窗结果）。
  */
-export async function bootEngine(): Promise<void> {
+export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promise<void> {
   if (booted) return
   setBootStep('local', 'active')
   try {
@@ -800,13 +800,18 @@ export async function bootEngine(): Promise<void> {
     pushLog('尚未添加账号，请到「我的」添加学习通账号')
   }
 
-  setBootStep('listeners', 'active')
-  try {
-    await setMode(mode)
-    setBootStep('listeners', 'done')
-  } catch (e: any) {
-    setBootStep('listeners', 'error', e.message)
-    pushLog(`启动监听失败: ${e.message}`)
+  if (opts?.autoStartListeners === false) {
+    // 安全模式（BootGuard）：监听不自动启动，用户手动扫描一次确认正常
+    setBootStep('listeners', 'done', '安全模式：未自动启动')
+  } else {
+    setBootStep('listeners', 'active')
+    try {
+      await setMode(mode)
+      setBootStep('listeners', 'done')
+    } catch (e: any) {
+      setBootStep('listeners', 'error', e.message)
+      pushLog(`启动监听失败: ${e.message}`)
+    }
   }
   emit()
 }

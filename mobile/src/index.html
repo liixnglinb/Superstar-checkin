@@ -33,10 +33,34 @@
     </div>
   </main>
   <nav class="tabbar">
-    <button data-tab="sign" class="tab active">签到</button>
-    <button data-tab="courses" class="tab">课程</button>
-    <button data-tab="qr" class="tab">扫码</button>
-    <button data-tab="mine" class="tab">我的</button>
+    <button data-tab="sign" class="tab active">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="#131316" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="tab-label">签到</span>
+    </button>
+    <button data-tab="courses" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8 4.5 5.5 5v13c2.5-.5 5 0 6.5 1.5 1.5-1.5 4-2 6.5-1.5V5c-2.5-.5-5 0-6.5 1.5z"/><path d="M12 6.5v13"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><path d="M12 6.5C10.5 5 8 4.5 5.5 5v13c2.5-.5 5 0 6.5 1.5 1.5-1.5 4-2 6.5-1.5V5c-2.5-.5-5 0-6.5 1.5z" fill="currentColor"/><path d="M12 6.5v13" fill="none" stroke="#131316" stroke-width="1.6"/></svg>
+      </span>
+      <span class="tab-label">课程</span>
+    </button>
+    <button data-tab="qr" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
+      </span>
+      <span class="tab-label">扫码</span>
+    </button>
+    <button data-tab="mine" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5z" fill="currentColor"/></svg>
+      </span>
+      <span class="tab-label">我的</span>
+    </button>
   </nav>
 </div>
 <div id="toast" class="toast" hidden></div>

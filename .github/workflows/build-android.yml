@@ -110,11 +110,11 @@ jobs:
           test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
           ls -la "$APK"
           unzip -l "$APK" | head -30
-          cp "$APK" SuperstarCheckin-3.15.0-beta.2-android.apk
+          cp "$APK" SuperstarCheckin-3.15.0-beta.3-android.apk
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.15.0-beta.2-android
-          path: mobile/SuperstarCheckin-3.15.0-beta.2-android.apk
+          name: SuperstarCheckin-3.15.0-beta.3-android
+          path: mobile/SuperstarCheckin-3.15.0-beta.3-android.apk
           if-no-files-found: error

@@ -13,6 +13,12 @@
  */
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import * as engine from './engine'
+import { Preferences } from '@capacitor/preferences'
+import {
+  beginBoot,
+  markRunning,
+  remainingHold,
+} from './boot-guard'
 import {
   SLOTS,
   WEEKDAYS,
@@ -23,7 +29,7 @@ import { getObservations } from '../../src/providers/signin-window'
 
 type Tab = 'sign' | 'courses' | 'qr' | 'mine'
 
-const APP_VERSION = '3.15.0-beta.2'
+const APP_VERSION = '3.15.0-beta.3'
 
 const VIA_LABEL: Record<string, string> = {
   im: 'IM 推送',
@@ -41,6 +47,14 @@ let qrSelected = new Set<string>()
 let busy = false
 /** 启动期致命错误（JS 加载异常 / 本地初始化失败 / 启动超时）：有值时首页只显示错误卡 */
 let fatalError: string | null = null
+/** 安全模式（BootGuard）：连续 2 次死在 starting 后触发，已清可疑缓存 */
+let safeMode = false
+
+/** 空状态图标：64px 线性 SVG（不许用 ✓/○ 字符凑合） */
+const ICON_EMPTY_HISTORY =
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22h40l-3.5 24a4 4 0 0 1-4 3.5h-25a4 4 0 0 1-4-3.5z"/><path d="M12 22l5.5-8h29l5.5 8"/><path d="M26 32h12"/></svg>'
+const ICON_EMPTY_COURSES =
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M32 14c-5-4-13-5-19-3v38c6-2 14-1 19 3 5-4 13-5 19-3V11c-6-2-14-1-19 3z"/><path d="M32 14v38"/></svg>'
 /** 正在设置预设位置的课程（课程页内联表单用） */
 let presetEdit: { courseId: string; courseName: string } | null = null
 
@@ -136,6 +150,7 @@ function renderSign(): string {
       ? { cls: '', title: '监听运行中', sub: '有新签到会立刻处理并通知你。App 切到后台后系统会挂起定时器，首版只保证前台可靠。' }
       : { cls: 'warn', title: '监听未启动', sub: 'IM 和轮询都没跑起来：检查账号登录状态，或点下面“立即扫描”手动试一次。' }
   return `
+  ${safeMode ? `<div class="warn-box">安全模式：连续两次启动失败，已清理可疑缓存并把检测方式重置为「混合」（账号与配置已保留）。监听没有自动启动，请检查没问题后点“立即扫描”手动试一次；确认正常后，下次启动会自动恢复。</div>` : ''}
   ${st.mode === 'im' ? `<div class="warn-box">仅 IM 推送模式：环信直连刚恢复、未经真实账号验证。若收不到签到，请切回「混合」或「仅轮询」。</div>` : ''}
   ${st.hasPendingQr ? `<div class="warn-box">有二维码签到待处理，请到「扫码」页拍照。</div>` : ''}
   <div class="hero">
@@ -173,7 +188,7 @@ function renderSign(): string {
       <div class="list-item">
         <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
         <div class="s">${esc(r.accountName || r.account)} · ${esc(r.message || '')} · ${r.timestamp ? fmtTime(r.timestamp) : ''}</div>
-      </div>`).join('') : `<div class="empty"><div class="big">✓</div><div class="t">暂无签到记录</div><div class="s">有签到被发现并处理后，这里会显示结果。<br/>也可以点“立即扫描”手动试一次。</div></div>`}
+      </div>`).join('') : `<div class="empty">${ICON_EMPTY_HISTORY}<div class="t">暂无签到记录</div><div class="s">有签到被发现并处理后，这里会显示结果。<br/>也可以点“立即扫描”手动试一次。</div></div>`}
   </div>
   <div class="card">
     <h3>运行日志</h3>
@@ -230,7 +245,7 @@ function renderCourses(): string {
           <p>保存后会替换这门课原有的全部配置坐标。签到时优先用教师发布坐标，预设只在活动没带坐标时生效。</p>
         </div>` : ''}
       </div>`
-    }).join('') : `<div class="empty"><div class="big">○</div><div class="t">暂无课程</div><div class="s">请先在「我的」添加账号，<br/>然后点「刷新课程列表」。</div></div>`}
+    }).join('') : `<div class="empty">${ICON_EMPTY_COURSES}<div class="t">暂无课程</div><div class="s">请先在「我的」添加账号，<br/>然后点「刷新课程列表」。</div></div>`}
     <button class="btn btn-block" id="btn-refresh-courses">刷新课程列表</button>
   </div>`
 }
@@ -682,6 +697,31 @@ async function pickQr(source: CameraSource): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+  const bootStartedAt = Date.now()
+  // BootGuard：启动开始先记一条 starting；连续 2 次死在 starting，
+  // 本次自动进安全模式（清可疑缓存、重置检测方式），而不是无限重试黑屏
+  let guard: { safeMode: boolean; deaths: number }
+  try {
+    guard = beginBoot(localStorage, bootStartedAt)
+  } catch {
+    guard = { safeMode: false, deaths: 0 }
+  }
+  if (guard.safeMode) {
+    safeMode = true
+    // 清可疑缓存：WebView 本地/会话存储 + Cache API；检测方式重置回混合。
+    // 账号与 config.yaml 不动——那是用户数据，绝不能因为启动失败就删掉。
+    try { localStorage.clear() } catch { /* 存储不可用就跳过 */ }
+    try { sessionStorage.clear() } catch { /* ignore */ }
+    try {
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((k) => caches.delete(k)))
+      }
+    } catch { /* ignore */ }
+    try { await Preferences.remove({ key: engine.MODE_KEY }) } catch { /* ignore */ }
+    // 清完后重新记一条 starting（计数已清零，正常起步）
+    try { beginBoot(localStorage, Date.now()) } catch { /* ignore */ }
+  }
   document.querySelectorAll('.tab').forEach((b) => {
     b.addEventListener('click', () => {
       tab = (b as HTMLElement).dataset['tab'] as Tab
@@ -711,11 +751,21 @@ async function boot(): Promise<void> {
   // 先渲染骨架屏 + 进度，再后台启动引擎
   render()
   try {
-    await engine.bootEngine()
+    await engine.bootEngine({ autoStartListeners: !safeMode })
   } catch (e: any) {
     fatalError = e.message || '启动失败'
   }
+  // 核心状态最短保持 1500ms，防启动闪烁
+  const wait = remainingHold(bootStartedAt, Date.now())
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   render()
+  // 首屏成功渲染后才标 running：这次启动算活下来了
+  if (!fatalError && engine.getStatus().booted) {
+    try { markRunning(localStorage, Date.now()) } catch { /* ignore */ }
+  }
+  if (safeMode && !fatalError) {
+    toast('安全模式：已清理可疑缓存，监听未自动启动，请手动扫描一次')
+  }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

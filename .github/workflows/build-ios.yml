@@ -82,16 +82,16 @@ jobs:
           test -d "$APP"
           ls -la "$APP"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
-          rm -rf Payload SuperstarCheckin-3.15.0-beta.2-ios.ipa
+          rm -rf Payload SuperstarCheckin-3.15.0-beta.3-ios.ipa
           mkdir -p Payload
           cp -r "$APP" Payload/
-          zip -r SuperstarCheckin-3.15.0-beta.2-ios.ipa Payload
-          ls -la SuperstarCheckin-3.15.0-beta.2-ios.ipa
-          unzip -l SuperstarCheckin-3.15.0-beta.2-ios.ipa | head -20
+          zip -r SuperstarCheckin-3.15.0-beta.3-ios.ipa Payload
+          ls -la SuperstarCheckin-3.15.0-beta.3-ios.ipa
+          unzip -l SuperstarCheckin-3.15.0-beta.3-ios.ipa | head -20
 
       - name: 上传 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.15.0-beta.2-ios
-          path: mobile/SuperstarCheckin-3.15.0-beta.2-ios.ipa
+          name: SuperstarCheckin-3.15.0-beta.3-ios
+          path: mobile/SuperstarCheckin-3.15.0-beta.3-ios.ipa
           if-no-files-found: error
