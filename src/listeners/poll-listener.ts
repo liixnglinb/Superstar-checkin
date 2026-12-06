@@ -30,14 +30,24 @@ export class PollListener {
   private handler: ActivityHandler | null = null
   private healthHandler: HealthHandler | null = null
   /**
+   * 拉取单门课活动列表的函数（默认走真实接口）。
+   * 可注入假函数做无账号自测：构造时传入即可，不影响正常启动。
+   */
+  private fetchFn: (cookie: string, courseId: string, classId: string) => Promise<ActivityItem[]>
+  /**
    * 每轮扫描前动态决定某门课是否要查（运行时可变：控制台开关、结课停用、时段过滤都走它）。
    * 取代此前「启动时传入固定 courses 数组」的做法 —— 那样任何改动都必须重启才生效。
    */
   private shouldPoll: ((course: CourseInfo) => boolean) | null = null
 
-  constructor(intervalMs: number = 30000, jitterMs: number = 15000) {
+  constructor(
+    intervalMs: number = 30000,
+    jitterMs: number = 15000,
+    fetchFn?: (cookie: string, courseId: string, classId: string) => Promise<ActivityItem[]>,
+  ) {
     this.interval = intervalMs
     this.jitterMs = jitterMs
+    this.fetchFn = fetchFn || getCourseActivities
   }
 
   onActivity(handler: ActivityHandler) {
@@ -52,12 +62,12 @@ export class PollListener {
   /** 单门课程拉活动：瞬时错误（502/网络抖动）等 1.2s 重试一次，仍失败才抛错 */
   private async fetchWithRetry(cookie: string, course: CourseInfo): Promise<ActivityItem[]> {
     try {
-      return await getCourseActivities(cookie, course.courseId, course.classId)
+      return await this.fetchFn(cookie, course.courseId, course.classId)
     } catch (e: any) {
       if (!isTransientError(e)) throw e
       logger.warn(`轮询 ${course.courseName} 瞬时失败(${e.response?.status || e.code})，1.2s 后重试...`)
       await new Promise(r => setTimeout(r, 1200))
-      return getCourseActivities(cookie, course.courseId, course.classId)
+      return this.fetchFn(cookie, course.courseId, course.classId)
     }
   }
 
@@ -144,6 +154,11 @@ export class PollListener {
   setInterval(intervalMs: number) {
     this.interval = Math.max(5000, intervalMs)
     logger.info('轮询间隔已调整为 ' + (this.interval / 1000) + 's')
+  }
+
+  /** 动态调整轮询抖动（毫秒）：与 setInterval 配对，上课时段加密时同步收窄 */
+  setJitter(jitterMs: number) {
+    this.jitterMs = Math.max(0, Math.min(60000, jitterMs))
   }
 
   stop() {

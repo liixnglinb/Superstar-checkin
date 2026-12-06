@@ -60,6 +60,15 @@ export interface ConsoleStatus {
   version?: string
   mode?: string
   pollInterval?: number
+  /** 当前实际轮询间隔（毫秒，上课时段会加密；未下发时用 pollInterval） */
+  pollEffectiveIntervalMs?: number
+  pollEffectiveJitterMs?: number
+  /** 当前轮询最长检测延迟（秒） */
+  pollWorstDelaySec?: number
+  pollMode?: string
+  /** IM 平台侧是否已确认未开放（/webim/me 返回「系统维护中」） */
+  imPlatformDown?: boolean
+  imDownSince?: number | null
   port?: number
   /** 本机局域网 IPv4（手机端访问控制台/上传页用），取不到则为空 */
   lanIp?: string
@@ -1016,7 +1025,7 @@ ${VOYRA_UI_CSS}
     <div class="titlebar-status-strip" id="statusStrip" role="status" aria-live="polite">
       <span class="status-chip" id="chipMode">${esc(modeText(mode))}</span>
       <span class="status-chip ${accountsEmpty ? '' : cookieOk ? 'ok' : 'warn'}" id="chipCookie">${accountsEmpty ? '未配置账号' : cookieOk ? '账号已连接' : status.cookieValid === false ? '登录失效' : '待核验'}</span>
-      <span class="status-chip ${status.imConnected ? 'ok' : 'subtle'}" id="chipIm">${status.imConnected ? 'IM 实时' : '轮询扫描'}</span>
+      <span class="status-chip ${status.imConnected ? 'ok' : status.imPlatformDown ? 'warn' : 'subtle'}" id="chipIm" title="${status.imPlatformDown && !status.imConnected && status.pollWorstDelaySec ? 'IM 未通，轮询兜底，最长延迟约 ' + status.pollWorstDelaySec + ' 秒' : ''}">${status.imConnected ? 'IM 实时' : status.imPlatformDown ? 'IM 未通 · 轮询兜底' : '轮询扫描'}</span>
       <span class="status-chip ${status.dingtalkStreamConnected ? 'ok' : status.dingtalkStreamEnabled ? 'warn' : ''}" id="chipDing"${status.dingtalkStreamEnabled ? '' : ' style="display:none"'}>${status.dingtalkStreamConnected ? '钉钉通道' : '钉钉连接中'}</span>
       <button type="button" class="status-chip pulse-orange" id="chipQr"${status.qrPending ? '' : ' style="display:none"'}>有二维码待签</button>
       <button type="button" class="status-chip chip-update" id="chipUpdate" style="display:none" title="有新版本可用，点击查看">有新版本</button>
@@ -1913,7 +1922,7 @@ ${VOYRA_UI_CSS}
       chipCookie.className='status-chip '+(!hasAcc?'':cOk?'ok':s.cookieValid===false?'err':'warn')
     }
     var chipIm=$('chipIm')
-    if(chipIm){chipIm.textContent=s.imConnected?'IM 实时':'轮询扫描';chipIm.className='status-chip '+(s.imConnected?'ok':'subtle')}
+    if(chipIm){var imDown=!s.imConnected&&!!s.imPlatformDown;chipIm.textContent=s.imConnected?'IM 实时':imDown?'IM 未通 · 轮询兜底':'轮询扫描';chipIm.className='status-chip '+(s.imConnected?'ok':imDown?'warn':'subtle');chipIm.title=imDown&&s.pollWorstDelaySec?('IM 未通，轮询兜底，最长延迟约 '+s.pollWorstDelaySec+' 秒'):''}
     var chipDing=$('chipDing')
     if(chipDing){
       if(s.dingtalkStreamConnected){chipDing.textContent='钉钉通道';chipDing.className='status-chip ok';chipDing.style.display=''}
@@ -1929,7 +1938,7 @@ ${VOYRA_UI_CSS}
     if(fs)fs.textContent=accs.length===0?'未配置账号':s.cookieValid===false?'登录异常':s.listening===false?'已暂停监听':'后台监听运转中'
     var fa=$('footAccounts');if(fa)fa.textContent=accs.length+' 账号'
     var fp=$('footPort');if(fp)fp.textContent=':'+(s.port||3456)
-    var hc=$('hbCountdown');if(hc)hc.textContent=Math.round((s.pollInterval||30000)/1000)+'s'
+    var hc=$('hbCountdown');if(hc)hc.textContent=Math.round(((s.pollEffectiveIntervalMs||s.pollInterval)||30000)/1000)+'s'
     // 监听按钮
     var lt=$('listenToggleBtn')
     if(lt&&lt.dataset.busy!=='true'){
@@ -2014,6 +2023,7 @@ ${VOYRA_UI_CSS}
     if(!online){title='无法连接本地服务';detail='当前展示上次读取的状态，不能确认监听仍在运行。请检查服务后重新连接。'+(message||'')}
     else if(lastServiceStatus&&!accs.length){title='尚未配置学习通账号';detail='先在设置中配置你有权使用的账号，再开启课程监听。'}
     else if(lastServiceStatus&&lastServiceStatus.cookieValid===false){title='登录状态已过期';detail='课程和记录已保留；请在设置中重新登录，必要时在官方 App 完成人工验证。'}
+    else if(lastServiceStatus&&lastServiceStatus.imPlatformDown&&!lastServiceStatus.imConnected){title='IM 通道未通，正在用轮询兜底';detail='学习通服务端未开放 IM 通道（返回「系统维护中」），签到检测由轮询承担，最长延迟约 '+(lastServiceStatus.pollWorstDelaySec||'—')+' 秒；IM 恢复后自动接回，期间不会丢消息。'}
     if(!box)return
     box.hidden=!title
     box.dataset.kind=online?'account':'offline'

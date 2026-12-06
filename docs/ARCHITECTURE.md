@@ -295,7 +295,9 @@ npm start
 三种方式提交二维码：
 1. **文件夹**: 把二维码截图放入 `qrcode/` 目录
 2. **QQ 群**: 在配置的 qrcodeGroups 群中发送二维码图片
-3. **API**: POST 到 `http://localhost:3456/api/sign`，body: `{ "qrdata": "SIGNIN:aid=xxx&enc=xxx" }`
+3. **手机上传页**: 打开 `http://<电脑局域网IP>:3456/upload`（带 token），拍照或从相册选图 → 先识别确认活动与账号 → 点「确认签到」；可只勾选某一个账号，也可现场添加他人账号（登录验证后热生效，无需重启）。识别（`POST /api/qr/decode`）与确认提交（`POST /api/qr/sign`）是分开的两步。
+
+> 旧文档曾写「POST 到 `/api/sign`」，该接口实际不存在，已更正为上面的上传页流程。
 
 ---
 

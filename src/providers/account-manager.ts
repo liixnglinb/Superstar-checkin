@@ -135,6 +135,41 @@ export class AccountManager {
   }
 
   /**
+   * 运行时热添加账号（手机端新增他人账号用）。
+   *
+   * 调用方（index.ts 的 addAccount 回调）负责先 login() 验明身份、把 Cookie 写进
+   * storage 并落盘 config.yaml；这里只接管内存里的账号列表，已存在同名账号返回 false。
+   * 不重启的原因：账号列表、课程拉取、签到处理器都读这份内存列表，启动时那份
+   * config.accounts 只是初始快照。
+   */
+  addAccount(account: Account): boolean {
+    if (this.accounts.some(a => String(a.username) === String(account.username))) return false
+    this.accounts.push(account)
+    return true
+  }
+
+  /** 是否已存在该账号（热添加前去重用） */
+  hasAccount(username: string): boolean {
+    return this.accounts.some(a => String(a.username) === String(username))
+  }
+
+  /**
+   * 外部已完成登录后，直接登记会话（手机端热添加账号用）。
+   *
+   * 调用方已调 login() 拿到有效 Cookie，这里只写 storage 并把 Cookie 状态记为 valid，
+   * 避免再打一次校验请求；同时触发 onRefreshSuccess，让登录恢复逻辑能刷新课程。
+   */
+  registerSession(username: string, cookie: string, uid: number, fid: number, name: string, schoolname: string): void {
+    storage.set(`cookie_${username}`, cookie)
+    storage.set(`uid_${username}`, uid)
+    storage.set(`fid_${username}`, fid)
+    storage.set(`name_${username}`, name)
+    storage.set(`schoolname_${username}`, schoolname)
+    this.cookieStates.set(username, 'valid')
+    this.onRefreshSuccess?.(username)
+  }
+
+  /**
    * 启动 Cookie 定时自动刷新
    *
    * 旧实现只在启动时校验一次 Cookie；运行中途 Cookie 过期会导致静默签到失败。

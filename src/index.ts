@@ -29,9 +29,11 @@ import {
   WEEKDAYS,
   WEEKDAY_NAMES,
 } from './providers/timetable'
+import { effectivePollPlan, worstDetectionDelaySec, shouldScanCourse, coursesToday, type PollPlan } from './providers/poll-schedule'
 import { initDisclaimer, getConsent, acceptDisclaimer } from './providers/disclaimer'
 import { DingTalkServer } from './server/dingtalk-server'
 import { decodeQrFromBuffer } from './utils/qr-decoder'
+import { login, getUserInfo } from './core/login'
 import { setProxy } from './providers/runtime-config'
 import {
   markProcessed,
@@ -154,7 +156,12 @@ async function main() {
       const toSave = JSON.parse(JSON.stringify(cfg))
       for (const acc of toSave.accounts || []) {
         if (acc.password && !isEncrypted(acc.password)) {
-          acc.password = encryptPassword(acc.password)
+          // DPAPI 失败（非 Windows / PowerShell 不可用）时 encryptPassword 返回 null：
+          // 旧写法直接赋值会把密码写成 null，等于悄悄删掉账号密码（Linux 实测复现）。
+          // 现改为保留明文并告警（与 /api/config 的兜底一致），绝不静默丢密码。
+          const enc = encryptPassword(acc.password)
+          if (enc) acc.password = enc
+          else logger.warn(`账号 ${acc.username} 的密码无法 DPAPI 加密，将明文写入 config.yaml，请妥善保管该文件`)
         }
       }
       writeFileAtomic(process.env.CONFIG_FILE || 'config.yaml', YAML.stringify(toSave))
@@ -188,6 +195,11 @@ async function main() {
   // 不再各自硬编码（历史上的 '3.1' 曾导致控制台侧边栏长期显示旧版本）。
   // 编译产物位于 build/，require('../package.json') 指向项目根，打包进 asar 后同样成立。
   const appVersion = bootVersion
+
+  // 当前轮询排期（上课时段加密 / 白天 / 夜间），供状态接口与界面展示「最长延迟约 X 秒」；
+  // applySmartPoll 每 5 分钟重算一次（节次切换时及时加密），此处先算一份初始值。
+  let currentPollPlan: PollPlan = effectivePollPlan(new Date(), config.listener.pollInterval, (config.listener.pollJitter || 0) * 1000, config.smartPoll)
+  let lastPollMode: string | null = null
 
   const getConsoleStatus = () => {
     const base: any = {
@@ -295,6 +307,14 @@ async function main() {
         todayStats,
         cookieValid: getPrimaryCookieValid(),
         imConnected: watchdog.imConnected,
+        /** IM 平台侧是否已确认未开放（/webim/me 返回「系统维护中」）：界面据此展示兜底提示 */
+        imPlatformDown: imListener ? imListener.isPlatformDown() : false,
+        imDownSince: imListener ? imListener.getPlatformDownSince() : null,
+        /** 当前实际轮询间隔/抖动/最长延迟（上课时段会加密，见 providers/poll-schedule.ts） */
+        pollEffectiveIntervalMs: currentPollPlan.intervalMs,
+        pollEffectiveJitterMs: currentPollPlan.jitterMs,
+        pollWorstDelaySec: currentPollPlan.worstDelaySec,
+        pollMode: currentPollPlan.mode,
         /** 钉钉图片通道（Stream 模式）状态：是否已启用 / 已配置凭据 / 已连接 */
         dingtalkStreamEnabled: !!config.dingtalk?.stream?.enabled,
         dingtalkStreamConfigured: !!(config.dingtalk?.appKey && config.dingtalk?.appSecret),
@@ -518,6 +538,64 @@ async function main() {
     },
     getLogFile: () => config.log.file || '',
     getPrimaryCookie: () => getPrimaryMeta().cookie || '',
+    /**
+     * 手机端二维码「先识别、后确认」+ 多账号（feat/mobile-qr-multi-account）。
+     * 注意闭包引用了后面才初始化的 accountManager / checkinHandler：这些回调只在收到
+     * HTTP 请求时执行，届时初始化早已完成（与 statusProvider 的既有写法一致）。
+     */
+    listAccounts: () => config.accounts.map((a: any, i: number) => {
+      const meta = accountManager.getMeta(a.username)
+      return {
+        username: a.username,
+        name: meta?.name || '',
+        schoolname: meta?.schoolname || '',
+        primary: i === 0,
+        cookieState: accountManager.getCookieState(a.username),
+      }
+    }),
+    decodeQr: (buffer: Buffer) => decodeQrFromBuffer(buffer, config.ocr),
+    signQrForAccounts: (aid: string, enc: string, usernames: string[]) =>
+      checkinHandler.handleQrForAccounts(aid, enc, usernames),
+    /**
+     * 手机端新增账号（帮别人登录）：先 login() 验明身份，成功才写内存 + 落盘 + 热生效。
+     * 登录失败不留任何痕迹；密码在内存里是明文（与 loadConfig 解密后的既有形态一致），
+     * 落盘时 saveConfig 负责 DPAPI 加密（加密失败则明文 + 告警，见 saveConfig 注释）。
+     */
+    addAccount: async (username: string, password: string) => {
+      if (config.accounts.some((a: any) => String(a.username) === username)) {
+        return { ok: false, message: '该账号已存在，如需更新密码请在设置页操作后重启' }
+      }
+      let loginResult
+      try {
+        loginResult = await login(username, password)
+      } catch (e: any) {
+        // 只记用户名与失败原因：密码绝不进日志
+        logger.warn(`手机端添加账号登录失败（${username}）: ${e.message}`)
+        return { ok: false, message: `登录失败：${e.message}` }
+      }
+      let displayName = username
+      let schoolname = ''
+      try {
+        const info = await getUserInfo(loginResult.cookie)
+        displayName = info.name
+        schoolname = info.schoolname
+      } catch {
+        // 用户信息拿不到不影响添加，用手机号当显示名
+      }
+      const account: any = { username, password, uid: loginResult.uid, fid: loginResult.fid }
+      config.accounts.push(account)
+      accountManager.addAccount(account)
+      accountManager.registerSession(username, loginResult.cookie, loginResult.uid, loginResult.fid, displayName, schoolname)
+      saveConfig(config)
+      logger.success(`手机端已添加账号 ${username}（热生效，无需重启）`)
+      // 新账号的课程列表：复用已有的刷新入口；失败只告警，不影响本次添加已成功
+      refreshCourses().catch((e: any) => logger.warn(`新账号课程刷新失败: ${e.message}`))
+      return {
+        ok: true,
+        message: `账号 ${displayName} 已添加并登录成功，无需重启`,
+        account: { username, name: displayName, schoolname, primary: false, cookieState: 'valid' },
+      }
+    },
   })
   dtServer.start()
   logger.info(`上传页服务已启动: http://${config.web?.host || '127.0.0.1'}:${dtPort}`)
@@ -632,19 +710,17 @@ async function main() {
     return courses.filter(c => !disabledCourses.has(String(c.courseId)))
   }
 
-  /** 某门课这次轮询要不要发请求（所有过滤条件集中在这里，便于审查） */
+  /** 某门课这次轮询要不要发请求（所有过滤条件集中在 providers/poll-schedule.ts，便于审查与测试） */
   function shouldListenCourse(course: CourseInfo): boolean {
-    if (!listening) return false
-    if (course.isRetired) return false
-    if (disabledCourses.has(String(course.courseId))) return false
-
-    // 课表驱动：只有「当前这一节」排的课才扫描；不在上课时段（周末/早晚之外）一个都不扫。
-    // 课表未填完时 configured=false，此时不按课表过滤课程（但时段仍然生效），
-    // 避免用户还没填课表就完全扫不到签到。
-    const scan = coursesToScanNow(new Date())
-    if (!scan.allowed) return false
-    if (scan.configured && scan.courseIds.some(id => courses.some(c => String(c.courseId) === id)) && !scan.courseIds.includes(String(course.courseId))) return false
-    return true
+    const now = new Date()
+    return shouldScanCourse({
+      listening,
+      disabledCourseIds: disabledCourses,
+      course,
+      knownCourseIds: courses.map(c => String(c.courseId)),
+      scan: coursesToScanNow(now),
+      todayCourseIds: coursesToday(now),
+    })
   }
 
   /** 兼容旧行为：保留 watchCourses 过滤日志，但改为运行时求值 */
@@ -801,6 +877,18 @@ async function main() {
       } catch (e: any) {
         logger.error(`IM 连接失败（轮询/上传页仍可用）: ${e.message}`)
       }
+    }
+
+    // IM 平台侧未开放时明确告知用户（不要悄悄失败）：签到检测由轮询兜底，
+    // 并给出各时段的最长延迟；IM 恢复后自动接回，轮询期间的签到靠去重不会重复处理。
+    if (imListener.isPlatformDown()) {
+      const base = config.listener.pollInterval
+      const jitter = (config.listener.pollJitter || 0) * 1000
+      const mult = config.smartPoll?.nightMultiplier ?? 3
+      const classWorst = worstDetectionDelaySec(Math.max(5000, Math.floor(base / 3)), Math.max(0, Math.floor(jitter / 3)))
+      const dayWorst = worstDetectionDelaySec(base, jitter)
+      const nightWorst = worstDetectionDelaySec(base * mult, jitter)
+      logger.warn(`IM 通道未通：学习通服务端未开放 /webim/me（返回「系统维护中」），每 6 小时探测一次恢复情况；签到检测由轮询兜底，最长延迟约上课时段 ${classWorst} 秒、白天 ${dayWorst} 秒、夜间 ${nightWorst} 秒；IM 恢复后自动接回`)
     }
   }
 
@@ -1125,24 +1213,27 @@ async function main() {
   }
   if (config.preCheck?.enabled !== false) schedulePreCheck()
 
-  // 9.5.2 智能轮询：白天短间隔，夜间长间隔，每小时检查一次
+  // 9.5.2 智能轮询：上课时段加密（基础间隔/3，下限 5s），白天基础间隔，夜间长间隔；
+  // 每 5 分钟重算一次，节次切换时及时加密/放宽（此前每小时才算一次，一节课都快上完了才加密）
   function applySmartPoll() {
     if (config.smartPoll?.enabled === false || pollListeners.length === 0) return
-    const now = new Date()
-    const h = now.getHours()
-    const dayStart = config.smartPoll?.dayStart ?? 8
-    const dayEnd = config.smartPoll?.dayEnd ?? 22
-    const mult = config.smartPoll?.nightMultiplier ?? 3
-    const isDay = h >= dayStart && h < dayEnd
     const baseInterval = config.listener.pollInterval
+    const baseJitter = (config.listener.pollJitter || 0) * 1000
+    currentPollPlan = effectivePollPlan(new Date(), baseInterval, baseJitter, config.smartPoll)
     for (const listener of pollListeners) {
-      listener.setInterval(isDay ? baseInterval : baseInterval * mult)
+      listener.setInterval(currentPollPlan.intervalMs)
+      listener.setJitter(currentPollPlan.jitterMs)
+    }
+    if (lastPollMode !== currentPollPlan.mode) {
+      lastPollMode = currentPollPlan.mode
+      const modeText = currentPollPlan.mode === 'class' ? '上课时段' : currentPollPlan.mode === 'day' ? '白天' : '夜间'
+      logger.info(`智能轮询：${modeText}，间隔 ${currentPollPlan.intervalMs / 1000}s + 抖动 ${currentPollPlan.jitterMs / 1000}s，最长检测延迟约 ${currentPollPlan.worstDelaySec} 秒`)
     }
   }
   function scheduleSmartPoll() {
     applySmartPoll()
-    setInterval(applySmartPoll, 60 * 60 * 1000)
-    logger.info('智能轮询已启用（白天 ' + (config.smartPoll?.dayStart ?? 8) + ':00-' + (config.smartPoll?.dayEnd ?? 22) + ':00 短间隔，夜间 ' + (config.smartPoll?.nightMultiplier ?? 3) + ' 倍间隔）')
+    setInterval(applySmartPoll, 5 * 60 * 1000)
+    logger.info('智能轮询已启用（上课时段加密，白天 ' + (config.smartPoll?.dayStart ?? 8) + ':00-' + (config.smartPoll?.dayEnd ?? 22) + ':00 基础间隔，夜间 ' + (config.smartPoll?.nightMultiplier ?? 3) + ' 倍间隔）')
   }
   if (config.smartPoll?.enabled !== false) scheduleSmartPoll()
 

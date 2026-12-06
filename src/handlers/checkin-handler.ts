@@ -196,46 +196,49 @@ export class CheckinHandler {
   }
 
   /**
-   * 处理二维码签到
+   * 处理二维码签到（全部账号；手机上传页 / 钉钉群 / qrcode 目录的默认行为）
    */
   async handleQr(aid: string, enc: string, courseName = '二维码签到'): Promise<CheckinResult[]> {
+    return this.handleQrForAccounts(aid, enc, [], courseName)
+  }
+
+  /**
+   * 处理二维码签到（只签指定的账号；手机端「帮别人扫码」用）。
+   *
+   * @param usernames 要签到的账号（手机号）；空数组 = 全部账号（与 handleQr 相同）
+   * @returns 每个账号一条结果；usernames 里写了不存在的账号时，该账号单独返回一条失败结果，不抛错
+   */
+  async handleQrForAccounts(
+    aid: string,
+    enc: string,
+    usernames: string[],
+    courseName = '二维码签到',
+  ): Promise<CheckinResult[]> {
+    const all = this.accountManager.getAccounts()
+    const wanted = Array.isArray(usernames) ? [...new Set(usernames.map(u => String(u)))] : []
     const results: CheckinResult[] = []
 
-    for (const account of this.accountManager.getAccounts()) {
-      const meta = this.accountManager.getMeta(account.username)
-      try {
-        const result = await retry(
-          () => CheckinEngine.qrCheckin(meta, aid, enc),
-          {
-            maxAttempts: this.config.checkin.retry.maxAttempts,
-            delayMs: Math.min(this.config.checkin.retry.delayMs, 3000),
-            label: `二维码签到 ${meta.name}`,
-          },
-        )
-        const finalMsg = isSuccessMessage(result)
-          ? await this.verifyAfterCheckin(meta, aid, 0, 0, { type: 'qr' } as CheckinInfo, enc, result)
-          : result
-        results.push({
-          account: account.username,
-          accountName: meta.name,
-          success: isSuccessMessage(finalMsg),
-          message: finalMsg,
-          type: 'qr',
-          courseName,
-          aid,
-          timestamp: Date.now(),
-        })
-      } catch (e: any) {
-        results.push({
-          account: account.username,
-          accountName: meta.name,
-          success: false,
-          message: e.message,
-          type: 'qr',
-          courseName,
-          aid,
-          timestamp: Date.now(),
-        })
+    if (wanted.length === 0) {
+      for (const account of all) {
+        results.push(await this.signQrForAccount(account, aid, enc, courseName))
+      }
+    } else {
+      for (const username of wanted) {
+        const account = all.find(a => String(a.username) === username)
+        if (!account) {
+          results.push({
+            account: username,
+            accountName: username || '未知账号',
+            success: false,
+            message: '账号不存在（可能已被删除，请刷新账号列表后重试）',
+            type: 'qr',
+            courseName,
+            aid,
+            timestamp: Date.now(),
+          })
+          continue
+        }
+        results.push(await this.signQrForAccount(account, aid, enc, courseName))
       }
     }
 
@@ -245,6 +248,50 @@ export class CheckinHandler {
       storage.set('checkinHistory', this.history)
     }
     return results
+  }
+
+  /** 单个账号的二维码签到（含重试与二次核对） */
+  private async signQrForAccount(
+    account: { username: string },
+    aid: string,
+    enc: string,
+    courseName: string,
+  ): Promise<CheckinResult> {
+    const meta = this.accountManager.getMeta(account.username)
+    try {
+      const result = await retry(
+        () => CheckinEngine.qrCheckin(meta, aid, enc),
+        {
+          maxAttempts: this.config.checkin.retry.maxAttempts,
+          delayMs: Math.min(this.config.checkin.retry.delayMs, 3000),
+          label: `二维码签到 ${meta.name}`,
+        },
+      )
+      const finalMsg = isSuccessMessage(result)
+        ? await this.verifyAfterCheckin(meta, aid, 0, 0, { type: 'qr' } as CheckinInfo, enc, result)
+        : result
+      return {
+        account: account.username,
+        accountName: meta.name,
+        success: isSuccessMessage(finalMsg),
+        message: finalMsg,
+        type: 'qr',
+        courseName,
+        aid,
+        timestamp: Date.now(),
+      }
+    } catch (e: any) {
+      return {
+        account: account.username,
+        accountName: meta.name,
+        success: false,
+        message: e.message,
+        type: 'qr',
+        courseName,
+        aid,
+        timestamp: Date.now(),
+      }
+    }
   }
 
   getHistory(): CheckinResult[] {
