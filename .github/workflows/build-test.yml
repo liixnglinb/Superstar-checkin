@@ -1,0 +1,111 @@
+name: Build Test Release (Windows)
+
+# 测试预发布构建：只打安装包，不发布 Release。
+# 触发方式：Actions 页手动触发（workflow_dispatch），输入版本号。
+# 产物以 workflow artifact 形式上传，由发布协调人下载后挂到预发布（prerelease）上。
+# 绝不能用这个工作流直接发布正式版：正式发布仍走 build-release.yml，
+# 且 latest（自动更新与下载页固定链接）必须继续指向稳定的 v3.14.0。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，不含 v 前缀（例：3.15.0），需与 package.json 的 version 一致'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: 构建 Windows 测试安装包
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 校验版本号
+        id: ver
+        shell: bash
+        run: |
+          V="${{ github.event.inputs.version }}"
+          if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::版本号必须为 x.y.z"
+            exit 1
+          fi
+          PKG=$(grep -m1 '"version"' package.json | sed -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')
+          echo "发布版本：$V"
+          echo "package.json：$PKG"
+          if [ "$PKG" != "$V" ]; then
+            echo "::error title=版本号不一致::package.json 为 $PKG，输入为 $V"
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: 缓存 Electron 与 electron-builder 二进制
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: ${{ runner.os }}-electron-bin-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-bin-
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 编译 TypeScript
+        run: npm run build
+
+      - name: 验证界面结构
+        run: npm run validate:ui
+
+      - name: 测试（node:test 全量）
+        run: npm test
+
+      - name: 打包 NSIS 安装程序
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: 准备发布资产
+        shell: bash
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          SRC="dist-electron/SuperstarCheckin-Setup-${V}.exe"
+          if [ ! -f "$SRC" ]; then
+            echo "::error::未找到打包产物 $SRC"
+            ls -lh dist-electron/ || true
+            exit 1
+          fi
+          cp "$SRC" "dist-electron/SuperstarCheckin-Setup.exe"
+          if [ ! -f "dist-electron/latest.yml" ]; then
+            echo "::error::缺少 latest.yml"
+            exit 1
+          fi
+          if ! ls dist-electron/*.blockmap >/dev/null 2>&1; then
+            echo "::error::缺少 .blockmap"
+            exit 1
+          fi
+          echo "--- 待上传资产 ---"
+          ls -lh dist-electron/*.exe dist-electron/latest.yml dist-electron/*.blockmap
+
+      - name: 校验更新资产一致性
+        run: node scripts/verify-release.js dist-electron "${{ steps.ver.outputs.version }}"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ steps.ver.outputs.version }}
+          path: |
+            dist-electron/SuperstarCheckin-Setup-${{ steps.ver.outputs.version }}.exe
+            dist-electron/SuperstarCheckin-Setup.exe
+            dist-electron/latest.yml
+            dist-electron/SuperstarCheckin-Setup-${{ steps.ver.outputs.version }}.exe.blockmap
+          if-no-files-found: error
