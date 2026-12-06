@@ -1,0 +1,7 @@
+node_modules/
+www/
+android/
+ios/
+.smoke-tmp/
+*.log
+.DS_Store

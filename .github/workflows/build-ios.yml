@@ -1,0 +1,82 @@
+# 测试包专用：iOS 未签名 IPA（workflow_dispatch 手动触发，AltStore 侧载）
+#
+# 注意：这不是正式发布。正式版仍走 .github/workflows/build-release.yml
+# （Windows NSIS）。本工作流打的是 DEBUG + CODE_SIGNING_ALLOWED=NO 的
+# 未签名包，需用 AltStore / Sideloadly 自签安装；免费 Apple ID 证书 7 天过期，
+# 到期重签一次。有 Apple Developer 账号后可改为签名打包。
+name: Build iOS (test, unsigned)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: 构建 iOS 测试包（未签名）
+    runs-on: macos-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装根依赖（引擎打包用，prod 即可）
+        run: npm ci --omit=dev
+
+      - name: 安装移动端依赖
+        working-directory: mobile
+        run: npm ci
+
+      - name: 打包 Web 产物（引擎 bundle + UI）
+        working-directory: mobile
+        run: |
+          npm run build:web
+          test -f www/app.js
+          ls -la www/
+
+      - name: 生成 iOS 原生工程（未提交进仓库，CI 现场生成）
+        working-directory: mobile
+        run: |
+          if [ ! -d ios ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Xcode 构建（不签名）
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build
+
+      - name: 打包 IPA
+        working-directory: mobile
+        run: |
+          APP=ios/App/build/Debug-iphoneos/App.app
+          test -d "$APP"
+          ls -la "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          rm -rf Payload SuperstarCheckin-3.15.0-test-ios.ipa
+          mkdir -p Payload
+          cp -r "$APP" Payload/
+          zip -r SuperstarCheckin-3.15.0-test-ios.ipa Payload
+          ls -la SuperstarCheckin-3.15.0-test-ios.ipa
+          unzip -l SuperstarCheckin-3.15.0-test-ios.ipa | head -20
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-test-ios
+          path: mobile/SuperstarCheckin-3.15.0-test-ios.ipa
+          if-no-files-found: error

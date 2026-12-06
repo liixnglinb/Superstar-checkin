@@ -11,6 +11,28 @@ import { logger } from './logger'
 
 const PREFIX = 'DPAPI:'
 
+/**
+ * 可插拔加密后端（移动端用）。
+ *
+ * 桌面默认走 DPAPI；移动端（Capacitor）在启动时调用 setPasswordCryptoBackend
+ * 注册自己的后端（如 WebCrypto AES-GCM，密钥进系统安全存储），此后
+ * encryptPassword/decryptPassword/isEncrypted 都优先走该后端。
+ * 后端返回 null/'' 表示失败，调用方按原有降级逻辑处理（明文告警 / 提示重填）。
+ * 未注册后端时行为与原来完全一致。
+ */
+export interface PasswordCryptoBackend {
+  /** 后端密文前缀，如 'MOB-AES:'；isEncrypted 靠它识别 */
+  prefix: string
+  /** 同步加解密（移动端用 crypto-js AES 实现，密钥启动时从安全存储读入内存） */
+  encrypt(plain: string): string | null
+  decrypt(stored: string): string
+}
+
+let backend: PasswordCryptoBackend | null = null
+
+export function setPasswordCryptoBackend(b: PasswordCryptoBackend | null): void {
+  backend = b
+}
 function runPs(script: string): string | null {
   try {
     const r = spawnSync(
@@ -37,6 +59,15 @@ function psEscape(s: string): string {
 /** 加密明文密码 → DPAPI:base64（失败返回 null） */
 export function encryptPassword(plain: string): string | null {
   if (!plain) return plain
+  if (backend) {
+    try {
+      const out = backend.encrypt(plain)
+      return out ? backend.prefix + out : null
+    } catch (e: any) {
+      logger.warn(`加密密码失败: ${e.message}`)
+      return null
+    }
+  }
   try {
     const b64 = Buffer.from(plain, 'utf8').toString('base64')
     const script =
@@ -55,6 +86,14 @@ export function encryptPassword(plain: string): string | null {
 /** 解密 DPAPI:base64 → 明文；未加密的旧数据原样返回（兼容迁移） */
 export function decryptPassword(stored: string): string {
   if (!stored) return stored
+  if (backend && stored.startsWith(backend.prefix)) {
+    try {
+      return backend.decrypt(stored.slice(backend.prefix.length))
+    } catch (e: any) {
+      logger.error(`解密密码失败: ${e.message}`)
+      return ''
+    }
+  }
   if (!stored.startsWith(PREFIX)) return stored
   try {
     const b64 = stored.slice(PREFIX.length)
@@ -75,5 +114,7 @@ export function decryptPassword(stored: string): string {
 }
 
 export function isEncrypted(stored: string): boolean {
-  return !!stored && stored.startsWith(PREFIX)
+  if (!stored) return false
+  if (backend && stored.startsWith(backend.prefix)) return true
+  return stored.startsWith(PREFIX)
 }

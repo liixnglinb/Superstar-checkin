@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<title>学习通自动签到</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <header class="appbar">
+    <div class="appbar-title">学习通自动签到</div>
+    <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">启动中…</span></div>
+  </header>
+  <main id="page"></main>
+  <nav class="tabbar">
+    <button data-tab="sign" class="tab active">签到</button>
+    <button data-tab="courses" class="tab">课程</button>
+    <button data-tab="qr" class="tab">扫码</button>
+    <button data-tab="mine" class="tab">我的</button>
+  </nav>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
