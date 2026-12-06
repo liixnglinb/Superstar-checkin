@@ -35,6 +35,18 @@ type MessageHandler = (message: ImMessage, cookie: string) => void
 const PLATFORM_DOWN_RETRY_MS = 6 * 60 * 60 * 1000
 
 /**
+ * 识别学习通返回的「系统维护中」页（纯函数，可单元测试）。
+ *
+ * 平台侧未开放时，/webim/me 返回 HTTP 200 + 一张「信息提示 / 系统维护中，
+ * 功能暂时无法使用」页，而不是 4xx/5xx。页面里当然没有 #myToken，若按
+ * 普通失败处理会被当成网络抖动反复重连，所以要显式识别。
+ */
+export function detectPlatformDownPage(html: string): boolean {
+  if (!html || typeof html !== 'string') return false
+  return html.includes('系统维护中') && html.includes('功能暂时无法使用')
+}
+
+/**
  * 环信 IM 监听器
  *
  * 优化点（相对旧版）：
@@ -55,6 +67,8 @@ export class ImListener {
   /** 平台侧是否明确未开放（如 /webim/me 返回「系统维护中」）。
    *  为 true 时所有重连路径（含环信握手失败触发的 onError）都走低频探测，不再高频重试。 */
   private platformDown = false
+  /** 平台侧确认未开放的起始时间（毫秒时间戳），供界面展示「IM 已离线 X 小时」 */
+  private platformDownSince: number | null = null
   private tokenRefreshMs: number
   /** 连接状态回调（看门狗用） */
   onStatusChange: ((connected: boolean) => void) | null = null
@@ -74,6 +88,22 @@ export class ImListener {
 
   isConnected(): boolean {
     return this.connected
+  }
+
+  /** 平台侧是否已确认未开放（/webim/me 返回维护页）。界面据此展示兜底提示 */
+  isPlatformDown(): boolean {
+    return this.platformDown
+  }
+
+  /** 平台侧确认未开放的起始时间（毫秒时间戳）；未下线时为 null */
+  getPlatformDownSince(): number | null {
+    return this.platformDownSince
+  }
+
+  /** 平台恢复：清掉下线标记与起始时间（onOpened 与重连成功处都会调） */
+  private clearPlatformDown() {
+    this.platformDown = false
+    this.platformDownSince = null
   }
 
   private setupWebIM() {
@@ -119,6 +149,7 @@ export class ImListener {
         this.connected = true
         this.reconnectAttempt = 0
         this.reconnectFailCount = 0
+        this.clearPlatformDown()
         logger.success('IM 协议连接成功')
         this.onStatusChange?.(true)
       },
@@ -212,7 +243,7 @@ export class ImListener {
           await this.openWithFreshToken()
           this.reconnectAttempt = 0
           this.reconnectFailCount = 0
-          this.platformDown = false
+          this.clearPlatformDown()
           logger.info('IM 通道已恢复，重新开始实时监听')
           this.startTokenRefresh()
         } catch (e: any) {
@@ -232,7 +263,7 @@ export class ImListener {
       try {
         logger.info(`IM 重连中（第 ${this.reconnectAttempt} 次）...`)
         await this.openWithFreshToken()
-        this.platformDown = false
+        this.clearPlatformDown()
         this.startTokenRefresh()
       } catch (e: any) {
         logger.error(`IM 重连失败: ${e.message}`)
@@ -278,8 +309,9 @@ export class ImListener {
      * 实测（2026-09-19）：带有效 Cookie 请求 → 200 + 该维护页；不带 Cookie → 302 跳
      * passport2 登录页。即鉴权是通过的，是服务端关闭了 /webim/me 这条路由。
      */
-    if (typeof res.data === 'string' && res.data.includes('系统维护中')) {
+    if (typeof res.data === 'string' && detectPlatformDownPage(res.data)) {
       this.platformDown = true
+      if (this.platformDownSince === null) this.platformDownSince = Date.now()
       const err: any = new Error('学习通返回「系统维护中，功能暂时无法使用」')
       err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
       throw err

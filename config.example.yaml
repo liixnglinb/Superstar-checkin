@@ -21,6 +21,15 @@ accounts:
 listener:
   mode: im          # im = 环信IM实时监听 | poll = 定时轮询 | hybrid = 两者兼用
   pollInterval: 30000  # 轮询间隔（毫秒），仅 poll/hybrid 模式生效
+  # 上课时段（课表节次内）轮询自动加密为 间隔/3（下限 5 秒）、抖动/3，
+  # 因为 IM 通道目前被学习通服务端关闭，轮询是实际的签到检测主通道；
+  # 白天用 pollInterval，夜间用 pollInterval × nightMultiplier。
+  pollJitter: 15    # 轮询抖动（秒）：每次轮询在间隔上叠加 0~jitter 随机值，降低规律性
+  # smartPoll:
+  #   enabled: true
+  #   dayStart: 8     # 白天开始（小时）
+  #   dayEnd: 22      # 白天结束（小时）
+  #   nightMultiplier: 3  # 夜间间隔倍数
 
 # ---- 签到策略 ----
 checkin:
