@@ -1,10 +1,8 @@
 import jsdom from 'jsdom'
-import axios from 'axios'
-import cheerio from 'cheerio'
 import { logger } from '../utils/logger'
 import { EASEMOB } from '../constants'
 import type { ImMessage } from '../types'
-import { getProxyConfig } from '../providers/runtime-config'
+import { fetchEasemobToken } from '../providers/im-token'
 
 const { JSDOM } = jsdom
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', {
@@ -37,9 +35,10 @@ const PLATFORM_DOWN_RETRY_MS = 6 * 60 * 60 * 1000
 /**
  * 识别学习通返回的「系统维护中」页（纯函数，可单元测试）。
  *
- * 平台侧未开放时，/webim/me 返回 HTTP 200 + 一张「信息提示 / 系统维护中，
- * 功能暂时无法使用」页，而不是 4xx/5xx。页面里当然没有 #myToken，若按
- * 普通失败处理会被当成网络抖动反复重连，所以要显式识别。
+ * 旧路径遗留：2026-09-19 之前，/webim/me 返回 HTTP 200 + 一张「信息提示 /
+ * 系统维护中，功能暂时无法使用」页，而不是 4xx/5xx。2026-12-06 起 token
+ * 改走环信直连（见 fetchToken），不再请求 /webim/me；本函数仅保留作
+ * 回归测试与文档，不再位于热路径上。
  */
 export function detectPlatformDownPage(html: string): boolean {
   if (!html || typeof html !== 'string') return false
@@ -48,6 +47,12 @@ export function detectPlatformDownPage(html: string): boolean {
 
 /**
  * 环信 IM 监听器
+ *
+ * Token 来源（2026-12-06 重构）：不再抓取已下线的 https://im.chaoxing.com/webim/me
+ * （2026-07 前后学习通关闭该域名；2026-09-19 实测返回「系统维护中」页；
+ * 同类项目 aquamarine5/ChaoxingSignFaker issue #188 亦确认废弃并改用直连）。
+ * 新流程见 providers/im-token.ts：登录时从 userLogin4Uname.do 取 DES 加密口令 →
+ * 解密 → POST 环信 token 接口换 access_token → conn.open。WebSocket 与消息格式不变。
  *
  * 优化点（相对旧版）：
  * - 跟踪连接状态（isConnected），供看门狗判断是否需要告警；
@@ -58,6 +63,8 @@ export function detectPlatformDownPage(html: string): boolean {
 export class ImListener {
   private cookie = ''
   private uid = 0
+  /** 取主账号 IM 加密口令的回调（启动时从 userLogin4Uname.do 拉取，内存保存）。 */
+  private getImPassword: (() => string | null | undefined) | null = null
   private handler: MessageHandler | null = null
   private connected = false
   private reconnectTimer: NodeJS.Timeout | null = null
@@ -191,17 +198,18 @@ export class ImListener {
     })
   }
 
-  async connect(cookie: string, uid: number): Promise<void> {
+  async connect(cookie: string, uid: number, getImPassword?: () => string | null | undefined): Promise<void> {
     this.cookie = cookie
     this.uid = uid
+    if (getImPassword) this.getImPassword = getImPassword
     try {
       await this.openWithFreshToken()
       this.startTokenRefresh()
     } catch (e: any) {
       this.reconnectFailCount++
       if (e?.retryAfterMs) {
-        // 平台侧未开放（系统维护中）：不是本机/账号问题，降为低频重试并且不当成错误刷屏
-        logger.warn(`IM 通道当前不可用（学习通服务端未开放）：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，签到检测由轮询承担`)
+        // IM 暂不可用（口令未拿到 / token 被拒）：不是本机/账号问题，降为低频重试并且不当成错误刷屏
+        logger.warn(`IM 通道当前不可用：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，签到检测由轮询承担`)
       } else {
         // 首次连接失败（Cookie 失效 / 网络抖动等）：记录日志并调度重连，不向调用方抛错
         logger.error(`IM 连接失败（hybrid/poll 模式由轮询兜底）: ${e.message}`)
@@ -288,39 +296,37 @@ export class ImListener {
     }, this.tokenRefreshMs)
   }
 
-  /** 仅拉取 token，不触发 conn.open。
-   *  注意：cheerio/axios 用顶部静态 import（esModuleInterop 正确处理 CJS 默认导出），
-   *  此前动态 import 在 CommonJS 编译下取 .default 为 undefined，会导致 token 解析崩溃。 */
+  /**
+   * 仅拉取 token，不触发 conn.open。
+   *
+   * 2026-12-06 起不再请求 /webim/me（该域名已下线）：改为用登录时从
+   * userLogin4Uname.do 拿到的 DES 加密口令，向环信 token 接口直连换取
+   * access_token（见 providers/im-token.ts）。口令拿不到时抛带 retryAfterMs
+   * 的错误，走 6 小时低频探测（重登后口令会重新拉取，重试时自动恢复）。
+   */
   private async fetchToken(): Promise<string> {
-    const res = await axios.get('https://im.chaoxing.com/webim/me', {
-      headers: {
-        Cookie: this.cookie,
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      },
-      responseType: 'text',
-      proxy: getProxyConfig(),
-    })
-
-    /**
-     * 平台侧未开放：学习通会返回 HTTP 200 + 一张「信息提示 / 系统维护中，功能暂时无法使用」页，
-     * 而不是 4xx/5xx。这种情况下页面里当然没有 #myToken，若按普通失败处理会被当成网络抖动
-     * 反复重连。此处显式识别，交由 scheduleReconnect 走低频探测。
-     *
-     * 实测（2026-09-19）：带有效 Cookie 请求 → 200 + 该维护页；不带 Cookie → 302 跳
-     * passport2 登录页。即鉴权是通过的，是服务端关闭了 /webim/me 这条路由。
-     */
-    if (typeof res.data === 'string' && detectPlatformDownPage(res.data)) {
+    const imPassword = this.getImPassword?.()
+    if (!imPassword) {
       this.platformDown = true
       if (this.platformDownSince === null) this.platformDownSince = Date.now()
-      const err: any = new Error('学习通返回「系统维护中，功能暂时无法使用」')
+      const err: any = new Error('未拿到 IM 加密口令（需登录后从 userLogin4Uname.do 拉取），IM 暂不可用')
       err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
       throw err
     }
-
-    const $ = cheerio.load(res.data)
-    const token = $('#myToken').text()
-    if (!token) throw new Error('未能获取 IM token（IM 通道暂不可用，已由轮询监听兜底）')
-    return token
+    try {
+      const { accessToken } = await fetchEasemobToken(this.uid, imPassword)
+      return accessToken
+    } catch (e: any) {
+      // token 被拒/接口异常：同样降为低频探测，避免对着死口令高频刷请求
+      if (e?.message?.includes('被拒') || e?.message?.includes('解密失败')) {
+        this.platformDown = true
+        if (this.platformDownSince === null) this.platformDownSince = Date.now()
+        const err: any = new Error(e.message)
+        err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
+        throw err
+      }
+      throw e
+    }
   }
 
   dispose() {

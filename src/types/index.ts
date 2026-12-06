@@ -27,6 +27,12 @@ export interface UserInfo {
   name: string
   schoolname: string
   phone: string
+  /**
+   * 学习通下发的 IM 加密口令（msg.accountInfo.imAccount.password，DES 密文十六进制串）。
+   * 用于向环信换取 IM access_token（见 providers/im-token.ts）；拿不到时 IM 通道不可用，
+   * 但不影响登录与签到本身。注意：这是服务端加密串，内存保存即可，绝不写日志。
+   */
+  imEncryptedPassword?: string
 }
 
 // ===================== 签到相关 =====================

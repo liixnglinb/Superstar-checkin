@@ -3,6 +3,13 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## 未发布（feat/im-easemob-token，IM 改走环信 token 直连）
+
+- 根因修正：`/webim/me` 之死不等于 IM 之死。同类开源项目 aquamarine5/ChaoxingSignFaker issue #188（2026-07-25）确认 `im.chaoxing.com` 已废弃，环信本身仍在用；新路径：登录时从 `userLogin4Uname.do` 取 `msg.accountInfo.imAccount.password`（DES 加密口令）→ DES/ECB/PKCS5Padding、密钥 `SL2(M/eD` 解密 → POST `https://a1-vip6.easemob.com/cx-dev/cxstudy/token` 换 `access_token` → 原有环信 WebSocket 连接，消息格式不变。`im-listener.ts` 的 `fetchToken` 改走该直连，启动时拉一次口令（仅内存保存，不落盘）；口令拿不到或 token 被拒时仍走 6 小时低频探测，签到检测由轮询兜底。
+- 实测（2026-12-06，无账号探针）：token 接口在线（POST 返回 200 + access_token；注意探针假 uid 在 Easemob 侧建了一个无个人信息的空账号，请勿复用）；同路径在 `a1-vip6.easecdn.com` 上返回 400，故 token 必须走 easemob.com；wss 网关 `im-api-vip6-v2.easecdn.com/ws` 可达；DES 解密用本机 OpenSSL 独立向量交叉验证通过（明文 TestPass → 密文 9c2035c18f0b0ebb83ac3cd53827a633）。真实账号端到端验证待 Kai 在 Windows 上用真实账号启动确认（看「IM 协议连接成功」日志）。
+- 新增 `src/providers/im-token.ts`（`decryptImPassword` / `fetchEasemobToken`，请求函数可注入做无账号自测）与 `tests/im-token.test.js`（6 个用例）；`getUserInfo` 增加 `imEncryptedPassword` 字段；新增依赖 `crypto-js`（仅用于这一处 DES 解密，纯 JS 实现，Node 24 内置 crypto 因 OpenSSL 3 默认关闭 legacy provider 做不了 DES-ECB）。
+- 旧的 `detectPlatformDownPage`（/webim/me 维护页识别）保留作回归检测，不再位于热路径；`docs/ARCHITECTURE.md` §2.3 与 `docs/HANDBOOK_HANDOVER.md` §1.0① 已同步更新，旧结论「无法修复」改为「/webim/me 已死，IM 直连已接」。
+
 ## 未发布（feat/mobile-qr-multi-account，手机端二维码签到 + 多账号热添加）
 
 - 手机上传页（/upload）升级为两步流程：拍照（调用相机）或从相册选图 → 先识别（POST /api/qr/decode，只解码不签到，页面显示活动编号与将签到的账号）→ 点「确认签到」（POST /api/qr/sign）才提交；逐账号显示成功/失败，失败可换账号重试（凭证 10 分钟内有效）。

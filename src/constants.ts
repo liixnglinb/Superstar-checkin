@@ -25,6 +25,12 @@ export const EASEMOB = {
   XMPP_URL: 'https://im-api-vip6-v2.easecdn.com/ws',
   API_URL: 'https://a1-vip6.easecdn.com',
   APP_KEY: 'cx-dev#cxstudy',
+  /**
+   * 环信 token 直连接口（2026-12-06 起替代 /webim/me）。
+   * 注意：必须走 a1-vip6.easemob.com——同路径在 a1-vip6.easecdn.com 上返回 400。
+   * 请求体：{ grant_type: 'password', username: uid, password: DES 解出的 IM 口令明文 }。
+   */
+  TOKEN_URL: 'https://a1-vip6.easemob.com/cx-dev/cxstudy/token',
 } as const
 
 // 默认值

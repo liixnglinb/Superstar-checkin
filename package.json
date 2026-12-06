@@ -27,6 +27,7 @@
     "axios-cookiejar-support": "^5.0.0",
     "chalk": "4",
     "cheerio": "1.0.0-rc.12",
+    "crypto-js": "^4.2.0",
     "dingtalk-stream": "^2.1.5",
     "electron-updater": "^6.8.9",
     "jpeg-js": "^0.4.4",
@@ -42,6 +43,7 @@
     "sharp": "^0.35.4"
   },
   "devDependencies": {
+    "@types/crypto-js": "^4.2.0",
     "@types/jsdom": "^21.0.0",
     "@types/node": "^20.0.0",
     "@types/pngjs": "^6.0.5",

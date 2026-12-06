@@ -140,12 +140,26 @@ Params: name, address, activeId, uid, clientip, latitude, longitude, fid, appTyp
 
 #### 2.3 IM 协议（环信）
 
-学习通使用环信（Easemob）IM SDK 推送活动消息。连接方式：
+学习通使用环信（Easemob）IM SDK 推送活动消息。连接方式（2026-12-06 重构，
+旧的 `/webim/me` 抓 token 已废弃——见下）：
 
-1. 请求 `https://im.chaoxing.com/webim/me`，用 cheerio 提取 `#myToken` 的值
-2. 使用 token + UID 连接环信 WebSocket
-3. 监听 `onTextMessage` 事件，解析 `ext.attachment.attachmentType === 15` 为活动消息
-4. 从 `att_chat_course.atype` 判断活动类型：`0` 可能是签到（需检查 URL），`2` 确认是签到
+1. 登录时请求 `userLogin4Uname.do`，取 `msg.accountInfo.imAccount.password`
+   （服务端下发的 DES 加密口令，十六进制串）
+2. DES/ECB/PKCS5Padding、密钥 `SL2(M/eD` 解出明文口令
+3. POST `https://a1-vip6.easemob.com/cx-dev/cxstudy/token`
+   `{ grant_type: 'password', username: uid, password: 明文口令 }` → `access_token`
+   （注意：必须走 `a1-vip6.easemob.com`，同路径在 `a1-vip6.easecdn.com` 上返回 400）
+4. 使用 token + UID 连接环信 WebSocket（`im-api-vip6-v2.easecdn.com/ws`）
+5. 监听 `onTextMessage` 事件，解析 `ext.attachment.attachmentType === 15` 为活动消息
+6. 从 `att_chat_course.atype` 判断活动类型：`0` 可能是签到（需检查 URL），`2` 确认是签到
+
+> 旧路径（已废弃）：请求 `https://im.chaoxing.com/webim/me`，用 cheerio 提取
+> `#myToken` 的值。学习通已于 2026 年 7 月前后关闭 `im.chaoxing.com`
+> （2026-09-19 实测带有效 Cookie 仍返回「系统维护中，功能暂时无法使用」页；
+> 同类开源项目 aquamarine5/ChaoxingSignFaker issue #188 亦确认该域名废弃并改用
+> 上述直连方式）。`im-listener.ts` 的 `detectPlatformDownPage` 仅作旧维护页的
+> 回归检测保留，不再位于热路径上。token 接口与 wss 网关已于 2026-12-06
+> 用无账号探针验证在线；真实账号的端到端验证仍需用真实账号启动一次确认。
 
 #### 2.4 二维码签到原理
 

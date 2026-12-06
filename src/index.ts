@@ -872,14 +872,24 @@ async function main() {
     })
 
     if (config.accounts.length > 0) {
+      // IM 口令：启动时从 userLogin4Uname.do 拉一次（内存保存，不落盘）。
+      // 拿不到不致命——IM 监听会以「暂不可用」降级，签到检测由轮询承担。
+      let primaryImPassword: string | null = null
       try {
-        await imListener.connect(getPrimaryMeta().cookie, getPrimaryMeta().uid)
+        const primaryInfo = await getUserInfo(getPrimaryMeta().cookie)
+        primaryImPassword = primaryInfo.imEncryptedPassword || null
+        if (!primaryImPassword) logger.warn('未从学习通取到 IM 加密口令，IM 实时通道暂不可用，签到检测由轮询承担')
+      } catch (e: any) {
+        logger.warn(`拉取 IM 加密口令失败（${e.message}），IM 实时通道暂不可用，签到检测由轮询承担`)
+      }
+      try {
+        await imListener.connect(getPrimaryMeta().cookie, getPrimaryMeta().uid, () => primaryImPassword)
       } catch (e: any) {
         logger.error(`IM 连接失败（轮询/上传页仍可用）: ${e.message}`)
       }
     }
 
-    // IM 平台侧未开放时明确告知用户（不要悄悄失败）：签到检测由轮询兜底，
+    // IM 未通时明确告知用户（不要悄悄失败）：签到检测由轮询兜底，
     // 并给出各时段的最长延迟；IM 恢复后自动接回，轮询期间的签到靠去重不会重复处理。
     if (imListener.isPlatformDown()) {
       const base = config.listener.pollInterval
@@ -888,7 +898,7 @@ async function main() {
       const classWorst = worstDetectionDelaySec(Math.max(5000, Math.floor(base / 3)), Math.max(0, Math.floor(jitter / 3)))
       const dayWorst = worstDetectionDelaySec(base, jitter)
       const nightWorst = worstDetectionDelaySec(base * mult, jitter)
-      logger.warn(`IM 通道未通：学习通服务端未开放 /webim/me（返回「系统维护中」），每 6 小时探测一次恢复情况；签到检测由轮询兜底，最长延迟约上课时段 ${classWorst} 秒、白天 ${dayWorst} 秒、夜间 ${nightWorst} 秒；IM 恢复后自动接回`)
+      logger.warn(`IM 通道未通（未拿到 IM 口令或环信 token 被拒），每 6 小时探测一次恢复情况；签到检测由轮询兜底，最长延迟约上课时段 ${classWorst} 秒、白天 ${dayWorst} 秒、夜间 ${nightWorst} 秒；IM 恢复后自动接回`)
     }
   }
 

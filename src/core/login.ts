@@ -42,6 +42,16 @@ export async function login(username: string, password: string): Promise<LoginRe
 }
 
 /**
+ * 从 userLogin4Uname.do 的 msg 里取学习通下发的 IM 加密口令（纯函数，可单元测试）。
+ * 路径：msg.accountInfo.imAccount.password；任一环节缺失返回 undefined（不抛错，
+ * 调用方按「无 IM 口令」处理，IM 通道降级为不可用，签到仍走轮询）。
+ */
+export function extractImEncryptedPassword(msg: any): string | undefined {
+  const pw = msg?.accountInfo?.imAccount?.password
+  return typeof pw === 'string' && pw.length > 0 ? pw : undefined
+}
+
+/**
  * 获取用户信息
  */
 export async function getUserInfo(cookie: string): Promise<UserInfo> {
@@ -61,6 +71,7 @@ export async function getUserInfo(cookie: string): Promise<UserInfo> {
     name: msg.name,
     schoolname: msg.schoolname,
     phone: msg.phone,
+    imEncryptedPassword: extractImEncryptedPassword(msg),
   }
 }
 
