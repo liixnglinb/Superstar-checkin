@@ -18,31 +18,17 @@ accounts:
   # - username: 第二个账号
   #   password: 第二个密码
 
-# ---- 监听模式 ----
-listener:
-  mode: im          # im = 环信IM实时监听 | poll = 定时轮询 | hybrid = 两者兼用
-  pollInterval: 30000  # 轮询间隔（毫秒），仅 poll/hybrid 模式生效
-  # 上课时段（课表节次内）轮询自动加密为 间隔/3（下限 5 秒）、抖动/3，
-  # 因为 IM 通道目前被学习通服务端关闭，轮询是实际的签到检测主通道；
-  # 白天用 pollInterval，夜间用 pollInterval × nightMultiplier。
-  pollJitter: 15    # 轮询抖动（秒）：每次轮询在间隔上叠加 0~jitter 随机值，降低规律性
-  # smartPoll:
-  #   enabled: true
-  #   dayStart: 8     # 白天开始（小时）
-  #   dayEnd: 22      # 白天结束（小时）
-  #   nightMultiplier: 3  # 夜间间隔倍数
+# ---- 检测通道 ----
+# 只有 IM 实时推送（环信直连），无监听模式可切换、无轮询。
+# 检测到签到后立即提交，不延迟等待。
 
 # ---- 签到策略 ----
 checkin:
-  delay:
-    min: 15         # 收到签到后最少延迟秒数
-    max: 45         # 收到签到后最多延迟秒数
   retry:
     maxAttempts: 3  # 签到失败最大重试次数
     delayMs: 5000   # 重试间隔（毫秒）
   antiDetect:
     enabled: true
-    randomDelay: true      # 随机延迟
     useragentRotation: false  # UA 轮换
     gpsDrift: true         # GPS 漂移模拟
 
@@ -68,64 +54,11 @@ geo:
     #   address: "XX实验楼"
     #   onlyOnWeekdays: [1, 3]  # 仅周一、周三使用此坐标
 
-# ---- 通知渠道（支持多个，可同时启用）----
+# ---- 通知（只剩桌面通知）----
 notify:
+  desktop: true  # 软件自带桌面弹窗，默认开启，false 关闭
   ringOnNewSignin: false  # 收到签到响铃：发现新签到任务时多发一条桌面通知（系统提示音即响铃），默认关闭；免打扰时段内不响
-  channels:
-    # PushPlus 微信通知
-    - type: pushplus
-      enabled: false
-      config:
-        token: "你的PushPlus Token"  # https://www.pushplus.plus/
-
-    # Bark iOS 通知
-    - type: bark
-      enabled: false
-      config:
-        url: ""    # 自定义服务器地址，留空使用官方
-        key: "你的Bark Key"  # https://github.com/Finb/Bark
-
-    # 钉钉群机器人
-    - type: dingtalk
-      enabled: false
-      config:
-        webhook: "https://oapi.dingtalk.com/robot/send?access_token=xxx"
-        secret: ""  # 加签密钥（可选）
-
-    # 邮件通知（需安装 nodemailer）
-    - type: email
-      enabled: false
-      config:
-        smtpHost: "smtp.qq.com"
-        smtpPort: 465
-        from: "你的邮箱@qq.com"
-        password: "SMTP授权码"
-        to: "接收邮箱@qq.com"
-
-    # Telegram Bot
-    - type: telegram
-      enabled: false
-      config:
-        botToken: ''
-        chatId: ''
-
-    # 飞书机器人
-    - type: feishu
-      enabled: false
-      config:
-        webhook: ''
-
-    # 企业微信群机器人
-    - type: wecom
-      enabled: false
-      config:
-        webhook: ''
-
-    # Server酱
-    - type: serverchan
-      enabled: false
-      config:
-        sendKey: ''
+  quiet: { enabled: false, start: "23:00", end: "07:00" }  # 免打扰时段，期间不弹桌面通知，签到照常进行
 
 # ---- 界面偏好（纯展示，不影响签到行为）----
 ui:
@@ -140,9 +73,8 @@ ocr:
 
 # ---- 钉钉（上传页服务 + 直接发图给机器人）----
 # 控制「二维码/拍照上传页」与「直接把图片发到钉钉群里给机器人」两条通道。
-# 注意：这里的「钉钉」指【企业内部应用】凭据，与下方 notify.channels 里的「群机器人 webhook」是两回事：
-#   - notify.channels 的 dingtalk = 群机器人 webhook → 用来【收】那条带上传链接的通知消息
-#   - 本节点的 dingtalk            = 企业内部应用     → 用来【起上传页】+【收你直接发的图】
+# 注意：这里的「钉钉」指【企业内部应用】凭据（收图片的检测输入通道），
+# 不是通知渠道——钉钉群机器人通知已删除，通知只剩桌面通知。
 dingtalk:
   publicUrl: ""         # 推荐填写（手机可用）：电脑在局域网/公网的访问地址，如 http://192.168.1.100:3456
                         # 留空时自动回退到局域网 IP（web.host 非 127.0.0.1 时），仍然只在同 Wi-Fi 下可开；

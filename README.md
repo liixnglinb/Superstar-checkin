@@ -10,16 +10,28 @@
 </div>
 
 
-> 一款面向学生的学习通（超星）自动签到桌面软件。安装后常驻系统托盘，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
+> 一款面向学生的学习通（超星）自动签到软件，覆盖 Windows 桌面、安卓、iOS 三端。安装后常驻系统托盘（桌面版）或在手机上运行，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置 IM 实时检测、签到二次核对、多账号管理、课表可视化等丰富功能。
+
+---
+
+## 📱 三端下载
+
+| 端 | 版本 | 说明 |
+|---|---|---|
+| 🖥️ Windows 桌面版 | 正式版 v3.15.0（稳定） | 安装包 `.exe`，从 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载 |
+| 🤖 安卓 | 正式版 v3.15.0 | debug APK，可直接安装（见发布页） |
+| 🍎 iOS | 正式版 v3.15.0 | 未签名 IPA，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期（见发布页） |
+
+> 正式版 v3.15.0 已发布，三个版本同一份新功能（IM 环信直连、手机二维码签到加多账号、Misaka 同款功能）。移动端未经真实账号验证，仅供测试；本软件纯开源、无广告、无会员。
 
 ---
 
 ## 🌏 English
 
-**ChaoXing Auto Sign** is a Windows desktop app (Electron + TypeScript) that automatically monitors and completes Chaoxing (超星学习通) sign-in activities from the system tray.
+**ChaoXing Auto Sign** is a Chaoxing (超星学习通) auto sign-in app for Windows, Android and iOS (Electron + TypeScript on desktop, Capacitor on mobile, one shared sign-in engine).
 
 - **3 sign-in types**: general (fully automatic), location (auto position within a 10 m radius), QR code (drag & drop the image)
-- **Anti-risk-control**: human-like random delays, smart day/night polling intervals, confirm-before-sign countdown
+- **IM real-time detection**: sign-in activities pushed via Easemob IM and submitted immediately — no polling, no delays
 - **Multi-account**: monitor several Chaoxing accounts at once, each with independent statistics
 - **Dashboard**: sign-in trends, calendar view, course cards, daily reports
 - **Privacy-first**: credentials encrypted locally with Windows DPAPI — nothing is uploaded
@@ -31,9 +43,9 @@
 
 ## ✨ 软件亮点
 
-- **纯桌面软件**：Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用
+- **三端覆盖**：Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓 / iOS 原生 App（Capacitor）共用同一套签到引擎
 - **三种签到覆盖**：普通签到全自动、位置签到自动定位、二维码签到拖图即签
-- **智能防风控**：模拟人类延迟签到、白天/夜间智能轮询间隔、签到前确认可取消
+- **IM 实时检测**：学习通 IM 推送到签到后立即提交，不轮询、不延迟等待
 - **多账号共用**：支持多个学习通账号同时监控，各自独立统计签到数据
 - **数据可视化**：签到趋势图、签到日历、课表卡片、各账号独立统计
 - **自动更新**：内置检查更新，**差分下载**（只下载变化的文件块）+ **静默安装并自动重启**，无需重走安装向导（自动选用国内镜像加速源）
@@ -113,19 +125,10 @@ npx electron-builder --win nsis --x64
 
 > **手势/拍照签到**：检测到时会推送提醒，请在学习通 APP 中手动完成（轨迹/本人拍摄无法自动完成）。
 
-### 智能防风控功能
-
-- **模拟人类延迟**：检测到签到后不立刻提交，随机等待 30~300 秒（可配置）再签到，避免"老师刚发布你就秒签"被怀疑
-- **签到前确认**：检测到签到后先弹通知倒计时（默认 10 秒），可点击取消，超时自动签。适合"这门课今天想自己签"的场景
-- **智能轮询**：白天（默认 8:00-22:00）用配置的短间隔轮询，夜间自动切换为 3 倍长间隔，减少无效请求和被风控概率
-- **轮询抖动**：每次轮询叠加 0~抖动值的随机延迟，避免固定节奏被风控识别
-
 ### 签到保障功能
 
 - **签到后二次核对**：提交成功后再次查询学习通平台确认已签到，避免"显示成功实际没签上"
 - **失败自动重试**：签到失败自动重试（默认 3 次，间隔 5 秒），异常不影响后续签到
-- **课前预检查**：每天指定时间（默认早上 7 点）自动检查所有账号 Cookie 有效性和学习通网络连通性，有问题立即推送提醒，避免人到教室才发现登不上
-- **漏签预警**：每日签到日报中检查监听中的课程最近 3 天零签到，列出课程名单推送提醒
 - **看门狗监控**：持续监控 IM 连接和签到活动，超过 15 分钟无活动自动告警
 
 ### 数据统计与可视化
@@ -149,17 +152,7 @@ npx electron-builder --win nsis --x64
 
 ### 通知推送
 
-支持 **8 种**通知渠道，签到结果实时推送：
-
-- **钉钉机器人**：群机器人 Webhook
-- **Bark**：iOS 推送
-- **PushPlus**：微信推送
-- **邮件**：SMTP 邮件通知
-- **Telegram**：Bot 推送
-- **飞书**：群机器人 Webhook
-- **企业微信**：群机器人 Webhook
-- **Server酱**：微信推送
-- **桌面通知**：Windows 系统通知（默认开启）
+只保留**桌面通知**（Windows 系统通知，默认开启）：签到结果、二维码待签、日报/周报都走桌面通知。外部通知渠道（钉钉机器人 / Bark / PushPlus / 邮件 / Telegram / 飞书 / 企业微信 / Server酱）已于 2026-12-06 删除。
 
 ### 软件体验
 
@@ -229,12 +222,12 @@ npx electron-builder --win nsis --x64
 | 页面 | 功能 |
 |---|---|
 | **总览** | 4 个指标方块（监控课程 / 累计记录 / 签到成功 / 签到失败，含成功率等次级上下文）、近 14 天内联 SVG 走势图、账号运行卡片与最近活动流水、各账号独立统计 |
-| **课程清单** | 逐课管控：状态胶囊语义闭环（监控中 / 扫描异常(N) / 已手动暂停 / 已结课停用），开关即时生效并乐观回滚；Course ID / Class ID 收敛为次级可复制标签 |
-| **课表扫描** | 5 天 × 8 节网格 + 完整度进度条（未填满时明确提示当前走全天兜底轮询）；「智能推断填空」按历史签到时间生成建议并以金色描边高亮待核对；保存前对未填满的课表二次确认 |
+| **课程清单** | 逐课管控：状态胶囊语义闭环（监控中 / 已手动暂停 / 已结课停用），开关即时生效并乐观回滚；Course ID / Class ID 收敛为次级可复制标签 |
+| **课表扫描** | 5 天 × 8 节网格 + 完整度进度条（课表仅用于展示与签到时段推断，不影响检测）；「智能推断填空」按历史签到时间生成建议并以金色描边高亮待核对；保存前对未填满的课表二次确认 |
 | **历史记录** | 签到日历（月历，点击查看当天明细）+ 紧凑流水表，支持「全部 / 成功 / 异常失败 / 二维码」即时筛选，导出 CSV、清空记录 |
 | **实时日志** | 按 DEBUG / INFO / WARN / ERROR 分级过滤；用户向上滚动时自动暂停滚屏锁定，并浮出「滚动至最新」按钮 |
-| **运行设置** | 分组卡片：扫描机制与防风控 / 钉钉群图通道 / 地理位置与网络 / 推送通知与免打扰 / 账号管理；危险操作独立成「数据与维护」危险区；时刻字段使用自绘滚轮选择器 |
-| **侧栏心跳** | 常驻展示引擎运行状态、账号在线数、监听端口与轮询周期；异常时指示灯转为黄色 |
+| **运行设置** | 分组卡片：签到执行 / 钉钉群图通道 / 地理位置与网络 / 推送通知与免打扰 / 账号管理；危险操作独立成「数据与维护」危险区；时刻字段使用自绘滚轮选择器 |
+| **侧栏心跳** | 常驻展示引擎运行状态、账号在线数、监听端口与 IM 连接状态；异常时指示灯转为黄色 |
 | **二维码签到** | 全局待办芯片（橙色脉冲）→ 拖入图片或手机同 Wi-Fi 打开带 token 的局域网上传地址 |
 
 ---
@@ -250,59 +243,22 @@ accounts:
   - username: 手机号
     password: 加密后的密码
 
-# 监听配置
-listener:
-  mode: hybrid           # im = IM消息 | poll = 轮询 | hybrid = 两者
-  pollInterval: 30000    # 轮询间隔（毫秒）
-  pollJitter: 15000      # 轮询抖动（毫秒）
-
+# 检测通道：只有 IM 实时推送（无监听模式可切换、无轮询）
 # 签到配置
 checkin:
-  delay: { min: 15, max: 45 }      # 签到随机延迟（秒）
   retry: { maxAttempts: 3, delayMs: 5000 }
   verify: { enabled: true }          # 签到后二次核对
-  humanDelay: { enabled: false, minSeconds: 30, maxSeconds: 300 }  # 模拟人类延迟
-  confirmBefore: { enabled: false, waitSeconds: 10 }  # 签到前确认
 
 # 位置签到
 geo:
   locationRadius: 10      # 位置签到半径（米）
 
-# 智能功能
-preCheck: { enabled: true, hour: 7 }       # 课前预检查
-smartPoll: { enabled: true, dayStart: 8, dayEnd: 22, nightMultiplier: 3 }  # 智能轮询
 report: { enabled: true, hour: 22, weekly: true }  # 每日/每周报告
 
-# 通知推送
+# 通知推送：只剩桌面通知（唯一渠道）
 notify:
   desktop: true            # 软件自带桌面弹窗，布尔值（false 关闭）；不是 {enabled: ...}
   quiet: { enabled: false, start: "23:00", end: "07:00" }   # 免打扰时段，期间不弹桌面通知
-  channels:
-    - type: dingtalk      # 钉钉群机器人
-      enabled: false
-      config: { webhook: "", secret: "" }
-    - type: bark          # Bark iOS 推送
-      enabled: false
-      config: { url: "", key: "" }
-    - type: pushplus      # PushPlus 微信推送
-      enabled: false
-      config: { token: "" }
-    - type: email         # SMTP 邮件
-      enabled: false
-      config: { smtpHost: "", smtpPort: 465, from: "", password: "", to: "" }
-    - type: telegram      # Telegram Bot
-      enabled: false
-      config: { botToken: "", chatId: "" }
-    - type: feishu        # 飞书群机器人
-      enabled: false
-      config: { webhook: "" }
-    - type: wecom         # 企业微信群机器人
-      enabled: false
-      config: { webhook: "" }
-    - type: serverchan    # Server酱
-      enabled: false
-      config: { sendKey: "" }
-
 
 # 网络配置
 proxy: ""                 # HTTP 代理（可选）
@@ -356,9 +312,9 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 - **后端**：Node.js + TypeScript
 - **桌面壳**：Electron（自绘标题栏 + 系统托盘）
 - **打包**：electron-builder（NSIS 安装程序）
-- **签到引擎**：学习通 IM 实时通道 + 轮询兜底（混合模式）
+- **签到引擎**：学习通 IM 实时通道（唯一检测通道）
 - **二维码识别**：jsQR（纯 JS 二维码解析）
-- **通知推送**：钉钉 / Bark / PushPlus / SMTP 邮件 / Telegram / 飞书 / 企业微信 / Server酱 / Windows 桌面通知
+- **通知推送**：Windows 桌面通知（唯一渠道）
 - **数据存储**：YAML 配置 + JSON 历史记录与签到状态（`sign-state.json`，本地文件，无数据库）
 - **密码加密**：Windows DPAPI（数据保护 API）
 
@@ -369,6 +325,10 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.10.1 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为更早版本的用户向说明。
+
+### 未发布（功能精简，2026-12-06）
+
+按 Kai 的决定删除 11 项功能，检测只剩 IM 实时推送：轮询检测、课表定时签到、检测模式切换、模拟人类随机延迟、签到前确认倒计时、智能轮询昼夜间隔、轮询抖动、课前预检查、漏签预警、钉钉机器人及 Bark / PushPlus / 邮件 / Telegram / 飞书 / 企业微信 / Server酱 7 个通知渠道。只保留桌面通知；拍照/手势签到提醒保留（仅 IM 触发）。旧配置里残留的已删字段会被忽略，不影响启动。
 
 ### v3.7.0
 

@@ -138,28 +138,18 @@ export interface CheckinDetailRet {
 // ===================== 配置 =====================
 
 export interface AppConfig {
+  /** 学期开始日期（'YYYY-MM-DD'，周一为周首的那一周为第 1 周），用于计算教学周；未配置时不显示周数 */
+  semesterStart?: string
   /** 代理地址（如 http://127.0.0.1:7890）；留空或省略则不使用代理。
    *  用于把登录/签到请求走住宅代理，规避数据中心 IP 被学习通风控的问题。 */
   proxy?: string
   accounts: Account[]
-  listener: {
-    mode: 'im' | 'poll' | 'hybrid'
-    pollInterval: number
-    /** 轮询随机抖动（秒）：每次轮询在固定间隔上叠加 0~jitter 随机延迟，降低被风控识别的规律性；0 = 关闭 */
-    pollJitter?: number
-  }
   checkin: {
-    delay: { min: number; max: number }
     retry: { maxAttempts: number; delayMs: number }
     /** 签到后二次核对：提交成功后查询平台确认已签到（默认开启） */
     verify?: { enabled: boolean }
-    /** 模拟人类延迟：检测到签到后随机等待一段时间再提交，避免秒签被怀疑 */
-    humanDelay?: { enabled: boolean; minSeconds: number; maxSeconds: number }
-    /** 签到前确认：检测到签到后先弹通知倒计时，用户可取消，超时自动签 */
-    confirmBefore?: { enabled: boolean; waitSeconds: number }
     antiDetect: {
       enabled: boolean
-      randomDelay: boolean
       useragentRotation: boolean
       gpsDrift: boolean
     }
@@ -174,8 +164,7 @@ export interface AppConfig {
     locationRadius?: number
   }
   notify: {
-    channels: NotifyChannel[]
-    /** 桌面通知（软件自带弹窗）：默认开启，false 关闭 */
+    /** 桌面通知（软件自带弹窗）：唯一通知渠道，默认开启，false 关闭 */
     desktop?: boolean
     /**
      * 收到签到响铃：发现新签到任务时额外发一条桌面通知（桌面通知自带系统提示音，即为响铃）。
@@ -207,22 +196,6 @@ export interface AppConfig {
    */
   ui?: {
     collapseSigninDetails?: boolean
-  }
-  /** 每日课前预检查：每天固定时间检查 Cookie 有效性和网络连通性，有问题提前推送 */
-  preCheck?: {
-    enabled: boolean
-    /** 检查小时（0~23），默认 7 */
-    hour: number
-  }
-  /** 智能轮询：白天用短间隔，夜间用长间隔，减少无效请求 */
-  smartPoll?: {
-    enabled: boolean
-    /** 白天开始小时，默认 8 */
-    dayStart: number
-    /** 白天结束小时，默认 22 */
-    dayEnd: number
-    /** 夜间间隔倍数，默认 3 */
-    nightMultiplier: number
   }
   dingtalk?: {
     appKey: string
@@ -270,8 +243,70 @@ export interface AppConfig {
   }
 }
 
-export interface NotifyChannel {
-  type: 'pushplus' | 'bark' | 'dingtalk' | 'email' | 'telegram' | 'feishu' | 'wecom' | 'serverchan'
+// ===================== 前端重设计共享类型（桌面 + 移动共用） =====================
+
+/** 主题：light 浅色 / dark 深色 / system 跟随系统 */
+export type Theme = 'light' | 'dark' | 'system'
+
+/** 记录核对状态（全站统一用词，不许另造同义词） */
+export type RecordStatus = '已提醒' | '我已记录' | '待核对'
+
+/** 记录来源：本地记录 ≠ 官方回执；「官方确认」只在真的拿到可信来源时才出现 */
+export type RecordSource = '本人记录' | '官方确认'
+
+/** 提醒权限真实状态：unknown = 还没读到系统值，不许谎称已授权 */
+export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unknown'
+
+export interface Course {
+  courseId: string
+  classId?: string
+  courseName: string
+  teacherName?: string
+  watching?: boolean
+  isRetired?: boolean
+}
+
+export interface TimetableSlot {
+  slot: number
+  label: string
+  startText: string
+  endText: string
+  courseId: string | null
+  courseName?: string
+}
+
+/** 一天的课表：weekday 1=周一 … 7=周日 */
+export interface TimetableDay {
+  weekday: number
+  weekdayName: string
+  slots: TimetableSlot[]
+}
+
+export interface Reminder {
+  id: string
+  courseId: string
+  courseName: string
+  weekday: number
+  slot: number
+  startText: string
+  /** 提前提醒分钟数 */
+  minutesBefore: number
   enabled: boolean
-  config: Record<string, any>
+  status: RecordStatus
+}
+
+/** 一条出勤记录：本地记录，不等于官方回执 */
+export interface AttendanceRecord {
+  id: string
+  courseId: string
+  courseName: string
+  type: CheckinType
+  /** 签到发生时间戳 */
+  timestamp: number
+  /** 展示用时间，如 '12-06 07:42' */
+  time: string
+  accountName: string
+  status: RecordStatus
+  source: RecordSource
+  note?: string
 }

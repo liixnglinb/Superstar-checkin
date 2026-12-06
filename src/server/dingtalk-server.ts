@@ -82,12 +82,17 @@ export interface DingTalkServerOptions {
   clearHistory?: () => string
   /** 发送测试通知 */
   sendTestNotify?: () => Promise<void>
-  /** 重新拉取课程列表并重建轮询监听 */
+  /**
+   * 运行设置保存后即时应用通知类设置（桌面开关 / 免打扰 / 收到签到响铃），
+   * 由宿主更新内存配置与通知器；其余设置仍需重启（见 RESTART_HINT）。
+   */
+  applyNotifySettings?: (s: { desktop: boolean; quiet: { enabled: boolean; start: string; end: string }; ringOnNewSignin: boolean }) => void
+  /** 重新拉取课程列表 */
   refreshCourses?: () => Promise<{ ok: boolean; count: number; message: string }>
   /**
    * 监听总开关（控制台「开启监听 / 停止监听」按钮）。
    * 这是原 IM 通道的替代物：IM 被学习通关掉后，用户需要一个随时能停、
-   * 一眼能看懂的开关，而不是只能靠关掉整个软件来停止轮询。
+   * 一眼能看懂的开关，而不是只能靠关掉整个软件来停止监听。
    */
   setListening?: (on: boolean) => { ok: boolean; listening: boolean; listeningCount: number }
   /** 切换单门课程的监听开关，返回切换后的状态 */
@@ -109,12 +114,10 @@ export interface DingTalkServerOptions {
   getConsent?: () => { accepted: boolean; acceptedAt?: string; version?: number; currentVersion: number }
   /** 免责声明：记录用户已接受（带时间与服务端持久化，便于事后举证） */
   acceptDisclaimer?: () => { accepted: boolean; acceptedAt: string; version: number }
-  /** 「签到前确认」倒计时里用户点了取消链接：把 aid 交回给主流程的取消集合 */
-  cancelCheckin?: (aid: string) => void
   /**
-   * 立即扫描一次全部课程（忽略课表时段与监听开关）。
+   * 立即扫描一次全部课程（忽略监听开关）。
    * 手机端在教室外拿到二维码、或想立刻确认有没有新签到时用 ——
-   * 课表驱动扫描上线后，非上课时段不再自动扫描，必须有这个手动入口兜底。
+   * IM 是唯一自动检测通道，必须有这个手动入口兜底。
    */
   scanNow?: () => Promise<{ ok: boolean; scanned: number; found: number; message: string }>
   /** 日志文件路径（软件内日志查看页用） */
@@ -143,7 +146,7 @@ export interface AccountSummary {
   username: string
   name: string
   schoolname: string
-  /** 是否主账号（数组首位，负责课程轮询） */
+  /** 是否主账号（数组首位，负责 IM 监听与课程拉取） */
   primary: boolean
   /** Cookie 状态：valid / invalid / unknown（未校验过） */
   cookieState: string
@@ -177,6 +180,7 @@ export class DingTalkServer {
   private historyProvider?: () => any[]
   private clearHistory?: () => string
   private sendTestNotify?: () => Promise<void>
+  private applyNotifySettings?: (s: { desktop: boolean; quiet: { enabled: boolean; start: string; end: string }; ringOnNewSignin: boolean }) => void
   private refreshCourses?: () => Promise<{ ok: boolean; count: number; message: string }>
   private setListening?: (on: boolean) => { ok: boolean; listening: boolean; listeningCount: number }
   private toggleCourse?: (courseId: string, on: boolean) => { ok: boolean; listening: boolean; listeningCount: number; message?: string }
@@ -187,7 +191,6 @@ export class DingTalkServer {
   private saveTimetable?: (table: any) => { ok: boolean; message: string; status?: any }
   private getConsent?: () => { accepted: boolean; acceptedAt?: string; version?: number; currentVersion: number }
   private acceptDisclaimer?: () => { accepted: boolean; acceptedAt: string; version: number }
-  private cancelCheckin?: (aid: string) => void
   private scanNow?: () => Promise<{ ok: boolean; scanned: number; found: number; message: string }>
   private getLogFile?: () => string
   private getPrimaryCookie?: () => string
@@ -211,6 +214,7 @@ export class DingTalkServer {
     this.historyProvider = options.historyProvider
     this.clearHistory = options.clearHistory
     this.sendTestNotify = options.sendTestNotify
+    this.applyNotifySettings = options.applyNotifySettings
     this.refreshCourses = options.refreshCourses
     this.setListening = options.setListening
     this.toggleCourse = options.toggleCourse
@@ -221,7 +225,6 @@ export class DingTalkServer {
     this.saveTimetable = options.saveTimetable
     this.getConsent = options.getConsent
     this.acceptDisclaimer = options.acceptDisclaimer
-    this.cancelCheckin = options.cancelCheckin
     this.scanNow = options.scanNow
     this.getLogFile = options.getLogFile
     this.getPrimaryCookie = options.getPrimaryCookie
@@ -480,7 +483,7 @@ export class DingTalkServer {
         return
       }
 
-      // 设为主账号（移到数组首位 = 课程轮询监听使用该账号）
+      // 设为主账号（移到数组首位 = IM 监听与课程拉取使用该账号）
       if (req.method === 'POST' && routePath === '/api/accounts/primary') {
         try {
           const body = await this.parseJsonBody(req)
@@ -695,17 +698,12 @@ export class DingTalkServer {
         return
       }
 
-      // 运行设置（轮询间隔 / 桌面通知 / 免打扰时段 → 写 config.yaml → 重启生效）
+      // 运行设置（桌面通知 / 免打扰时段 → 写 config.yaml → 重启生效）
       if (req.method === 'POST' && routePath === '/api/settings') {
         try {
           const body = await this.parseJsonBody(req)
           const existing = readConfigDoc()
-          // 界面上每个字段都填了值就必须被采纳或明确报错；旧写法是「越界静默丢弃 + 回 ok:true」，
-          // 实测 pollInterval 填 0/-1/abc 都提示保存成功，实际存的还是旧值。
-          const pollSec = intInRange(body.pollInterval, '轮询间隔（秒）', 10, 600)
-          if (pollSec !== null) {
-            existing.listener = { ...(existing.listener || {}), pollInterval: pollSec * 1000 }
-          }
+          // 界面上每个字段都填了值就必须被采纳或明确报错；旧写法是「越界静默丢弃 + 回 ok:true」。
           if (body.desktop !== undefined) {
             existing.notify = { ...(existing.notify || {}), desktop: boolFlag(body.desktop, "桌面通知") }
           }
@@ -726,11 +724,6 @@ export class DingTalkServer {
                 end: timeOfDay(body.quietEnd, '免打扰结束时间') || '07:00',
               },
             }
-          }
-          // 轮询随机抖动（秒，0=关闭）
-          const jitter = intInRange(body.pollJitter, '轮询随机抖动（秒）', 0, 120)
-          if (jitter !== null) {
-            existing.listener = { ...(existing.listener || {}), pollJitter: jitter }
           }
           // 签到重试（同一次签到内的请求重试次数与间隔）
           const retryAttempts = intInRange(body.retryMaxAttempts, '签到重试次数', 1, 10)
@@ -765,50 +758,57 @@ export class DingTalkServer {
               weekly: boolFlag(body.weeklyReport, "每周周报开关"),
             }
           }
-          // 每日课前预检查
-          if (body.preCheckEnabled !== undefined || body.preCheckHour !== undefined) {
-            const preCheckHour = intInRange(body.preCheckHour, '课前预检查小时', 0, 23)
-            existing.preCheck = {
-              enabled: body.preCheckEnabled !== undefined ? boolFlag(body.preCheckEnabled, "课前预检查开关") : !!((existing.preCheck || {}).enabled),
-              hour: preCheckHour !== null ? preCheckHour : (((existing.preCheck || {}).hour ?? 7)),
-            }
-          }
-          // 智能轮询
-          if (body.smartPollEnabled !== undefined) {
-            existing.smartPoll = {
-              ...(existing.smartPoll || { dayStart: 8, dayEnd: 22, nightMultiplier: 3 }),
-              enabled: boolFlag(body.smartPollEnabled, "智能轮询开关"),
-            }
-          }
-          // 模拟人类延迟
-          if (body.humanDelayEnabled !== undefined || body.humanDelayMin !== undefined || body.humanDelayMax !== undefined) {
-            existing.checkin = existing.checkin || {}
-            const hdMin = intInRange(body.humanDelayMin, '人类模拟延迟下限（秒）', 5, 600)
-            const hdMax = intInRange(body.humanDelayMax, '人类模拟延迟上限（秒）', 10, 900)
-            const minSeconds = hdMin !== null ? hdMin : ((existing.checkin.humanDelay || {}).minSeconds ?? 30)
-            const maxSeconds = hdMax !== null ? hdMax : ((existing.checkin.humanDelay || {}).maxSeconds ?? 300)
-            if (minSeconds > maxSeconds) throw new BadRequestError('人类模拟延迟的下限不能大于上限')
-            existing.checkin.humanDelay = {
-              enabled: body.humanDelayEnabled !== undefined ? boolFlag(body.humanDelayEnabled, "人类模拟延迟开关") : !!((existing.checkin.humanDelay || {}).enabled),
-              minSeconds,
-              maxSeconds,
-            }
-          }
-          // 签到前确认
-          if (body.confirmBeforeEnabled !== undefined || body.confirmBeforeWait !== undefined) {
-            existing.checkin = existing.checkin || {}
-            const wait = intInRange(body.confirmBeforeWait, '签到前确认等待（秒）', 3, 120)
-            existing.checkin.confirmBefore = {
-              enabled: body.confirmBeforeEnabled !== undefined ? boolFlag(body.confirmBeforeEnabled, "签到前确认开关") : !!((existing.checkin.confirmBefore || {}).enabled),
-              waitSeconds: wait !== null ? wait : ((existing.checkin.confirmBefore || {}).waitSeconds ?? 10),
+          // 学期开始日期（YYYY-MM-DD，周一为周首的那一周为第 1 周），用于计算教学周
+          if (body.semesterStart !== undefined) {
+            const v = String(body.semesterStart || '').trim()
+            if (v === '') {
+              existing.semesterStart = ''
+            } else if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00'))) {
+              existing.semesterStart = v
+            } else {
+              throw new BadRequestError('学期开始日期格式应为 YYYY-MM-DD')
             }
           }
           writeFileAtomic(CONFIG_FILE_PATH, YAML.stringify(existing))
-          logger.info('运行设置已保存，' + RESTART_HINT)
+          // P1-3：通知类设置即时生效——只写盘不更新内存的话，/api/status 仍返回旧值，
+          // 前端刷新后开关看起来“回滚”。其余设置仍需重启，见返回文案。
+          if (this.applyNotifySettings) {
+            const n = existing.notify || {}
+            const q = n.quiet || { enabled: false, start: '23:00', end: '07:00' }
+            this.applyNotifySettings({
+              desktop: n.desktop !== false,
+              quiet: { enabled: !!q.enabled, start: q.start || '23:00', end: q.end || '07:00' },
+              ringOnNewSignin: !!n.ringOnNewSignin,
+            })
+          }
+          logger.info('运行设置已保存（桌面通知已即时生效），其余设置' + RESTART_HINT)
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: true, message: '设置已保存，' + RESTART_HINT }))
+          res.end(JSON.stringify({ ok: true, message: '设置已保存：桌面通知开关已即时生效；其他设置' + RESTART_HINT }))
         } catch (e: any) {
           this.fail(res, e, '保存设置失败: ')
+        }
+        return
+      }
+
+      // 历史记录：全量列表（出勤记录页按日期 / 课程 / 状态筛选；/api/status 只下发最近 10 条不够筛）
+      // 返回字段与导出 CSV 同源；limit 上限 2000，默认 500。
+      if (req.method === 'GET' && routePath === '/api/history') {
+        try {
+          const url = new URL(req.url || '/', `http://localhost:${this.port}`)
+          const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 500) || 500, 1), 2000)
+          const rows = this.historyProvider ? this.historyProvider() : []
+          const records = rows.slice(0, limit).map((r: any) => ({
+            time: r.time || '',
+            courseName: r.courseName || '',
+            type: r.type || '',
+            result: r.message || r.result || '',
+            accountName: r.accountName || r.account || '',
+            timestamp: r.timestamp || Date.parse(r.time || '') || 0,
+          }))
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, total: rows.length, records }))
+        } catch (e: any) {
+          this.fail(res, e, '获取签到记录失败: ')
         }
         return
       }
@@ -922,7 +922,7 @@ export class DingTalkServer {
           const ALLOWED = new Set([
             'proxy', 'accounts', 'listener', 'checkin', 'geo', 'notify', 'ocr', 'dingtalk',
             'web', 'storage', 'log', 'ignoreCourses', 'watchCourses', 'courseNotes',
-            'preCheck', 'report', 'smartPoll', 'timetable',
+            'report', 'timetable',
           ])
           const picked: any = {}
           const skipped: string[] = []
@@ -936,7 +936,6 @@ export class DingTalkServer {
           if (existing.accounts) merged.accounts = existing.accounts
           if (existing.dingtalk?.appSecret) merged.dingtalk = { ...merged.dingtalk, appSecret: existing.dingtalk.appSecret }
           if (existing.web?.token) merged.web = { ...merged.web, token: existing.web.token }
-          if (existing.notify?.channels) merged.notify = { ...merged.notify, channels: existing.notify.channels }
           if (existing.ocr) merged.ocr = existing.ocr
           writeFileAtomic(CONFIG_FILE_PATH, YAML.stringify(merged))
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -959,39 +958,19 @@ export class DingTalkServer {
           const courses = (status as any).courses || []
           const watchCourses = (status as any).watchCourses || []
           const courseStats = (status as any).courseStats || []
-          const courseHealth = (status as any).courseHealth || {}
           const wset = new Set(watchCourses.map(String))
           const allOn = watchCourses.length === 0
           const statsMap: Map<string, { success: number; fail: number }> = new Map(courseStats.map((s: any) => [s.course, s]))
           const schedule = courses.map((c: any) => {
             const cid = String(c.courseId)
             const st = statsMap.get(c.courseName) || { success: 0, fail: 0 }
-            return { courseId: cid, classId: c.classId, courseName: c.courseName, teacherName: c.teacherName || '', watching: allOn || wset.has(cid), isRetired: c.isRetired || false, success: st.success, fail: st.fail, healthFail: courseHealth[cid] || 0 }
+            return { courseId: cid, classId: c.classId, courseName: c.courseName, teacherName: c.teacherName || '', watching: allOn || wset.has(cid), isRetired: c.isRetired || false, success: st.success, fail: st.fail }
           })
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: true, schedule }))
         } catch (e: any) {
           res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: false, message: '获取课表失败: ' + e.message }))
-        }
-        return
-      }
-
-      // 取消签到：用户点击通知里的取消链接
-      if (req.method === 'GET' && routePath.startsWith('/api/confirm/cancel')) {
-        try {
-          const u = new URL(req.url || '', 'http://localhost')
-          const aid = u.searchParams.get('aid') || ''
-          if (aid) {
-            // 必须交回主流程的取消集合：此前写的是本类自己的临时 Set，没人读，链接点了没反应
-            if (this.cancelCheckin) this.cancelCheckin(aid)
-            logger.info('用户取消签到: aid=' + aid)
-          }
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-          res.end('<html><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f5f5f6"><div style="text-align:center;padding:40px;background:#fff;border-radius:12px;box-shadow:0 2px 12px rgba(17,24,39,.08)"><div style="font-size:48px;margin-bottom:12px">✋</div><h2 style="color:#18181b;margin:0 0 8px">已取消签到</h2><p style="color:#55565c;margin:0">可以关闭此页面了</p></div></body></html>')
-        } catch (e: any) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: false, message: e.message }))
         }
         return
       }
@@ -1220,9 +1199,56 @@ export class DingTalkServer {
         return
       }
 
+      // 桌面通知真实状态（设置页展示用，不谎称已授权）
+      // supported: Electron Notification.isSupported()；非 Electron 进程（如纯 node 启动）
+      // 里 require('electron') 拿不到 API 时返回 null，界面如实写「无法确认」。
+      // 系统级开关 Electron 查不到，只能给开启路径说明。
+      if (req.method === 'GET' && routePath === '/api/notify/status') {
+        try {
+          let supported: boolean | null = null
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const el: any = require('electron')
+            if (el && el.Notification && typeof el.Notification.isSupported === 'function') {
+              supported = el.Notification.isSupported()
+            }
+          } catch {
+            supported = null
+          }
+          const st: any = this.statusProvider ? this.statusProvider() : {}
+          const platform = process.platform
+          const hint =
+            platform === 'win32'
+              ? 'Windows：设置 → 系统 → 通知 → 找到「学习通自动签到」并开启；还要确认「免打扰」没有开着。'
+              : platform === 'darwin'
+                ? 'macOS：系统设置 → 通知 → 找到「学习通自动签到」并允许通知。'
+                : 'Linux：通知由系统通知服务提供；桌面环境需允许本应用发送通知。'
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({
+            ok: true,
+            supported,
+            platform,
+            desktopEnabled: st.notifyDesktop !== false,
+            quiet: st.quiet || { enabled: false, start: '23:00', end: '07:00' },
+            hint,
+          }))
+        } catch (e: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: `读取通知状态失败: ${e.message}` }))
+        }
+        return
+      }
+
       // 测试通知
       if (req.method === 'POST' && routePath === '/api/notify/test') {
         try {
+          // P1-3：桌面通知已关闭时根本没有 desktop 通道，不能谎报「已发送」。
+          const st: any = this.statusProvider ? this.statusProvider() : {}
+          if (st.notifyDesktop === false) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '桌面通知已关闭，未发送测试通知：请先在设置里开启桌面通知' }))
+            return
+          }
           if (this.sendTestNotify) await this.sendTestNotify()
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: true, message: '测试通知已发送（免打扰时段内桌面通知不会弹出）' }))
@@ -1361,7 +1387,7 @@ export class DingTalkServer {
         return
       }
 
-      // 监听总开关：开启/停止轮询监听（运行时立即生效，无需重启）
+      // 监听总开关：开启/停止监听（运行时立即生效，无需重启）
       if (req.method === 'POST' && routePath === '/api/listen') {
         try {
           const body = await this.parseJsonBody(req)
@@ -1370,7 +1396,7 @@ export class DingTalkServer {
           const r = this.setListening(on)
           logger.info(`监听已${on ? '开启' : '停止'}（在监听 ${r.listeningCount} 门课程）`)
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ...r, message: on ? `已开启监听（${r.listeningCount} 门课程）` : '已停止监听（不再轮询，二维码上传仍可用）' }))
+          res.end(JSON.stringify({ ...r, message: on ? `已开启监听（${r.listeningCount} 门课程）` : '已停止监听（不再处理 IM 推送的签到，二维码上传仍可用）' }))
         } catch (e: any) {
           this.fail(res, e, '监听开关操作失败: ')
         }

@@ -2,11 +2,10 @@ import { logger } from './utils/logger'
 import { loadConfig } from './providers/config'
 import { initStorage } from './providers/storage'
 import { AccountManager } from './providers/account-manager'
-// IM/钉钉监听器只在对应模式下才用到（jsdom+Easemob 模块加载实测 ~390ms），
-// 轮询模式的启动不为它们买单：类型走 type-only import，实现按需动态加载
+// IM/钉钉监听器按需动态加载（jsdom+Easemob 模块加载实测 ~390ms）：
+ // 类型走 type-only import，实现在启动监听时再 import
 import type { ImListener } from './listeners/im-listener'
 import type { DingTalkStreamListener } from './listeners/dingtalk-listener'
-import { PollListener } from './listeners/poll-listener'
 import { CheckinHandler } from './handlers/checkin-handler'
 import { NotificationManager } from './notifiers'
 import { CheckinEngine } from './core/checkin-engine'
@@ -23,15 +22,14 @@ import {
   getTimetable,
   saveTimetable,
   getTimetableStatus,
-  coursesToScanNow,
   suggestFromObservations,
   SLOTS,
   WEEKDAYS,
   WEEKDAY_NAMES,
 } from './providers/timetable'
-import { effectivePollPlan, worstDetectionDelaySec, shouldScanCourse, coursesToday, type PollPlan } from './providers/poll-schedule'
 import { initDisclaimer, getConsent, acceptDisclaimer } from './providers/disclaimer'
 import { DingTalkServer } from './server/dingtalk-server'
+import { getDemoStatus, getDemoTimetablePayload, demoHistoryWithTimestamps } from './demo-data'
 import { decodeQrFromBuffer } from './utils/qr-decoder'
 import { login, getUserInfo } from './core/login'
 import { setProxy } from './providers/runtime-config'
@@ -50,7 +48,7 @@ import {
 import type { ImMessage, CheckinInfo, AppConfig } from './types'
 import { DEFAULTS } from './constants'
 import YAML from 'yaml'
-import axios from 'axios'
+
 import { encryptPassword, isEncrypted } from './utils/crypto'
 
 import * as readline from 'readline'
@@ -137,6 +135,10 @@ function openBrowser(url: string) {
 }
 
 async function main() {
+  // 演示模式（前端验证用）：UI_DEMO=1 时控制台 /api/status、/api/timetable、
+  // 日历与导出全部返回演示数据（页面标「演示数据」），不读真实账号、不写真实课表。
+  const UI_DEMO = process.env.UI_DEMO === '1'
+  if (UI_DEMO) logger.info('演示模式已开启（UI_DEMO=1）：控制台展示演示数据，不使用真实账号')
   // 1. 加载配置
   //    版本号从 package.json 动态读取（此前硬编码 v3.1，已滞后多个版本）
   let bootVersion = ''
@@ -196,22 +198,23 @@ async function main() {
   // 编译产物位于 build/，require('../package.json') 指向项目根，打包进 asar 后同样成立。
   const appVersion = bootVersion
 
-  // 当前轮询排期（上课时段加密 / 白天 / 夜间），供状态接口与界面展示「最长延迟约 X 秒」；
-  // applySmartPoll 每 5 分钟重算一次（节次切换时及时加密），此处先算一份初始值。
-  let currentPollPlan: PollPlan = effectivePollPlan(new Date(), config.listener.pollInterval, (config.listener.pollJitter || 0) * 1000, config.smartPoll)
-  let lastPollMode: string | null = null
-
   const getConsoleStatus = () => {
     const base: any = {
       version: appVersion,
-      mode: config.listener.mode,
-      pollInterval: config.listener.pollInterval,
       port: config.web?.port || 3456,
       uptime: process.uptime(),
       /** 局域网地址 + 监听范围：手机端访问地址由前端据此拼装（见 console-ui 的二维码弹窗） */
       lanIp: getLanIp(),
       webHost: config.web?.host || '127.0.0.1',
+      /** 学期开始日期（YYYY-MM-DD），前端据此算教学周；未配置为空 */
+      semesterStart: config.semesterStart || '',
+      /** 桌面通知开关（内存配置里的实时值；演示模式的 getDemoStatus 也据此返回，不再硬编码） */
+      notifyDesktop: config.notify.desktop !== false,
+      /** 演示模式：UI_DEMO=1 时返回演示数据，页面标「演示数据」，不碰真实账号/课表 */
+      demo: UI_DEMO,
     }
+    // 演示模式：不读真实账号/课程/记录，直接返回演示状态
+    if (UI_DEMO) return getDemoStatus(base)
     try {
       const history = checkinHandler.getHistory()
       const successCount = history.filter(isSuccessfulRecord).length
@@ -292,14 +295,9 @@ async function main() {
         listeningCount: watchedCoursesNow().length,
         /** 每门课学到的签到活跃时段（courseId -> { known, text, samples }），供控制台展示 */
         signinWindows: getWindowSummary(),
-        courseHealth: Object.fromEntries(courseHealth),
         courseStats,
         accountStats,
         trend,
-        preCheck: config.preCheck,
-        smartPoll: config.smartPoll,
-        humanDelay: config.checkin?.humanDelay,
-        confirmBefore: config.checkin?.confirmBefore,
         recent,
         recordCount: history.length,
         successCount,
@@ -310,11 +308,6 @@ async function main() {
         /** IM 平台侧是否已确认未开放（/webim/me 返回「系统维护中」）：界面据此展示兜底提示 */
         imPlatformDown: imListener ? imListener.isPlatformDown() : false,
         imDownSince: imListener ? imListener.getPlatformDownSince() : null,
-        /** 当前实际轮询间隔/抖动/最长延迟（上课时段会加密，见 providers/poll-schedule.ts） */
-        pollEffectiveIntervalMs: currentPollPlan.intervalMs,
-        pollEffectiveJitterMs: currentPollPlan.jitterMs,
-        pollWorstDelaySec: currentPollPlan.worstDelaySec,
-        pollMode: currentPollPlan.mode,
         /** 钉钉图片通道（Stream 模式）状态：是否已启用 / 已配置凭据 / 已连接 */
         dingtalkStreamEnabled: !!config.dingtalk?.stream?.enabled,
         dingtalkStreamConfigured: !!(config.dingtalk?.appKey && config.dingtalk?.appSecret),
@@ -323,7 +316,6 @@ async function main() {
         qrPending: hasPendingQr(),
         notifyDesktop: config.notify.desktop !== false,
         quiet: config.notify.quiet,
-        pollJitter: config.listener.pollJitter || 0,
         locationRadius: config.geo.locationRadius || 10,
         retryMaxAttempts: config.checkin.retry.maxAttempts,
         retryDelayMs: config.checkin.retry.delayMs,
@@ -336,7 +328,7 @@ async function main() {
     }
   }
 
-  // 重新拉取课程列表：小课程/新课程未出现时手动刷新，并重建轮询监听
+  // 重新拉取课程列表：小课程/新课程未出现时手动刷新
   async function refreshCourses(): Promise<{ ok: boolean; count: number; message: string }> {
     if (!config.accounts.length || !getPrimaryMeta().cookie) {
       return { ok: false, count: 0, message: '未配置账号，无法刷新课程列表' }
@@ -361,7 +353,7 @@ async function main() {
       })
       accountCourses = nextAccountCourses
       /**
-       * 已结课课程不进 courses：随后重建轮询监听器时它们自然被排除，
+       * 已结课课程不进 courses：它们不可能再发布签到，
        * 不必再走「写回 config.watchCourses」那条老路（那要求必须是白名单模式才生效）。
        */
       courses = fresh.filter(c => !c.isRetired)
@@ -381,20 +373,6 @@ async function main() {
         for (const id of Array.from(disabledCourses)) if (!alive.has(id)) disabledCourses.delete(id)
       }
       applyWatchFilter()
-      for (const listener of pollListeners) listener.stop()
-      pollListeners.length = 0
-      if (config.listener.mode === 'poll' || config.listener.mode === 'hybrid') {
-        for (const account of config.accounts) {
-          const pl = new PollListener(config.listener.pollInterval, (config.listener.pollJitter || 0) * 1000)
-          pl.onActivity((aid, courseId, classId, courseName) => {
-            watchdog.lastActivityAt = Date.now()
-            processCheckin(aid, courseId, classId, courseName)
-          })
-          attachHealth(pl)
-          pl.start(() => accountManager.getMeta(account.username).cookie, courses.filter(c => accountCourses.get(account.username)?.has(`${c.courseId}:${c.classId}`)), shouldListenCourse)
-          pollListeners.push(pl)
-        }
-      }
       logger.success(`课程列表已刷新: ${fresh.length} 门（已结课 ${retiredFresh.length} 门不再监听），在监听 ${watchedCoursesNow().length} 门`)
       return { ok: true, count: courses.length, message: `已刷新：可监听 ${courses.length} 门（已排除已结课 ${retiredFresh.length} 门），当前在监听 ${watchedCoursesNow().length} 门` }    } catch (e: any) {
       logger.error(`刷新课程列表失败: ${e.message}`)
@@ -411,19 +389,31 @@ async function main() {
     token: config.web?.token,
     allowedOrigin: config.web?.allowedOrigin,
     statusProvider: getConsoleStatus,
-    historyProvider: () => checkinHandler.getHistory(),
+    historyProvider: () => (UI_DEMO ? demoHistoryWithTimestamps() : checkinHandler.getHistory()),
     clearHistory: () => checkinHandler.clearHistory(),
     sendTestNotify: () =>
       notifier.notify('✅ 测试通知', '通知通道工作正常\n（免打扰时段内桌面通知不会弹出）').catch(() => {}),
+    /**
+     * P1-3：运行设置保存后，通知类设置即时生效——更新内存配置与通知器，
+     * /api/status 随即返回新值，前端刷新后开关不再“回滚”；其余设置仍需重启。
+     * （与 sendTestNotify 一样引用后方声明的 notifier：回调只在请求时执行，
+     * 届时通知器早已初始化完成。）
+     */
+    applyNotifySettings: (s) => {
+      config.notify.desktop = s.desktop
+      config.notify.quiet = s.quiet
+      config.notify.ringOnNewSignin = s.ringOnNewSignin
+      notifier.setDesktopEnabled(s.desktop)
+      notifier.setQuiet(s.quiet)
+    },
     refreshCourses,
     /**
-     * 监听总开关 / 逐课开关。原 IM 通道被学习通关掉后，用这个替代：
-     * 用户可以随手停掉轮询（比如放假、不想被查），而不必关掉整个软件。
-     * 立即生效（shouldListenCourse 每轮求值），不写配置文件（重启回到默认的「全监听」）。
+     * 监听总开关 / 逐课开关：用户可以随手停掉 IM 签到处理（比如放假、不想被查），
+     * 而不必关掉整个软件。立即生效，不写配置文件（重启回到默认的「全监听」）。
      */
     setListening: (on: boolean) => {
       listening = on
-      logger.success(on ? `已开启监听，当前在监听 ${watchedCoursesNow().length} 门课程` : '已停止监听（不再发送任何轮询请求）')
+      logger.success(on ? `已开启监听，当前在监听 ${watchedCoursesNow().length} 门课程` : '已停止监听（不再处理 IM 推送的签到）')
       return { ok: true, listening, listeningCount: watchedCoursesNow().length }
     },
     toggleCourse: (courseId: string, on: boolean) => {
@@ -462,6 +452,7 @@ async function main() {
     },
     /** 课表：读取（含节次定义与可填课程，供界面渲染 5×8 网格） */
     getTimetablePayload: () => {
+      if (UI_DEMO) return getDemoTimetablePayload()
       return {
         table: getTimetable(),
         slots: SLOTS,
@@ -480,6 +471,7 @@ async function main() {
     },
     /** 课表：保存（未填满会拒绝，避免"填一半以为在工作"导致的静默漏签） */
     saveTimetable: (table: any) => {
+      if (UI_DEMO) return { ok: false, message: '演示模式不保存课表（演示数据仅供查看）' }
       const known = new Set(courses.map(c => String(c.courseId)))
       const unknown = Object.values(table || {}).flatMap((v: any) => Array.isArray(v) ? v : []).filter(v => v != null && String(v).trim() && !known.has(String(v).trim()))
       if (unknown.length) return { ok: false, message: '课表含已不存在的课程，请重新选择后保存' }
@@ -488,15 +480,12 @@ async function main() {
     /** 免责声明：读取接受状态 / 记录接受（服务端持久化，桌面与手机共用一份） */
     getConsent: () => getConsent(),
     acceptDisclaimer: () => acceptDisclaimer(),
-    // 通知里的「点击取消」链接走这里：写进 processCheckin 读的同一个集合
-    cancelCheckin: (aid: string) => { cancelledAids.add(aid) },
     /**
      * 立即扫描一次全部课程（供手机端/控制台手动触发）。
      *
-     * 课表驱动扫描上线后，非上课时段不会自动扫描，用户在外面拿到二维码时
-     * 没有任何办法让软件立刻查一次 —— 加了这个入口兜底。
-     * 与定时轮询的区别：忽略课表时段、忽略单课开关、忽略总开关，
-     * 但**保留已结课排除**（那些课查了也只会返回空，纯浪费）。
+     * IM 是唯一自动检测通道；用户在外面拿到二维码、或怀疑 IM 漏推时，
+     * 用这个入口手动查一次。
+     * 忽略单课开关与监听总开关，但**保留已结课排除**（那些课查了也只会返回空，纯浪费）。
      */
     scanNow: async () => {
       const metas = getConfiguredMetas().filter(m => m.cookie)
@@ -623,7 +612,7 @@ async function main() {
   }
 
   // 3. 通知管理器（先初始化，供账号刷新失败等回调引用，避免 TDZ）
-  const notifier = new NotificationManager(config.notify.channels, {
+  const notifier = new NotificationManager({
     desktop: config.notify.desktop,
     quiet: config.notify.quiet,
   })
@@ -682,14 +671,13 @@ async function main() {
   const retiredCount = courseResults.reduce(
     (n, r) => n + (r.status === 'fulfilled' ? r.value.filter((c: CourseInfo) => c.isRetired).length : 0), 0)
   if (retiredCount > 0) {
-    logger.info(`已结课课程已排除: ${retiredCount} 门（不再轮询）`)
+    logger.info(`已结课课程已排除: ${retiredCount} 门（不再监听）`)
   }
 
   // 按「监听课程」配置过滤：watchCourses 为空 = 监听全部；否则只监听勾选的课程
   /**
-   * 监听总开关（控制台「开启监听 / 停止监听」按钮）。
-   * 这是原 IM 通道的替代物：IM 被学习通关掉后，用户需要一个能一眼看懂、
-   * 随时能停下来的开关，而不是只能靠关软件来停止轮询。
+   * 监听总开关（控制台「开启监听 / 停止监听」按钮）：
+   * 用户需要一个能一眼看懂、随时能停下来的开关，而不是只能靠关软件来停止监听。
    */
   let listening = true
   /**
@@ -710,19 +698,6 @@ async function main() {
     return courses.filter(c => !disabledCourses.has(String(c.courseId)))
   }
 
-  /** 某门课这次轮询要不要发请求（所有过滤条件集中在 providers/poll-schedule.ts，便于审查与测试） */
-  function shouldListenCourse(course: CourseInfo): boolean {
-    const now = new Date()
-    return shouldScanCourse({
-      listening,
-      disabledCourseIds: disabledCourses,
-      course,
-      knownCourseIds: courses.map(c => String(c.courseId)),
-      scan: coursesToScanNow(now),
-      todayCourseIds: coursesToday(now),
-    })
-  }
-
   /** 兼容旧行为：保留 watchCourses 过滤日志，但改为运行时求值 */
   function applyWatchFilter() {
     const off = disabledCourses.size
@@ -739,7 +714,7 @@ async function main() {
     alerted: false,
   }
 
-  // 7. 处理签到事件的统一函数（IM 与轮询共用，内部已做全局去重）
+  // 7. 处理签到事件的统一函数（IM 推送与手动扫描共用，内部已做全局去重）
   const processCheckin = async (
     aid: string,
     courseId: number,
@@ -747,7 +722,7 @@ async function main() {
     courseName: string,
     manual = false,
   ) => {
-    // 跨监听器去重：IM 与轮询可能同时捕获同一次签到
+    // 跨通道去重：IM 与手动扫描可能同时捕获同一次签到
     if (markProcessed(aid)) {
       logger.info(`aid ${aid} 已处理，跳过重复签到`)
       return
@@ -783,35 +758,6 @@ async function main() {
         return
       }
 
-      // 签到前确认：先弹通知倒计时，用户可取消，超时自动签
-      if (config.checkin.confirmBefore?.enabled) {
-        const waitSec = Math.max(3, config.checkin.confirmBefore.waitSeconds || 10)
-        const cancelUrl = getMobileBaseUrl(config) + '/api/confirm/cancel?aid=' + encodeURIComponent(aid) +
-          (config.web?.token ? `&token=${encodeURIComponent(config.web.token)}` : '')
-        cancelledAids.delete(aid)
-        await notifier.notify(
-          `⏳ ${courseName} - 即将自动签到`,
-          `检测到签到活动，${waitSec} 秒后自动签到\n不想签？点击取消：${cancelUrl}`,
-        ).catch(() => {})
-        logger.info(`${courseName} 签到确认中：等待 ${waitSec} 秒，用户可取消`)
-        await new Promise(r => setTimeout(r, waitSec * 1000))
-        if (cancelledAids.has(aid)) {
-          cancelledAids.delete(aid)
-          logger.warn(`${courseName} 用户取消了签到`)
-          await notifier.notify(`已取消签到`, `${courseName} 的签到已取消（aid: ${aid}）`).catch(() => {})
-          return
-        }
-      }
-
-      // 模拟人类延迟：随机等待一段时间再提交，避免秒签被怀疑
-      if (config.checkin.humanDelay?.enabled) {
-        const min = Math.max(5, config.checkin.humanDelay.minSeconds || 30)
-        const max = Math.max(min, config.checkin.humanDelay.maxSeconds || 300)
-        const delay = Math.floor(Math.random() * (max - min + 1) + min)
-        logger.info(`${courseName} 模拟人类延迟：等待 ${delay} 秒后签到`)
-        await new Promise(r => setTimeout(r, delay * 1000))
-      }
-
       if (!manual && (!listening || disabledCourses.has(String(courseId)))) { unmarkProcessed(aid); return }
       const results = await checkinHandler.handle(aid, courseId, classId, courseName, checkinInfo)
       const summary = results.map(r => `${r.accountName}: ${r.success ? '✅' : '❌'} ${r.message}`).join('\n')
@@ -829,10 +775,9 @@ async function main() {
     }
   }
 
-  // 8. 启动监听器
-  const cancelledAids = new Set<string>()
+  // 8. 启动监听器：IM 是唯一检测通道（轮询已删），无条件启动
   let imListener: ImListener | null = null
-  if (config.listener.mode === 'im' || config.listener.mode === 'hybrid') {
+  {
     const { ImListener: ImListenerImpl } = await import('./listeners/im-listener')
     imListener = new ImListenerImpl()
     imListener.onStatusChange = (connected) => {
@@ -874,79 +819,29 @@ async function main() {
 
     if (config.accounts.length > 0) {
       // IM 口令：启动时从 userLogin4Uname.do 拉一次（内存保存，不落盘）。
-      // 拿不到不致命——IM 监听会以「暂不可用」降级，签到检测由轮询承担。
+      // 拿不到不致命——IM 监听会以「暂不可用」降级，手动扫描与二维码上传页仍可用。
       let primaryImPassword: string | null = null
       try {
         const primaryInfo = await getUserInfo(getPrimaryMeta().cookie)
         primaryImPassword = primaryInfo.imEncryptedPassword || null
-        if (!primaryImPassword) logger.warn('未从学习通取到 IM 加密口令，IM 实时通道暂不可用，签到检测由轮询承担')
+        if (!primaryImPassword) logger.warn('未从学习通取到 IM 加密口令，IM 实时通道暂不可用')
       } catch (e: any) {
-        logger.warn(`拉取 IM 加密口令失败（${e.message}），IM 实时通道暂不可用，签到检测由轮询承担`)
+        logger.warn(`拉取 IM 加密口令失败（${e.message}），IM 实时通道暂不可用`)
       }
       try {
         await imListener.connect(getPrimaryMeta().cookie, getPrimaryMeta().uid, () => primaryImPassword)
       } catch (e: any) {
-        logger.error(`IM 连接失败（轮询/上传页仍可用）: ${e.message}`)
+        logger.error(`IM 连接失败（上传页仍可用）: ${e.message}`)
       }
     }
 
-    // IM 未通时明确告知用户（不要悄悄失败）：签到检测由轮询兜底，
-    // 并给出各时段的最长延迟；IM 恢复后自动接回，轮询期间的签到靠去重不会重复处理。
+    // IM 未通时明确告知用户（不要悄悄失败）：IM 是唯一检测通道，没有轮询兜底；
+    // 期间可用控制台/手机端「立即扫描」手动查一次，或用二维码上传页签到；IM 恢复后自动接回。
     if (imListener.isPlatformDown()) {
-      const base = config.listener.pollInterval
-      const jitter = (config.listener.pollJitter || 0) * 1000
-      const mult = config.smartPoll?.nightMultiplier ?? 3
-      const classWorst = worstDetectionDelaySec(Math.max(5000, Math.floor(base / 3)), Math.max(0, Math.floor(jitter / 3)))
-      const dayWorst = worstDetectionDelaySec(base, jitter)
-      const nightWorst = worstDetectionDelaySec(base * mult, jitter)
-      logger.warn(`IM 通道未通（未拿到 IM 口令或环信 token 被拒），每 6 小时探测一次恢复情况；签到检测由轮询兜底，最长延迟约上课时段 ${classWorst} 秒、白天 ${dayWorst} 秒、夜间 ${nightWorst} 秒；IM 恢复后自动接回`)
+      logger.warn('IM 通道未通（未拿到 IM 口令或环信 token 被拒），每 6 小时探测一次恢复情况；期间请用「立即扫描」或二维码上传页签到，IM 恢复后自动接回')
     }
   }
-
-    // 课程扫描健康状态：courseId -> 连续失败次数（成功清零），供 UI 状态列显示"扫描异常"
-  const courseHealth = new Map<string, number>()
-  function attachHealth(pl: PollListener) {
-    pl.onHealth((courseId, ok) => {
-      if (ok) courseHealth.delete(courseId)
-      else courseHealth.set(courseId, (courseHealth.get(courseId) || 0) + 1)
-    })
-  }
-
-  const pollListeners: PollListener[] = []
-  if (config.listener.mode === 'poll' || config.listener.mode === 'hybrid') {
-    if (courses.length === 0) {
-      logger.error('课程列表为空，轮询监听器将以空列表启动（无法发现任何签到），请检查登录/Cookie 是否正常')
-      // 只有「已配账号却拉不到课程」这种真会漏签的情况才弹桌面通知；
-      // 首次运行没配账号时软件内已有填写引导，不要开机就甩系统小窗。
-      if (config.accounts.length > 0) {
-        await notifier.notify('⚠️ 轮询监听异常', '课程列表为空，轮询无法发现签到活动，请检查登录状态')
-          .catch(() => {})
-      }
-    }
-    for (const account of config.accounts) {
-      const pl = new PollListener(config.listener.pollInterval, (config.listener.pollJitter || 0) * 1000)
-      pl.onActivity((aid, courseId, classId, courseName) => {
-        watchdog.lastActivityAt = Date.now()
-        if (config.notify.ringOnNewSignin) notifier.notify('🔔 发现新签到', `${courseName} 有新的签到任务`).catch(() => {})
-        processCheckin(aid, courseId, classId, courseName)
-      })
-      attachHealth(pl)
-      try {
-        pl.start(() => accountManager.getMeta(account.username).cookie, courses.filter(c => accountCourses.get(account.username)?.has(`${c.courseId}:${c.classId}`)), shouldListenCourse)
-        pollListeners.push(pl)
-      } catch (e: any) {
-        logger.error(`轮询监听器启动失败（不影响上传页）: ${e.message}`)
-      }
-    }
-    if (pollListeners.length === 0) {
-      logger.error('没有可用账号启动轮询监听，请检查登录状态')
-      // 同上：没配账号属首次运行状态，不弹系统小窗；配了账号却起不来监听器才提醒
-      if (config.accounts.length > 0) {
-        await notifier.notify('⚠️ 轮询监听异常', '没有可用账号启动轮询监听，请检查登录状态').catch(() => {})
-      }
-    }
-  }
-  // 登录恢复后重新加载课程；轮询每次读取最新 Cookie，避免一直使用启动时的快照。
+  // 登录恢复后重新加载课程。
   let refreshAfterLogin = false, refreshQueued = false
   accountManager.onRefreshSuccess = () => {
     if (refreshAfterLogin) { refreshQueued = true; return }
@@ -1054,18 +949,18 @@ async function main() {
   }
 
   // 9.5 看门狗：检测「漏签风险」并告警
-  // - IM 模式但连接已断开（且没有开 poll 兜底）
+  // - IM 连接已断开
   // - 长时间未收到任何活动（可能进程假死 / 网络中断）
   const WATCHDOG_INTERVAL = 5 * 60 * 1000
   const ACTIVITY_TIMEOUT = 30 * 60 * 1000
   setInterval(() => {
     const now = Date.now()
-    const imDown = config.listener.mode === 'im' && !watchdog.imConnected
+    const imDown = !watchdog.imConnected
     const stale = now - watchdog.lastActivityAt > ACTIVITY_TIMEOUT
 
     if ((imDown || stale) && !watchdog.alerted) {
       const reasons: string[] = []
-      if (imDown) reasons.push('IM 连接已断开且未开启轮询兜底')
+      if (imDown) reasons.push('IM 连接已断开')
       if (stale) reasons.push(`已超过 ${ACTIVITY_TIMEOUT / 60000} 分钟无活动`)
       const reason = reasons.join('；')
       logger.error(`看门狗告警: ${reason}`)
@@ -1077,7 +972,7 @@ async function main() {
     }
   }, WATCHDOG_INTERVAL)
 
-  // 9.55 每日签到日报：每天固定时间推送当日签到总结（桌面通知 + 已配置的外部通道）
+  // 9.55 每日签到日报：每天固定时间推送当日签到总结（桌面通知）
   async function sendDailyReport() {
     try {
       const history = checkinHandler.getHistory()
@@ -1098,21 +993,6 @@ async function main() {
       } else {
         content += '，全部成功 🎉'
       }
-      // 漏签预警：监听中的课程最近 3 天零签到
-      try {
-        const threeDaysAgo = new Date()
-        threeDaysAgo.setDate(threeDaysAgo.getDate() - 3)
-        threeDaysAgo.setHours(0, 0, 0, 0)
-        const recentNames = new Set(
-          history.filter((r: any) => (r.timestamp || 0) >= threeDaysAgo.getTime()).map((r: any) => r.courseName)
-        )
-        const watchedNames = new Set(watchedCoursesNow().map(c => c.courseName))
-        const missed = Array.from(watchedNames).filter(n => !recentNames.has(n))
-        if (missed.length > 0) {
-          content += '\n\n⚠️ 漏签预警（近3天监听但零签到）：\n' + missed.slice(0, 8).map(n => '· ' + n).join('\n')
-          if (missed.length > 8) content += '\n· 等共 ' + missed.length + ' 门'
-        }
-      } catch (e: any) { logger.warn('漏签预警计算失败: ' + e.message) }
       await notifier.notify('📊 今日签到日报', content)
       logger.success('今日签到日报已推送')
     } catch (e: any) {
@@ -1120,7 +1000,7 @@ async function main() {
     }
   }
 
-  // 9.55b 每周签到周报：每周日推送本周签到统计（成功率 + 漏签课程名单）
+  // 9.55b 每周签到周报：每周日推送本周签到统计（成功率 + 失败课程名单）
   async function sendWeeklyReport() {
     try {
       const history = checkinHandler.getHistory()
@@ -1197,57 +1077,6 @@ async function main() {
     logger.info(`每日签到日报已启用（每天 ${hour}:00 推送，当前${config.report?.enabled === false ? '关闭' : '开启'}）`)
   }
   if (config.report?.enabled !== false) scheduleDailyReport()
-
-  // 9.5.1 每日课前预检查：检查 Cookie 有效性和网络连通性
-  async function runPreCheck() {
-    try {
-      const problems: string[] = []
-      try { await accountManager.checkAll() } catch (e: any) { problems.push('账号登录校验失败: ' + e.message) }
-      try {
-        const r = await axios.get('https://passport2-api.chaoxing.com/', { timeout: 8000, validateStatus: () => true })
-        if (r.status >= 500) problems.push('学习通服务异常 (HTTP ' + r.status + ')')
-      } catch (e: any) { problems.push('无法连接学习通: ' + e.message) }
-      if (problems.length > 0) {
-        notifier.notify('⚠️ 课前预检查发现问题', problems.join('\n') + '\n\n请在上课前检查账号和网络，避免漏签。').catch(() => {})
-        logger.warn('课前预检查发现问题: ' + problems.join('; '))
-      } else {
-        logger.info('课前预检查通过：所有账号正常，网络连通')
-      }
-    } catch (e: any) { logger.error('课前预检查异常: ' + e.message) }
-  }
-  function schedulePreCheck() {
-    const now = new Date()
-    const hour = Math.max(0, Math.min(23, config.preCheck?.hour ?? 7))
-    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 0, 0, 0)
-    if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1)
-    setTimeout(() => { runPreCheck().catch(() => {}); schedulePreCheck() }, next.getTime() - now.getTime())
-    logger.info('每日课前预检查已启用（每天 ' + hour + ':00 检查账号和网络）')
-  }
-  if (config.preCheck?.enabled !== false) schedulePreCheck()
-
-  // 9.5.2 智能轮询：上课时段加密（基础间隔/3，下限 5s），白天基础间隔，夜间长间隔；
-  // 每 5 分钟重算一次，节次切换时及时加密/放宽（此前每小时才算一次，一节课都快上完了才加密）
-  function applySmartPoll() {
-    if (config.smartPoll?.enabled === false || pollListeners.length === 0) return
-    const baseInterval = config.listener.pollInterval
-    const baseJitter = (config.listener.pollJitter || 0) * 1000
-    currentPollPlan = effectivePollPlan(new Date(), baseInterval, baseJitter, config.smartPoll)
-    for (const listener of pollListeners) {
-      listener.setInterval(currentPollPlan.intervalMs)
-      listener.setJitter(currentPollPlan.jitterMs)
-    }
-    if (lastPollMode !== currentPollPlan.mode) {
-      lastPollMode = currentPollPlan.mode
-      const modeText = currentPollPlan.mode === 'class' ? '上课时段' : currentPollPlan.mode === 'day' ? '白天' : '夜间'
-      logger.info(`智能轮询：${modeText}，间隔 ${currentPollPlan.intervalMs / 1000}s + 抖动 ${currentPollPlan.jitterMs / 1000}s，最长检测延迟约 ${currentPollPlan.worstDelaySec} 秒`)
-    }
-  }
-  function scheduleSmartPoll() {
-    applySmartPoll()
-    setInterval(applySmartPoll, 5 * 60 * 1000)
-    logger.info('智能轮询已启用（上课时段加密，白天 ' + (config.smartPoll?.dayStart ?? 8) + ':00-' + (config.smartPoll?.dayEnd ?? 22) + ':00 基础间隔，夜间 ' + (config.smartPoll?.nightMultiplier ?? 3) + ' 倍间隔）')
-  }
-  if (config.smartPoll?.enabled !== false) scheduleSmartPoll()
 
   // 9.6 自动打开控制台（GUI 打包环境通过 NO_OPEN_BROWSER 禁用）
   if (config.web?.openBrowser !== false && !process.env.NO_OPEN_BROWSER) {

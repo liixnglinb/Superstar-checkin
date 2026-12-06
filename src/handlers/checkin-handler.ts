@@ -103,13 +103,6 @@ export class CheckinHandler {
     const startTime = Date.now()
     const results: CheckinResult[] = []
 
-    // 随机延迟（防检测）
-    if (this.config.checkin.antiDetect.enabled && this.config.checkin.antiDetect.randomDelay) {
-      const { min, max } = this.config.checkin.delay
-      logger.info(`随机延迟 ${min}~${max} 秒后签到...`)
-      await randomDelay(min, max)
-    }
-
     // 遍历所有账号
     for (const account of this.accountManager.getAccounts()) {
       const meta = this.accountManager.getMeta(account.username)

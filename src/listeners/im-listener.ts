@@ -5,18 +5,30 @@ import type { ImMessage } from '../types'
 import { fetchEasemobToken } from '../providers/im-token'
 
 const { JSDOM } = jsdom
-const { window } = new JSDOM('<!doctype html><html><body></body></html>', {
-  url: 'https://im.chaoxing.com/webim/me',
-})
 
-Object.defineProperty(global, 'window', { value: window, writable: true, configurable: true })
-Object.defineProperty(global, 'navigator', { value: window.navigator, writable: true, configurable: true })
-Object.defineProperty(global, 'location', { value: window.location, writable: true, configurable: true })
-Object.defineProperty(global, 'document', { value: window.document, writable: true, configurable: true })
-Object.defineProperty(global, 'WebSocket', { value: window.WebSocket, writable: true, configurable: true })
+// 给环信 SDK 准备 window/document/navigator/WebSocket。
+//
+// 只有 Node（桌面端）才需要 jsdom 造一个假 window；浏览器（移动端 WebView）
+// 里这些全是真实存在的，直接用即可。
+//
+// 注意：绝不能在模块顶层引用裸 `global`——浏览器里没有 `global`，
+// 整个 bundle 会在加载时直接崩掉（2026-12-06 实测：安卓 App 只剩标题栏
+// “启动中…”、内容区全黑，因为 app.js 在求值阶段就抛错，boot() 从未执行）。
+// 一律用 globalThis，且只在 window 不存在时才补。
+if (typeof window === 'undefined') {
+  const { window: jsdomWindow } = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'https://im.chaoxing.com/webim/me',
+  })
+  const g = globalThis as any
+  Object.defineProperty(g, 'window', { value: jsdomWindow, writable: true, configurable: true })
+  Object.defineProperty(g, 'navigator', { value: jsdomWindow.navigator, writable: true, configurable: true })
+  Object.defineProperty(g, 'location', { value: jsdomWindow.location, writable: true, configurable: true })
+  Object.defineProperty(g, 'document', { value: jsdomWindow.document, writable: true, configurable: true })
+  Object.defineProperty(g, 'WebSocket', { value: jsdomWindow.WebSocket, writable: true, configurable: true })
+}
 
 // 学习通环信 SDK：文件较大且为外部资源，用 require 动态加载并容错。
-// 缺失时 IM 监听不可用，但进程仍可启动（轮询/上传页不受影响）。
+// 缺失时 IM 监听不可用，但进程仍可启动（上传页不受影响）。
 let webimAvailable = true
 try {
   require('../sdk/Easemob-chat-3.6.3')
@@ -28,7 +40,7 @@ try {
 type MessageHandler = (message: ImMessage, cookie: string) => void
 
 /** 平台侧确认未开放（系统维护中）时的探测间隔：6 小时。
- *  IM 是「锦上添花」的实时通道，签到检测由轮询承担，因此低频探测即可，
+ *  IM 是「锦上添花」的实时通道，IM 是唯一检测通道，期间请用手动扫描或二维码上传页签到，因此低频探测即可，
  *  既不放弃「服务恢复后自动接回」，也不对死接口高频空转。 */
 const PLATFORM_DOWN_RETRY_MS = 6 * 60 * 60 * 1000
 
@@ -83,7 +95,7 @@ export class ImListener {
   constructor(tokenRefreshMs = 20 * 60 * 1000) {
     this.tokenRefreshMs = tokenRefreshMs
     if (!webimAvailable) {
-      logger.error('Easemob SDK 缺失（src/sdk/Easemob-chat-3.6.3），IM 监听不可用，请改用 poll/hybrid 模式')
+      logger.error('Easemob SDK 缺失（src/sdk/Easemob-chat-3.6.3），IM 监听不可用')
       return
     }
     this.setupWebIM()
@@ -209,10 +221,10 @@ export class ImListener {
       this.reconnectFailCount++
       if (e?.retryAfterMs) {
         // IM 暂不可用（口令未拿到 / token 被拒）：不是本机/账号问题，降为低频重试并且不当成错误刷屏
-        logger.warn(`IM 通道当前不可用：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，签到检测由轮询承担`)
+        logger.warn(`IM 通道当前不可用：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，IM 是唯一检测通道，期间请用手动扫描或二维码上传页签到`)
       } else {
         // 首次连接失败（Cookie 失效 / 网络抖动等）：记录日志并调度重连，不向调用方抛错
-        logger.error(`IM 连接失败（hybrid/poll 模式由轮询兜底）: ${e.message}`)
+        logger.error(`IM 连接失败: ${e.message}`)
       }
       this.scheduleReconnect(e?.retryAfterMs)
     }

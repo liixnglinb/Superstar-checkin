@@ -15,8 +15,8 @@ const os = require('os')
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cx-api-'))
 const cfgFile = path.join(tmpDir, 'config.yaml')
 fs.writeFileSync(cfgFile, [
-  'accounts: []', 'listener: { mode: poll, pollInterval: 30000 }',
-  'notify: { channels: [], desktop: false }',
+  'accounts: []',
+  'notify: { desktop: false }',
   'web: { port: 0, token: test-token-123 }',
 ].join('\n'), 'utf8')
 process.env.CONFIG_FILE = cfgFile
@@ -82,9 +82,9 @@ test('免责声明存储未接入时不会虚报同意成功', async () => {
 })
 
 test('越界值明确拒绝且不动旧值（旧实现静默丢弃仍回保存成功）', async () => {
-  const r = await call('POST', '/api/settings', { pollInterval: 0 })
+  const r = await call('POST', '/api/settings', { retryMaxAttempts: 0 })
   assert.equal(r.status, 400)
-  assert.match(r.json.message, /轮询间隔/)
+  assert.match(r.json.message, /签到重试次数/)
   const q = await call('POST', '/api/settings', { quietEnabled: true, quietStart: '99:99', quietEnd: '07:00' })
   assert.equal(q.status, 400)
   assert.match(q.json.message, /免打扰开始时间/)

@@ -18,23 +18,14 @@ declare const __EMBEDDED_CONFIG_B64__: string | undefined
 const DEFAULT_CONFIG: Partial<AppConfig> = {
   accounts: [],
   watchCourses: [],
-  listener: {
-    mode: 'hybrid',
-    pollInterval: DEFAULTS.POLL_INTERVAL,
-    pollJitter: DEFAULTS.POLL_JITTER,
-  },
   checkin: {
-    delay: { min: DEFAULTS.CHECKIN_DELAY_MIN, max: DEFAULTS.CHECKIN_DELAY_MAX },
     retry: { maxAttempts: DEFAULTS.RETRY_MAX, delayMs: DEFAULTS.RETRY_DELAY },
     antiDetect: {
       enabled: true,
-      randomDelay: true,
       useragentRotation: false,
       gpsDrift: true,
     },
     verify: { enabled: DEFAULTS.VERIFY_ENABLED },
-    humanDelay: { enabled: false, minSeconds: 30, maxSeconds: 300 },
-    confirmBefore: { enabled: false, waitSeconds: 10 },
   },
   geo: {
     locations: [],
@@ -42,14 +33,11 @@ const DEFAULT_CONFIG: Partial<AppConfig> = {
     locationRadius: DEFAULTS.GEO_RADIUS,
   },
   notify: {
-    channels: [],
     desktop: true,
     quiet: { enabled: false, start: '23:00', end: '07:00' },
   },
   report: { enabled: true, hour: DEFAULTS.REPORT_HOUR, weekly: true },
   courseNotes: {},
-  preCheck: { enabled: true, hour: 7 },
-  smartPoll: { enabled: true, dayStart: 8, dayEnd: 22, nightMultiplier: 3 },
   web: {
     port: 3456,
     host: '127.0.0.1',

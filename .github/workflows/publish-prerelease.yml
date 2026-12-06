@@ -1,0 +1,91 @@
+name: Publish Test Pre-release
+
+# 把测试构建的产物挂到 GitHub 预发布上。
+# 为什么不用 API 直接传文件：上传 Release 资产要走 uploads.github.com，
+# 本机的 GitHub 凭据只被授权给 api.github.com，在 Actions 里用 GITHUB_TOKEN 传才行。
+# 触发方式：推送本文件即运行（只认本文件路径的变更）。
+# 只更新已存在的预发布 v3.15.0-beta.1（prerelease: true），绝不碰 latest。
+
+on:
+  push:
+    branches: [release/v3.15.0-test]
+    paths:
+      - '.github/workflows/publish-prerelease.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-windows:
+    name: 发布 Windows 测试安装包到预发布
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载 Windows 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-3.15.0
+          run-id: 47628964289
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-test
+
+      - name: 核对产物
+        run: ls -lh dist-test/ && test -f dist-test/SuperstarCheckin-Setup-3.15.0.exe
+
+      - name: 上传到预发布 v3.15.0-beta.1
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.15.0-beta.1
+          name: 学习通自动签到 v3.15.0 测试预发布 (beta.1)
+          body_path: docs/release-notes-3.15.0-beta.1.md
+          prerelease: true
+          files: |
+            dist-test/SuperstarCheckin-Setup-3.15.0.exe
+            dist-test/SuperstarCheckin-Setup.exe
+            dist-test/latest.yml
+            dist-test/SuperstarCheckin-Setup-3.15.0.exe.blockmap
+          fail_on_unmatched_files: true
+
+  publish-mobile:
+    name: 发布安卓 / iOS 测试包到预发布
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载安卓构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-test-android
+          run-id: 47632352905
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-mobile/android
+
+      - name: 下载 iOS 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-test-ios
+          run-id: 47632023831
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-mobile/ios
+
+      - name: 核对产物
+        run: |
+          ls -lh dist-mobile/android/ dist-mobile/ios/
+          test -f dist-mobile/android/SuperstarCheckin-3.15.0-test-android.apk
+          test -f dist-mobile/ios/SuperstarCheckin-3.15.0-test-ios.ipa
+
+      - name: 上传到预发布 v3.15.0-beta.1
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.15.0-beta.1
+          name: 学习通自动签到 v3.15.0 测试预发布 (beta.1)
+          body_path: docs/release-notes-3.15.0-beta.1.md
+          prerelease: true
+          files: |
+            dist-mobile/android/SuperstarCheckin-3.15.0-test-android.apk
+            dist-mobile/ios/SuperstarCheckin-3.15.0-test-ios.ipa
+          fail_on_unmatched_files: true

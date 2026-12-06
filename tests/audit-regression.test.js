@@ -5,7 +5,6 @@ const os = require('node:os')
 const path = require('node:path')
 const axios = require('axios')
 const course = require('../build/core/course')
-const { PollListener } = require('../build/listeners/poll-listener')
 const login = require('../build/core/login')
 const runtime = require('../build/providers/runtime-config')
 const { isSuccessfulMessage, isSuccessfulRecord } = require('../build/utils/checkin-result')
@@ -26,19 +25,6 @@ test('活动接口错误标记为扫描失败并配置超时', async (t) => {
   axios.get = async (_url, opts) => { timeout = opts.timeout; return { data: { result: 0, errorMsg: 'not member' } } }
   await assert.rejects(course.getCourseActivities('mock', '1', '2'), /活动列表失败/)
   assert.ok(timeout > 0)
-})
-
-test('监听关闭后，在途响应不会触发签到；每次扫描读取新 Cookie', async (t) => {
-  const old = axios.get; t.after(() => { axios.get = old })
-  let resolve, cookie = 'new-cookie', enabled = true, callbacks = 0, used
-  axios.get = (_url, opts) => { used = opts.headers.Cookie; return new Promise(r => { resolve = r }) }
-  const listener = new PollListener(5000, 0)
-  listener.onActivity(() => callbacks++)
-  listener.start(() => cookie, [{ courseId: '1', classId: '2', courseName: '示例' }], () => enabled)
-  enabled = false
-  resolve({ data: { result: 1, data: { activeList: [{ id: 9, activeType: 2, nameOne: '签到', endTime: Date.now() + 10000 }] } } })
-  await new Promise(r => setTimeout(r, 30)); listener.stop()
-  assert.equal(used, 'new-cookie'); assert.equal(callbacks, 0)
 })
 
 test('验证页不能误判 Cookie 失效；用户信息请求使用配置代理', async (t) => {

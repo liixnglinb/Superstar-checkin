@@ -1,14 +1,14 @@
-import axios from 'axios'
 import { logger } from '../utils/logger'
 import { minutesOf } from '../utils/validate'
-import type { NotifyChannel } from '../types'
 
 export interface Notifier {
   send(title: string, content: string): Promise<void>
 }
 
 /**
- * 通知管理器：向所有已启用的通道发送通知
+ * 通知管理器：只保留桌面通知（唯一通知渠道）。
+ * 外部通知渠道（PushPlus / Bark / 钉钉机器人 / 邮件 / Telegram / 飞书 / 企业微信 / Server酱）
+ * 已于 2026-12-06 按 Kai 的决定删除。
  */
 export class NotificationManager {
   private notifiers: Map<string, Notifier> = new Map()
@@ -16,39 +16,9 @@ export class NotificationManager {
   private quiet: { enabled: boolean; start: string; end: string }
   private quietWarned = false
 
-  constructor(channels: NotifyChannel[], opts: { desktop?: boolean; quiet?: { enabled: boolean; start: string; end: string } } = {}) {
+  constructor(opts: { desktop?: boolean; quiet?: { enabled: boolean; start: string; end: string } } = {}) {
     this.desktopEnabled = opts.desktop !== false
     this.quiet = opts.quiet || { enabled: false, start: '23:00', end: '07:00' }
-    for (const ch of channels) {
-      if (!ch.enabled) continue
-
-      switch (ch.type) {
-        case 'pushplus':
-          this.notifiers.set('pushplus', new PushPlusNotifier(ch.config.token))
-          break
-        case 'bark':
-          this.notifiers.set('bark', new BarkNotifier(ch.config.url, ch.config.key))
-          break
-        case 'dingtalk':
-          this.notifiers.set('dingtalk', new DingTalkNotifier(ch.config.webhook, ch.config.secret))
-          break
-        case 'email':
-          this.notifiers.set('email', new EmailNotifier(ch.config))
-          break
-        case 'telegram':
-          this.notifiers.set('telegram', new TelegramNotifier(ch.config.botToken, ch.config.chatId))
-          break
-        case 'feishu':
-          this.notifiers.set('feishu', new FeishuNotifier(ch.config.webhook))
-          break
-        case 'wecom':
-          this.notifiers.set('wecom', new WeComNotifier(ch.config.webhook))
-          break
-        case 'serverchan':
-          this.notifiers.set('serverchan', new ServerChanNotifier(ch.config.sendKey))
-          break
-      }
-    }
 
     if (this.desktopEnabled) {
       this.notifiers.set('desktop', new DesktopNotifier())
@@ -56,6 +26,26 @@ export class NotificationManager {
     }
 
     logger.info(`已启用 ${this.notifiers.size} 个通知通道`)
+  }
+
+  /**
+   * 桌面通知开关即时生效（P1-3）：保存设置后不用重启——开则注册 desktop 通道，
+   * 关则摘掉；只改内存里的通道表。
+   */
+  setDesktopEnabled(on: boolean): void {
+    this.desktopEnabled = on
+    if (on) {
+      if (!this.notifiers.has('desktop')) this.notifiers.set('desktop', new DesktopNotifier())
+      logger.info('桌面通知已开启（即时生效）')
+    } else {
+      this.notifiers.delete('desktop')
+      logger.info('桌面通知已关闭（即时生效）')
+    }
+  }
+
+  /** 免打扰时段即时生效（与 setDesktopEnabled 同一批保存里一起应用） */
+  setQuiet(quiet: { enabled: boolean; start: string; end: string }): void {
+    this.quiet = quiet
   }
 
   /** 当前是否处于免打扰时段 */
@@ -78,7 +68,7 @@ export class NotificationManager {
   }
 
   async notify(title: string, content: string): Promise<void> {
-    // 免打扰时段内不弹桌面通知（pushplus/bark/钉钉/邮件等外部通道不受影响）
+    // 免打扰时段内不弹桌面通知
     const quietNow = this.inQuietHours()
     const results = await Promise.allSettled(
       Array.from(this.notifiers.entries()).map(async ([name, notifier]) => {
@@ -103,103 +93,7 @@ export class NotificationManager {
   }
 }
 
-// ============ 具体通知实现 ============
-
-class PushPlusNotifier implements Notifier {
-  constructor(private token: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    await axios.post('https://www.pushplus.plus/send', {
-      token: this.token,
-      title,
-      content,
-      template: 'txt',
-    })
-  }
-}
-
-class BarkNotifier implements Notifier {
-  constructor(private url: string, private key: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    const base = this.url || 'https://api.day.app'
-    await axios.post(`${base}/${this.key}`, {
-      title,
-      body: content,
-      group: '学习通签到',
-    })
-  }
-}
-
-class DingTalkNotifier implements Notifier {
-  constructor(private webhook: string, private secret?: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    let url = this.webhook
-
-    if (this.secret) {
-      const crypto = await import('crypto')
-      const timestamp = Date.now()
-      const sign = crypto
-        .createHmac('sha256', this.secret)
-        .update(`${timestamp}\n${this.secret}`)
-        .digest('base64')
-      url += `&timestamp=${timestamp}&sign=${encodeURIComponent(sign)}`
-    }
-
-    await axios.post(url, {
-      msgtype: 'markdown',
-      markdown: { title, text: `### ${title}\n\n${content}` },
-    })
-  }
-}
-
-class TelegramNotifier implements Notifier {
-  constructor(private botToken: string, private chatId: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    await axios.post(`https://api.telegram.org/bot${this.botToken}/sendMessage`, {
-      chat_id: this.chatId,
-      text: `*${title}*\n${content}`,
-      parse_mode: 'Markdown',
-    })
-  }
-}
-
-class FeishuNotifier implements Notifier {
-  constructor(private webhook: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    await axios.post(this.webhook, {
-      msg_type: 'text',
-      content: { text: `${title}\n${content}` },
-    })
-  }
-}
-
-class WeComNotifier implements Notifier {
-  constructor(private webhook: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    await axios.post(this.webhook, {
-      msgtype: 'markdown',
-      markdown: { content: `### ${title}\n${content}` },
-    })
-  }
-}
-
-class ServerChanNotifier implements Notifier {
-  constructor(private sendKey: string) {}
-
-  async send(title: string, content: string): Promise<void> {
-    await axios.post(`https://sctapi.ftqq.com/${this.sendKey}.send`, {
-      title,
-      desp: content,
-    })
-  }
-}
-
-// ============ 桌面通知（Electron 内置） ============
+// ============ 桌面通知（Electron 内置，唯一保留的通知渠道） ============
 
 class DesktopNotifier implements Notifier {
   async send(title: string, content: string): Promise<void> {
@@ -213,32 +107,6 @@ class DesktopNotifier implements Notifier {
       n.show()
     } catch (e: any) {
       logger.debug(`桌面通知不可用: ${e.message}`)
-    }
-  }
-}
-
-class EmailNotifier implements Notifier {
-  constructor(private config: Record<string, any>) {}
-
-  async send(title: string, content: string): Promise<void> {
-    // 使用 nodemailer（需额外安装）
-    try {
-      const NODEMAILER = 'nodemailer'
-      const nodemailer = require(NODEMAILER)
-      const transporter = nodemailer.createTransport({
-        host: this.config.smtpHost,
-        port: this.config.smtpPort || 465,
-        secure: true,
-        auth: { user: this.config.from, pass: this.config.password },
-      })
-      await transporter.sendMail({
-        from: this.config.from,
-        to: this.config.to,
-        subject: title,
-        text: content,
-      })
-    } catch {
-      logger.warn('邮件通知需要安装 nodemailer: npm install nodemailer')
     }
   }
 }

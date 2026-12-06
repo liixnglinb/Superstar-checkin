@@ -52,9 +52,7 @@ const api = async (p, body) => {
   const c = YAML.parse(fs.readFileSync('config.yaml', 'utf-8'))
   c.web = { ...(c.web || {}), port: PORT }
   c.storage = { ...(c.storage || {}), dataDir: './data-dis' }
-  c.listener = { ...(c.listener || {}), pollInterval: 600000 }
   c.report = { ...(c.report || {}), enabled: false, weekly: false }
-  c.preCheck = { ...(c.preCheck || {}), enabled: false }
   fs.writeFileSync('config-dis.yaml', YAML.stringify(c), 'utf-8')
   fs.mkdirSync('data-dis', { recursive: true })
 

@@ -1,52 +1,62 @@
 /**
- * Voyra UI foundation v3 · 学习通自动签到专属设计系统
+ * Voyra UI foundation v4 · 学习通自动签到专属设计系统
  *
- * 定位：深空工作台（Deep Desk）—— 中性近黑画布 + 发丝线卡片 + 侧栏三段式 + 页头四要素，
- * 使用低饱和蓝灰作为强调色。契约见主仓库 D:/Voyra 个人网站/docs/voyra-suite-design-language.md
- * （Voyra 套件设计语言 v1），本文件落地该契约的「学习通自动签到」一份：
- * 中性色阶 / 字阶 / 间距 / 圆角 / 动效沿用统一规范，强调色按本软件独立维护。
+ * 定位：课程工作台 —— 安静清楚的日历 / 桌面效率工具信息密度，字阶、对齐、
+ * 留白做层级；首页最多空间给下一节课和今日时间轴。青绿只用于选中与主要操作。
  *
- * 说明（Voyra 个人网站说明 §2.7，2026-10-03）：五款软件自 2026-10-03 起不再共用任何 UI 源文件或生成副本，
- * 每款软件的设计系统由各自仓库独立维护。本文件即本软件自己的唯一 UI 数值来源，
- * 不再是任何源的副本；是否改名 / 内联由本软件自行决定。
+ * 本文件是桌面与移动两端共用的唯一 UI 数值来源：
+ * 桌面控制台直接引入 VOYRA_UI_CSS；移动端构建时由
+ * mobile/scripts/extract-tokens.mjs 从本文件抽取 `:root` 与
+ * `[data-theme="dark"]` 两块生成 www/tokens.css（两端逐字一致，
+ * 由令牌比对脚本校验）。两端不许各写一套令牌。
  *
  * 本文件只承载三样东西：
- *   1. 完整 Design Tokens（深浅双模，深色为默认档）——色彩 / 字阶 / 间距 / 圆角 / 阴影 / 动效；
+ *   1. 完整 Design Tokens（深浅双模，浅色为默认档）——色彩 / 字阶 / 间距 / 圆角 / 阴影 / 动效；
  *   2. 无障碍基础层——focus-visible 默认、reduced-motion、sr-only；
  *   3. 模态框无障碍契约脚本（聚焦管理 / Esc 关闭 / Tab 循环）。
- * 组件样式一律写在 console-ui.ts 里，使用这里的 Token，不再有第二份数值。
+ * 组件样式一律写在 console-ui.ts（桌面）/ styles.css（移动）里，使用这里的 Token，不再有第二份数值。
  *
- * 对比度（按套件规范 §3 核算，WCAG AA）：正文 ≥ 4.5:1、图形 ≥ 3:1；
+ * 对比度（WCAG AA）：正文 ≥ 4.5:1、图形 ≥ 3:1；
  * 弱文字档（--ink-tertiary）是核算后刚好过线的值，不许再降。
  */
 
 export const VOYRA_UI_CSS = `/* ============================================================
-   Voyra UI foundation v3 · Design Tokens（深空工作台 Deep Desk）
-   默认深色档由 <html data-theme="dark"> + initTheme() 落定（见 console-ui.ts）
+   Voyra UI foundation v4 · Design Tokens（课程工作台）
+   默认浅色档；深色档由 <html data-theme="dark"> 落定
    ============================================================ */
 :root {
-  /* ================= 色彩体系（浅色档 · 对等档，不是深色的反转） ================= */
-  --bg-canvas: #F3F5F6;       /* 画布底色 */
+  /* ================= 色彩体系（浅色档） ================= */
+  --bg-canvas: #F2F6F5;       /* 画布底色 */
   --bg-surface: #FFFFFF;      /* 一级卡片/面板/侧栏 */
-  --bg-surface-sub: #EDF1F3;  /* 二级沉底背景/输入框未聚焦底色 */
-  --bg-surface-hover: #E6EBEE;/* 悬停提亮 */
+  --bg-surface-sub: #E8EFEC;  /* 二级沉底背景/输入框未聚焦底色 */
+  --bg-surface-hover: #DFEAE5;/* 悬停提亮 */
 
-  --ink-primary: #18181B;    /* 主文字 */
-  --ink-secondary: #55565C;  /* 次级文本 */
-  --ink-tertiary: #676C73;   /* 弱化文本/元信息，兼顾浅色面板上的可读性 */
+  --ink-primary: #182522;    /* 主文字 */
+  --ink-secondary: #4A5A54;  /* 次级文本 */
+  --ink-tertiary: #6B7B74;   /* 弱化文本/元信息，兼顾浅色面板上的可读性 */
   --ink-inverse: #FFFFFF;    /* 反白文字 */
 
-  --line-dim: #E3E3E7;       /* 发丝线（分区） */
-  --line-strong: #D4D4D9;    /* 结构描边/输入框外边框 */
-  --line-focus: rgba(24, 24, 27, 0.55);   /* 键盘聚焦描边 */
-  --ring-focus: 0 0 0 2px rgba(24, 24, 27, 0.55);  /* 焦点环：2px 实边 */
+  --line-dim: #DCE5E0;       /* 发丝线（分区） */
+  --line-strong: #C3D2CB;    /* 结构描边/输入框外边框 */
+  --line-focus: rgba(24, 37, 34, 0.55);   /* 键盘聚焦描边 */
+  --ring-focus: 0 0 0 2px rgba(24, 37, 34, 0.55);  /* 焦点环：2px 实边 */
 
-  /* 蓝灰强调色：浅色模式的实心按钮同时满足白色文字对比度 */
-  --brand-50: #EFF4F7;
-  --brand-100: #E1EBF1;
-  --brand-500: #426987;
-  --brand-600: #355B7D;
-  --brand-700: #284C6B;
+  /* 青绿强调色：只用于选中与主要操作；浅色实心按钮配白字满足对比度 */
+  --brand-50: #E7F2EE;
+  --brand-100: #D2E7DE;
+  --brand-500: #2E7D64;
+  --brand-600: #196454;
+  --brand-700: #124B3F;
+
+  /* 课程固定配色：每门课哈希取色，各处同一门课同一颜色；两档共用同一组中明度色，深浅面板上都可辨 */
+  --course-0: #2E7D64;
+  --course-1: #426987;
+  --course-2: #8A6D3B;
+  --course-3: #7C5CBF;
+  --course-4: #B4455A;
+  --course-5: #3E7CB1;
+  --course-6: #C2691E;
+  --course-7: #5B8C5A;
 
   /* 语义色（仅用于状态与警告）。
      无障碍约束（Voyra 说明 §0.9 第 3 条）：-dot 系列是低对比度色，只可用于
@@ -72,8 +82,15 @@ export const VOYRA_UI_CSS = `/* ================================================
   --status-idle-ink: #69635E;
   --status-idle-dot: #A8A29E;
 
-  /* ================= 字阶体系（套件规范 §3.3：8 档，不造第 9 档） ================= */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* 信息（中性提示/演示标记）：与警告、错误同为语义色，配文字使用 */
+  --status-info-bg: #EFF6FF;
+  --status-info-line: #BFDBFE;
+  --status-info-ink: #1E40AF;
+  --status-info-dot: #3B82F6;
+
+  /* ================= 字阶体系（8 档，不造第 9 档） ================= */
+  /* 系统字体：Windows 优先 Segoe UI 与微软雅黑；iOS / Android 跟随各自系统字体 */
+  --font-sans: "Segoe UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, Roboto, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --text-2xs: 11px;   /* 元信息 */
@@ -85,7 +102,7 @@ export const VOYRA_UI_CSS = `/* ================================================
   --text-xl: 24px;    /* 统计数字 */
   --text-2xl: 28px;
 
-  /* ================= 间距系统（套件规范 §3.3） ================= */
+  /* ================= 间距系统（4px 基础，常用 8/12/16/24/32） ================= */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -104,10 +121,10 @@ export const VOYRA_UI_CSS = `/* ================================================
   --r-full: 999px;/* 胶囊 */
 
   /* ================= 阴影体系（仅浮层允许阴影 + 1px 结构线；卡片只靠发丝线） ================= */
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.05), 0 3px 8px rgba(24, 24, 27, 0.03);
-  --shadow-md: 0 2px 6px rgba(24, 24, 27, 0.05), 0 8px 24px -12px rgba(24, 24, 27, 0.16);
-  --shadow-lg: 0 3px 10px rgba(24, 24, 27, 0.06), 0 16px 40px -12px rgba(24, 24, 27, 0.20);
-  --shadow-modal: 0 3px 12px rgba(24, 24, 27, 0.07), 0 24px 60px -12px rgba(24, 24, 27, 0.22), 0 0 0 1px #D4D4D9;
+  --shadow-sm: 0 1px 2px rgba(24, 37, 34, 0.05), 0 3px 8px rgba(24, 37, 34, 0.03);
+  --shadow-md: 0 2px 6px rgba(24, 37, 34, 0.05), 0 8px 24px -12px rgba(24, 37, 34, 0.16);
+  --shadow-lg: 0 3px 10px rgba(24, 37, 34, 0.06), 0 16px 40px -12px rgba(24, 37, 34, 0.20);
+  --shadow-modal: 0 3px 12px rgba(24, 37, 34, 0.07), 0 24px 60px -12px rgba(24, 37, 34, 0.22), 0 0 0 1px #C3D2CB;
 
   /* ================= 动效时长与曲线（120 状态 / 180 入场显隐 / 240 浮层） ================= */
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
@@ -116,32 +133,48 @@ export const VOYRA_UI_CSS = `/* ================================================
   --dur-base: 180ms;
   --dur-slow: 240ms;
 
+  /* ================= 层级与最小点击区（两端共用） ================= */
+  --z-sheet: 60;
+  --z-modal: 70;
+  --z-toast: 80;
+  --tap-min: 44px;   /* 移动端最小点击区；桌面控件不小于 32px */
+
   color-scheme: light;
 }
 
-/* ================= 深色档（默认主题 · 旗舰档） ================= */
+/* ================= 深色档 ================= */
 [data-theme="dark"] {
-  --bg-canvas: #10151B;      /* 应用画布：蓝灰近黑 */
-  --bg-surface: #171E25;     /* 卡片/面板/侧栏 */
-  --bg-surface-sub: #202932; /* 卡内沉底、输入框、表头 */
-  --bg-surface-hover: #2A3540;/* 悬停/按压提亮 */
+  --bg-canvas: #10171B;      /* 应用画布 */
+  --bg-surface: #182228;     /* 卡片/面板/侧栏 */
+  --bg-surface-sub: #1F2C33; /* 卡内沉底、输入框、表头 */
+  --bg-surface-hover: #27383F;/* 悬停/按压提亮 */
 
-  --ink-primary: #F4F4F5;    /* 主文字（15.8:1 on canvas） */
-  --ink-secondary: #A7AAB1;  /* 次文字（8.5:1） */
-  --ink-tertiary: #9BA8B2;   /* 弱文字/元信息 */
-  --ink-inverse: #0B0B0E;    /* 实心面上的反相文字 */
+  --ink-primary: #F0F6F4;    /* 主文字 */
+  --ink-secondary: #A9B8B2;  /* 次文字 */
+  --ink-tertiary: #8CA09A;   /* 弱文字/元信息 */
+  --ink-inverse: #10171B;    /* 实心面上的反相文字 */
 
-  --line-dim: rgba(255, 255, 255, 0.07);     /* 发丝线（分区） */
-  --line-strong: rgba(255, 255, 255, 0.13);  /* 输入框/结构描边 */
-  --line-focus: rgba(255, 255, 255, 0.55);
-  --ring-focus: 0 0 0 2px rgba(255, 255, 255, 0.55);
+  --line-dim: rgba(240, 246, 244, 0.08);     /* 发丝线（分区） */
+  --line-strong: rgba(240, 246, 244, 0.14);  /* 输入框/结构描边 */
+  --line-focus: rgba(240, 246, 244, 0.55);
+  --ring-focus: 0 0 0 2px rgba(240, 246, 244, 0.55);
 
-  /* 深色模式用明亮但低饱和的蓝灰，保证文字与深色实心字可辨 */
-  --brand-50: #1B2A35;
-  --brand-100: #263B49;
-  --brand-500: #BDD1E0;
-  --brand-600: #A3BED3;
-  --brand-700: #C5D9E8;
+  /* 深色模式用明亮的青绿，保证与深色实心字可辨 */
+  --brand-50: #152A24;
+  --brand-100: #1D3A30;
+  --brand-500: #84D5BE;
+  --brand-600: #A5E2CF;
+  --brand-700: #C4EFE0;
+
+  /* 课程固定配色：每门课哈希取色，各处同一门课同一颜色；两档共用同一组中明度色，深浅面板上都可辨 */
+  --course-0: #2E7D64;
+  --course-1: #426987;
+  --course-2: #8A6D3B;
+  --course-3: #7C5CBF;
+  --course-4: #B4455A;
+  --course-5: #3E7CB1;
+  --course-6: #C2691E;
+  --course-7: #5B8C5A;
 
   /* 语义底色降彩度：深色模式下高彩度的橙/绿/红底会把整块面板照成"发光"，
      这里只保留可辨识的色相倾向，状态本身由 -dot / -ink 承担。 */
@@ -165,6 +198,11 @@ export const VOYRA_UI_CSS = `/* ================================================
   --status-idle-ink: #A8A29E;
   --status-idle-dot: #78716C;
 
+  --status-info-bg: #17202B;
+  --status-info-line: #2A3D55;
+  --status-info-ink: #93C5FD;
+  --status-info-dot: #60A5FA;
+
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 3px 8px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.22), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
   --shadow-lg: 0 3px 10px rgba(0, 0, 0, 0.25), 0 16px 40px -12px rgba(0, 0, 0, 0.60);
@@ -187,6 +225,10 @@ html { -webkit-text-size-adjust: 100%; }
   border-radius: var(--r-xs);
 }
 
+/* 时间、周数、统计数字用等宽数字（tabular-nums，不换字体族） */
+.num, .mono-num { font-variant-numeric: tabular-nums; }
+.num { font-family: var(--font-mono); }
+
 /* 屏幕阅读器专用：视觉隐藏但可被读屏读取 */
 .sr-only {
   position: absolute !important;
@@ -197,7 +239,7 @@ html { -webkit-text-size-adjust: 100%; }
 }
 
 /* 文本选择与滚动条主题化（Chromium） */
-::selection { background: rgba(87, 129, 160, 0.25); }
+::selection { background: rgba(25, 100, 84, 0.25); }
 
 /* 统一滚动条：与画布同族，弱化存在感 */
 *::-webkit-scrollbar { width: 10px; height: 10px; }

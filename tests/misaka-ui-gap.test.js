@@ -25,8 +25,7 @@ fs.writeFileSync(cfgFile, [
   'accounts:',
   '  - username: "13800000001"',
   '    password: pw1',
-  'listener: { mode: poll, pollInterval: 30000 }',
-  'notify: { channels: [], desktop: false }',
+  'notify: { desktop: false }',
   'web: { port: 0, token: test-token-123 }',
   `storage: { dataDir: ${JSON.stringify(dataDir)} }`,
 ].join('\n'), 'utf8')

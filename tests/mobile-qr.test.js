@@ -18,8 +18,8 @@ const os = require('os')
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cx-mobile-qr-'))
 const cfgFile = path.join(tmpDir, 'config.yaml')
 fs.writeFileSync(cfgFile, [
-  'accounts: []', 'listener: { mode: poll, pollInterval: 30000 }',
-  'notify: { channels: [], desktop: false }',
+  'accounts: []',
+  'notify: { desktop: false }',
   'web: { port: 0, token: test-token-123 }',
 ].join('\n'), 'utf8')
 process.env.CONFIG_FILE = cfgFile

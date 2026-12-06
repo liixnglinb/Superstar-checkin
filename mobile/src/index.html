@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>学习通自动签到</title>
+<link rel="stylesheet" href="tokens.css" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <header class="appbar">
+    <div class="appbar-title">学习通自动签到 <span id="demo-badge" class="demo-badge" hidden>演示数据</span></div>
+    <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">正在准备…</span></div>
+  </header>
+  <!-- 首屏骨架：JS 加载完成前就长这样，不是一片黑 -->
+  <main id="page">
+    <div class="hero">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line" style="width:80%"></div>
+      <div class="skel skel-line" style="width:60%"></div>
+    </div>
+    <div class="card">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line"></div>
+      <div class="skel skel-line" style="width:70%"></div>
+      <div class="skel skel-btn"></div>
+    </div>
+    <div class="card">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line"></div>
+      <div class="skel skel-line" style="width:85%"></div>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="主导航">
+    <button data-tab="today" class="tab active" aria-current="page">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 9.5h16M8 3v3.5M16 3v3.5"/><path d="M9.5 15l2 2 3.5-4"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3" fill="currentColor"/><path d="M9.5 15l2 2 3.5-4" fill="none" style="stroke:var(--brand-100)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="tab-label">今天</span>
+    </button>
+    <button data-tab="schedule" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+      </span>
+      <span class="tab-label">课表</span>
+    </button>
+    <button data-tab="records" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor"/><path d="M12 7.5V12l3 2" fill="none" style="stroke:var(--brand-100)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="tab-label">记录</span>
+    </button>
+    <button data-tab="settings" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2" style="fill:var(--bg-canvas)"/><circle cx="15" cy="12" r="2" style="fill:var(--bg-canvas)"/><circle cx="8" cy="17" r="2" style="fill:var(--bg-canvas)"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="9" cy="7" r="2.6" fill="currentColor"/><circle cx="15" cy="12" r="2.6" fill="currentColor"/><circle cx="8" cy="17" r="2.6" fill="currentColor"/></svg>
+      </span>
+      <span class="tab-label">设置</span>
+    </button>
+  </nav>
+</div>
+<div id="sheet-mask" class="sheet-mask" hidden></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

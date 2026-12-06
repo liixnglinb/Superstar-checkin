@@ -59,12 +59,6 @@ export function fmtTime(ts: any): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
 }
 
-export function modeText(mode: string): string {
-  if (mode === 'im') return 'IM 实时监听'
-  if (mode === 'poll') return '轮询监听'
-  return '混合模式（轮询兜底）'
-}
-
 export function typeText(t: string): string {
   const map: Record<string, string> = { normal: '普通', qr: '二维码', location: '位置' }
   return map[t] || t
@@ -95,8 +89,8 @@ export function renderStatCard(opts: { label: string; value: string | number; su
     </div>`
 }
 
-/** 状态胶囊：is-ok / is-warn / is-err / is-idle */
-export function renderStatusPill(type: 'ok' | 'warn' | 'err' | 'idle', text: string, title?: string): string {
+/** 状态胶囊：is-ok / is-warn / is-err / is-idle / is-info（.is-info 样式见 VOYRA_COMPONENTS_CSS） */
+export function renderStatusPill(type: 'ok' | 'warn' | 'err' | 'idle' | 'info', text: string, title?: string): string {
   const t = title ? ` title="${esc(title)}"` : ''
   return `<span class="status-pill is-${type}"${t}><span class="pill-dot"></span><span class="pill-text">${esc(text)}</span></span>`
 }
@@ -216,7 +210,6 @@ export function renderRecentRows(recent: Array<any>): string {
 
 export interface CourseRowCtx {
   watching: boolean
-  fails: number
   runtimeReady: boolean
   accountsEmpty: boolean
   cookieValid?: boolean
@@ -236,8 +229,6 @@ export function renderCourseRow(course: { courseName: string; courseId: number |
     pill = renderStatusPill('idle', ctx.isRetired ? '已结课停用' : '已手动暂停')
   } else if (!ctx.runtimeReady) {
     pill = renderStatusPill('warn', ctx.accountsEmpty ? '未配置账号' : ctx.cookieValid === false ? '登录需核验' : '已暂停监听')
-  } else if (ctx.fails >= 3) {
-    pill = renderStatusPill('err', `扫描异常 (${ctx.fails})`, '近期轮询多次失败，多为瞬时网络或网关限流，已自动重试；持续异常可点击「重新拉取课程列表」')
   } else if (ctx.window && ctx.window.known) {
     pill = renderStatusPill('ok', '监控中')
   } else {
@@ -247,8 +238,8 @@ export function renderCourseRow(course: { courseName: string; courseId: number |
   const w = ctx.window
   const windowCell = w
     ? (w.known
-      ? `<span class="window-pill" title="共 ${w.samples} 次观测；仅此时段轮询（另有每日兜底扫描）">${ICONS.clock}<span>${esc(w.text)}</span></span>`
-      : `<span class="window-pill is-soft" title="观测不足，暂按全天轮询；积累 ${w.samples} 次后自动收敛">${ICONS.clock}<span>${esc(w.text)}</span></span>`)
+      ? `<span class="window-pill" title="共 ${w.samples} 次观测；仅用于展示与课表自动填充">${ICONS.clock}<span>${esc(w.text)}</span></span>`
+      : `<span class="window-pill is-soft" title="观测不足；积累 ${w.samples} 次后自动收敛">${ICONS.clock}<span>${esc(w.text)}</span></span>`)
     : '<span class="cell-sub">—</span>'
 
   return `
@@ -284,3 +275,318 @@ export function renderAccountRow(a: { username: string; name?: string; schoolnam
       </div>
     </div>`
 }
+
+// ============================================================================
+// 共享组件（UI 重设计，桌面 SSR 与移动端共用同一套 class 命名与结构）
+// 样式见本文件末尾的 VOYRA_COMPONENTS_CSS（只用 voyra-ui.ts 的令牌，
+// 不写第二份数值）。移动端在 styles.css 里用同一批 class 名写样式。
+// 交互一律用 data-* 钩子 + 事件委托，不写内联 onclick。
+// ============================================================================
+
+import type { RecordSource, RecordStatus } from '../types'
+
+export type ButtonVariant = 'primary' | 'secondary' | 'danger'
+
+/**
+ * 按钮：主要（青绿实心，每屏只一个）/ 次要（描边）/ 危险（红字红框红底）。
+ * 移动端最小 44px 点击区由 CSS 的 (pointer: coarse) 规则保证。
+ */
+export function renderButton(opts: {
+  label: string
+  variant?: ButtonVariant
+  type?: 'button' | 'submit'
+  disabled?: boolean
+  /** 业务钩子，如 data-action="open-chaoxing"，由事件委托接管 */
+  attrs?: string
+  icon?: string
+}): string {
+  const variant = opts.variant || 'secondary'
+  const disabled = opts.disabled ? ' disabled aria-disabled="true"' : ''
+  const attrs = opts.attrs ? ` ${opts.attrs}` : ''
+  const icon = opts.icon ? `<span class="btn-ico" aria-hidden="true">${opts.icon}</span>` : ''
+  return `<button type="${opts.type || 'button'}" class="btn btn-${variant}"${disabled}${attrs}>${icon}<span>${esc(opts.label)}</span></button>`
+}
+
+/** 卡片/面板：标题 + 副文案 + 右侧操作 + 内容区；无标题时只渲染内容区 */
+export function renderCard(opts: {
+  title?: string
+  sub?: string
+  actions?: string
+  body: string
+  className?: string
+}): string {
+  const head = opts.title
+    ? `<div class="card-head"><div><h3 class="card-title">${esc(opts.title)}</h3>${opts.sub ? `<p class="card-sub">${esc(opts.sub)}</p>` : ''}</div>${opts.actions ? `<div class="card-actions">${opts.actions}</div>` : ''}</div>`
+    : ''
+  const cls = opts.className ? ` card ${esc(opts.className)}` : ' card'
+  return `<section class="${cls.trim()}">${head}<div class="card-body">${opts.body}</div></section>`
+}
+
+/** 输入框：label + input + 可选 hint；错误态由调用方加 class="is-err" 并配文字说明 */
+export function renderField(opts: {
+  id: string
+  label: string
+  type?: string
+  value?: string
+  placeholder?: string
+  hint?: string
+  required?: boolean
+  attrs?: string
+}): string {
+  const req = opts.required ? ' required aria-required="true"' : ''
+  const hint = opts.hint ? `<p class="field-hint" id="${esc(opts.id)}-hint">${esc(opts.hint)}</p>` : ''
+  const describedBy = opts.hint ? ` aria-describedby="${esc(opts.id)}-hint"` : ''
+  return `<div class="field">
+    <label class="field-label" for="${esc(opts.id)}">${esc(opts.label)}${opts.required ? ' <span class="field-req" aria-hidden="true">*</span>' : ''}</label>
+    <input class="input" id="${esc(opts.id)}" name="${esc(opts.id)}" type="${esc(opts.type || 'text')}" value="${esc(opts.value ?? '')}"${opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : ''}${req}${describedBy}${opts.attrs ? ` ${opts.attrs}` : ''}>
+    ${hint}
+  </div>`
+}
+
+/** 下拉框：label + select；选项一律由调用方传入，不读全局 */
+export function renderSelect(opts: {
+  id: string
+  label: string
+  options: Array<{ value: string; label: string; selected?: boolean }>
+  hint?: string
+  attrs?: string
+}): string {
+  const items = (opts.options || []).map((o) =>
+    `<option value="${esc(o.value)}"${o.selected ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
+  const hint = opts.hint ? `<p class="field-hint" id="${esc(opts.id)}-hint">${esc(opts.hint)}</p>` : ''
+  const describedBy = opts.hint ? ` aria-describedby="${esc(opts.id)}-hint"` : ''
+  return `<div class="field">
+    <label class="field-label" for="${esc(opts.id)}">${esc(opts.label)}</label>
+    <select class="select input" id="${esc(opts.id)}" name="${esc(opts.id)}"${describedBy}${opts.attrs ? ` ${opts.attrs}` : ''}>${items}</select>
+    ${hint}
+  </div>`
+}
+
+/**
+ * 模态框（桌面）：遮罩 + 居中卡片。
+ * 关闭：点遮罩（[data-dialog-mask]，点中遮罩本身才关）、点 [data-dialog-close]、
+ * 按 Esc（VOYRA_UI_JS 的模态框契约处理焦点闭环与 Esc）；打开后焦点由契约管理。
+ */
+export function renderModal(opts: {
+  id: string
+  title: string
+  body: string
+  actions?: string
+}): string {
+  return `<div class="modal-mask" data-dialog-mask data-dialog-id="${esc(opts.id)}" hidden>
+    <div class="modal modal-box" role="dialog" aria-modal="true" aria-labelledby="${esc(opts.id)}-title">
+      <div class="modal-head">
+        <h2 class="modal-title" id="${esc(opts.id)}-title">${esc(opts.title)}</h2>
+        <button type="button" class="modal-close" data-dialog-close aria-label="关闭弹窗">${ICONS.x}</button>
+      </div>
+      <div class="modal-body">${opts.body}</div>
+      ${opts.actions ? `<div class="modal-foot">${opts.actions}</div>` : ''}
+    </div>
+  </div>`
+}
+
+/**
+ * 底部弹层（移动端，桌面窄屏也可复用）：遮罩 + 底部上滑卡片。
+ * 与模态框同一套关闭契约（遮罩 / [data-dialog-close] / Esc），
+ * 顶部有可见的拖动手柄与关闭按钮，不依赖手势。
+ */
+export function renderSheet(opts: {
+  id: string
+  title: string
+  body: string
+  actions?: string
+}): string {
+  return `<div class="modal-mask sheet-mask" data-dialog-mask data-dialog-id="${esc(opts.id)}" hidden>
+    <div class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="${esc(opts.id)}-title">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-head">
+        <h2 class="modal-title" id="${esc(opts.id)}-title">${esc(opts.title)}</h2>
+        <button type="button" class="modal-close" data-dialog-close aria-label="关闭弹层">${ICONS.x}</button>
+      </div>
+      <div class="modal-body">${opts.body}</div>
+      ${opts.actions ? `<div class="modal-foot">${opts.actions}</div>` : ''}
+    </div>
+  </div>`
+}
+
+/** 记录核对状态 pill：已提醒=绿 / 我已记录=蓝（信息）/ 待核对=黄；只用三词，不另造 */
+export function renderRecordStatusPill(status: RecordStatus): string {
+  const map: Record<RecordStatus, 'ok' | 'info' | 'warn'> = {
+    '已提醒': 'ok',
+    '我已记录': 'info',
+    '待核对': 'warn',
+  }
+  return renderStatusPill(map[status] || 'warn', status)
+}
+
+/** 记录来源 pill：本人记录=灰 / 官方确认=绿（只在真的拿到可信来源时出现） */
+export function renderSourcePill(source: RecordSource): string {
+  return source === '官方确认'
+    ? renderStatusPill('ok', '官方确认')
+    : renderStatusPill('idle', '本人记录')
+}
+
+/** 空状态块：标题 + 说明 + 可选操作；加载失败 / 空课表 / 无记录三态文案由调用方定 */
+export function renderEmptyState(opts: {
+  icon?: string
+  title: string
+  desc?: string
+  action?: string
+}): string {
+  return `<div class="empty-state">
+    ${opts.icon ? `<div class="empty-ico" aria-hidden="true">${opts.icon}</div>` : ''}
+    <p class="empty-title">${esc(opts.title)}</p>
+    ${opts.desc ? `<p class="empty-desc">${esc(opts.desc)}</p>` : ''}
+    ${opts.action ? `<div class="empty-action">${opts.action}</div>` : ''}
+  </div>`
+}
+
+/** Toast 容器：固定挂在页面末尾，aria-live 让读屏报出消息；内容由 JS 动态插 renderToast */
+export function renderToastRegion(): string {
+  return `<div class="toast-region" aria-live="polite" aria-atomic="false" data-toast-region></div>`
+}
+
+/** 单条 Toast：tone 只决定配色与圆点，文字本身必须说清结果 */
+export function renderToast(opts: {
+  id?: string
+  message: string
+  tone?: 'ok' | 'warn' | 'err' | 'info'
+}): string {
+  const tone = opts.tone || 'info'
+  const id = opts.id ? ` id="${esc(opts.id)}"` : ''
+  return `<div class="toast is-${tone}" role="status"${id}><span class="pill-dot" aria-hidden="true"></span><span>${esc(opts.message)}</span></div>`
+}
+
+/** 骨架屏：加载占位，aria-hidden + 读屏只读「加载中」 */
+export function renderSkeleton(opts?: { lines?: number; title?: boolean }): string {
+  const lines = Math.max(1, opts?.lines ?? 3)
+  const title = opts?.title ? '<div class="skel skel-title"></div>' : ''
+  const rows = Array.from({ length: lines }, () => '<div class="skel skel-line"></div>').join('')
+  return `<div class="skel-wrap" aria-hidden="true">${title}${rows}</div><span class="sr-only">加载中</span>`
+}
+
+/** 演示数据标记：凡是演示内容都挂这个 pill，与真实数据一眼区分 */
+export function renderDemoBadge(): string {
+  return `<span class="demo-badge">演示数据</span>`
+}
+
+/**
+ * 共享组件样式（只用 voyra-ui.ts 的令牌，不写第二份数值）。
+ *
+ * 接线：桌面由集成方在 console-ui.ts 里拼 `${VOYRA_COMPONENTS_CSS}`（与
+ * `${VOYRA_UI_CSS}` 同一处）；移动端在 styles.css 里用同一批 class 名。
+ * .status-pill 的基础样式仍在 console-ui.ts / styles.css 各自保留，
+ * 这里只补新增的 .is-info 变体。
+ */
+export const VOYRA_COMPONENTS_CSS = `
+/* ---------- 按钮：主要 / 次要 / 危险 ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  min-height: 36px; padding: var(--sp-2) var(--sp-4); border-radius: var(--r-xs);
+  border: 1px solid transparent; font: inherit; font-size: var(--text-sm); font-weight: 600;
+  line-height: 1.4; cursor: pointer; user-select: none; white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-primary { background: var(--brand-600); color: var(--ink-inverse); }
+.btn-primary:hover:not(:disabled) { background: var(--brand-700); }
+.btn-secondary { background: var(--bg-surface); color: var(--ink-primary); border-color: var(--line-strong); }
+.btn-secondary:hover:not(:disabled) { background: var(--bg-surface-hover); }
+.btn-danger { background: var(--status-err-bg); color: var(--status-err-ink); border-color: var(--status-err-line); }
+.btn-danger:hover:not(:disabled) { background: var(--status-err-line); }
+.btn-ico { display: inline-flex; width: 16px; height: 16px; }
+.btn-ico svg { width: 100%; height: 100%; }
+
+/* ---------- 卡片 / 面板 ---------- */
+.card { background: var(--bg-surface); border: 1px solid var(--line-dim); border-radius: var(--r-lg); padding: var(--sp-4); }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.card-title { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--ink-primary); }
+.card-sub { margin: var(--sp-1) 0 0; font-size: var(--text-xs); color: var(--ink-tertiary); }
+.card-actions { display: flex; gap: var(--sp-2); flex-shrink: 0; }
+.card-body { color: var(--ink-primary); }
+
+/* ---------- 输入框 / 下拉 ---------- */
+.field { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-3); }
+.field-label { font-size: var(--text-sm); font-weight: 600; color: var(--ink-primary); }
+.field-req { color: var(--status-err-dot); }
+.input { width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-surface-sub); border: 1px solid var(--line-strong); border-radius: var(--r-xs);
+  font: inherit; font-size: var(--text-sm); color: var(--ink-primary); }
+.input::placeholder { color: var(--ink-tertiary); }
+.input:focus { outline: none; border-color: var(--brand-600); background: var(--bg-surface); }
+.input.is-err { border-color: var(--status-err-dot); }
+select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-tertiary) 50%), linear-gradient(135deg, var(--ink-tertiary) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: var(--sp-8); }
+.field-hint { margin: 0; font-size: var(--text-xs); color: var(--ink-tertiary); }
+
+/* ---------- 模态框 / 底部弹层（共用关闭契约） ---------- */
+.modal-mask { position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
+  padding: var(--sp-4); background: rgba(16, 23, 27, .55); }
+.modal-mask[hidden] { display: none !important; }
+.modal-box { width: min(560px, 100%); max-height: calc(100vh - var(--sp-8)); overflow: auto;
+  background: var(--bg-surface); border: 1px solid var(--line-dim); border-radius: var(--r-xl); box-shadow: var(--shadow-modal); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3); }
+.modal-title { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink-primary); }
+.modal-close { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 32px; height: 32px; border: 1px solid transparent; border-radius: var(--r-xs);
+  background: transparent; color: var(--ink-secondary); cursor: pointer; }
+.modal-close:hover { background: var(--bg-surface-hover); color: var(--ink-primary); }
+.modal-close svg { width: 18px; height: 18px; }
+.modal-body { padding: 0 var(--sp-4) var(--sp-4); font-size: var(--text-sm); color: var(--ink-primary); }
+.modal-foot { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--line-dim); }
+.sheet-mask { align-items: flex-end; padding: 0; }
+.sheet { width: 100%; max-width: 640px; max-height: 85vh; overflow: auto;
+  background: var(--bg-surface); border: 1px solid var(--line-dim); border-bottom: none;
+  border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--shadow-modal); }
+.sheet-grabber { width: 36px; height: 4px; margin: var(--sp-2) auto 0; border-radius: var(--r-full); background: var(--line-strong); }
+
+/* ---------- 状态 pill：补 is-info（基础样式在 console-ui.ts / styles.css） ---------- */
+.status-pill.is-info { background: var(--status-info-bg); border-color: var(--status-info-line); color: var(--status-info-ink); }
+.status-pill.is-info .pill-dot { background: var(--status-info-dot); }
+
+/* ---------- 空状态 ---------- */
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: var(--sp-8) var(--sp-4); color: var(--ink-secondary); }
+.empty-ico { width: 40px; height: 40px; margin-bottom: var(--sp-3); color: var(--ink-tertiary); }
+.empty-ico svg { width: 100%; height: 100%; }
+.empty-title { margin: 0 0 var(--sp-1); font-size: var(--text-base); font-weight: 600; color: var(--ink-primary); }
+.empty-desc { margin: 0; font-size: var(--text-sm); color: var(--ink-tertiary); }
+.empty-action { margin-top: var(--sp-4); }
+
+/* ---------- Toast ---------- */
+.toast-region { position: fixed; left: 50%; bottom: var(--sp-6); z-index: var(--z-toast);
+  transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  width: min(480px, calc(100vw - var(--sp-8))); pointer-events: none; }
+.toast { display: flex; align-items: center; gap: var(--sp-2); width: 100%;
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); border: 1px solid var(--line-strong);
+  background: var(--bg-surface); color: var(--ink-primary); font-size: var(--text-sm);
+  box-shadow: var(--shadow-md); pointer-events: auto; }
+.toast.is-ok { border-color: var(--status-ok-line); }
+.toast.is-ok .pill-dot { background: var(--status-ok-dot); }
+.toast.is-warn { border-color: var(--status-warn-line); }
+.toast.is-warn .pill-dot { background: var(--status-warn-dot); }
+.toast.is-err { border-color: var(--status-err-line); }
+.toast.is-err .pill-dot { background: var(--status-err-dot); }
+.toast.is-info { border-color: var(--status-info-line); }
+.toast.is-info .pill-dot { background: var(--status-info-dot); }
+
+/* ---------- 骨架屏 ---------- */
+.skel-wrap { display: flex; flex-direction: column; gap: var(--sp-2); }
+.skel { border-radius: var(--r-xs); background: var(--bg-surface-sub); animation: skel-pulse 1.4s var(--ease-out) infinite; }
+.skel-title { height: 20px; width: 45%; }
+.skel-line { height: 14px; width: 100%; }
+.skel-line:last-child { width: 70%; }
+@keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+/* ---------- 演示数据标记 ---------- */
+.demo-badge { display: inline-flex; align-items: center; padding: 2px var(--sp-2); border-radius: var(--r-full);
+  background: var(--status-info-bg); border: 1px solid var(--status-info-line);
+  color: var(--status-info-ink); font-size: var(--text-2xs); font-weight: 600; }
+
+/* ---------- 移动端最小点击区：粗指针设备上控件不小于 44px ---------- */
+@media (pointer: coarse) {
+  .btn { min-height: var(--tap-min); }
+  .input { min-height: var(--tap-min); }
+  .modal-close { width: var(--tap-min); height: var(--tap-min); }
+}
+`

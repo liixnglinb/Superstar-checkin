@@ -35,10 +35,6 @@ export const EASEMOB = {
 
 // 默认值
 export const DEFAULTS = {
-  POLL_INTERVAL: 30000,       // 轮询间隔 30 秒
-  POLL_JITTER: 15,            // 轮询随机抖动（秒）：0~15 随机，防规律性被风控识别
-  CHECKIN_DELAY_MIN: 15,     // 签到延迟下限（秒）
-  CHECKIN_DELAY_MAX: 45,     // 签到延迟上限（秒）
   RETRY_MAX: 3,               // 最大重试次数
   RETRY_DELAY: 5000,          // 重试间隔（毫秒）
   GPS_DRIFT_MIN: 5,           // GPS 漂移下限（米）

@@ -35,7 +35,7 @@ test('课表建议保留未保存和请求期间的编辑，并标记实际新�
   assert.equal(cell(1).value, 'b')
   assert.ok(cell(1).classList.contains('tt-suggested'))
   assert.match(window.$('ttCompleteBadge').textContent, /未保存/)
-  assert.match(window.$('ttCompleteBadge').textContent, /兜底轮询/)
+  assert.match(window.$('ttCompleteBadge').textContent, /仅用于展示/)
   cell(1).value = ''
   cell(1).dispatchEvent(new window.Event('change', { bubbles: true }))
   window.$('ttSaveBtn').click()
