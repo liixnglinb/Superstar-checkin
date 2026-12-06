@@ -1,6 +1,15 @@
 /**
  * 移动端 UI 入口（4 个 Tab：签到 / 课程 / 扫码 / 我的）。
- * FlClash 风格深色界面。所有业务走 ./engine.ts（桌面同款引擎）。
+ *
+ * 设计：FlClash 式深色卡片首页 + 底部 Tab；启动不再是死板的“启动中”——
+ * 首屏先出骨架屏，引擎在后台分步初始化并显示真实进度（加载本地数据 →
+ * 检查登录 → 拉课程 → 起监听），哪步失败只标错、不黑屏。
+ *
+ * 2026-12-06 教训：app.js 曾在浏览器加载阶段就崩掉（im-listener 顶层
+ * 引用裸 `global`、util 包顶层读 `process.env`），导致首页永远黑屏只剩
+ * “启动中…”。本文件加了 window.onerror 兜底：任何启动期异常都会变成
+ * 一张可读的错误卡 + 重试按钮，不再无声黑屏。回归测试见
+ * tests/mobile-web-boot.test.js。
  */
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import * as engine from './engine'
@@ -14,6 +23,15 @@ import { getObservations } from '../../src/providers/signin-window'
 
 type Tab = 'sign' | 'courses' | 'qr' | 'mine'
 
+const APP_VERSION = '3.15.0-beta.2'
+
+const VIA_LABEL: Record<string, string> = {
+  im: 'IM 推送',
+  poll: '轮询',
+  timetable: '课表触发',
+  manual: '手动扫描',
+}
+
 let tab: Tab = 'sign'
 let qrToken: string | null = null
 let qrAid = ''
@@ -21,6 +39,10 @@ let qrEncMasked = ''
 let qrImageUrl = ''
 let qrSelected = new Set<string>()
 let busy = false
+/** 启动期致命错误（JS 加载异常 / 本地初始化失败 / 启动超时）：有值时首页只显示错误卡 */
+let fatalError: string | null = null
+/** 正在设置预设位置的课程（课程页内联表单用） */
+let presetEdit: { courseId: string; courseName: string } | null = null
 
 const $ = (sel: string) => document.querySelector(sel) as HTMLElement
 const page = () => $('#page') as HTMLElement
@@ -49,8 +71,15 @@ function renderStatus(): void {
   const dot = $('#status-dot')
   const text = $('#status-text')
   if (!st.booted) {
-    dot.className = 'dot dot-off'
-    text.textContent = '启动中…'
+    const prog = engine.getBootProgress()
+    const active = prog.steps.find((s) => s.state === 'active')
+    const failed = prog.steps.find((s) => s.state === 'error')
+    dot.className = 'dot ' + (failed ? 'dot-warn' : 'dot-off')
+    text.textContent = failed
+      ? `启动遇到问题：${failed.label}`
+      : active
+        ? `正在${active.label}…`
+        : '正在准备…'
     return
   }
   const parts: string[] = [`${engine.MODE_LABEL[st.mode]}`]
@@ -63,23 +92,71 @@ function renderStatus(): void {
   dot.className = 'dot ' + (st.imConnected || st.pollRunning ? 'dot-on' : 'dot-warn')
 }
 
-// —— 签到页 ——
+// —— 启动期骨架 + 进度 ——
+function renderBoot(): string {
+  const prog = engine.getBootProgress()
+  const icon: Record<string, string> = { done: '✓', error: '!', active: '', pending: '' }
+  return `
+  <div class="card">
+    <h3>正在启动</h3>
+    ${prog.steps.map((s) => `
+      <div class="boot-step ${s.state}">
+        <div class="boot-ico">${icon[s.state] || ''}</div>
+        <div><div>${esc(s.label)}</div>${s.detail ? `<div class="d">${esc(s.detail)}</div>` : ''}</div>
+      </div>`).join('')}
+    ${prog.error ? `<div class="danger-box" style="margin-top:12px">${esc(prog.error)}</div>
+    <button class="btn btn-primary btn-block" id="btn-boot-retry">重试启动</button>` : ''}
+    <p>本地数据好了就能用；登录检查、拉课程、起监听在后台继续，哪步失败会在这里标出来，不用干等。</p>
+  </div>
+  <div class="hero"><div class="skel skel-title"></div><div class="skel skel-line" style="width:80%"></div><div class="skel skel-line" style="width:60%"></div></div>
+  <div class="card"><div class="skel skel-title"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:70%"></div><div class="skel skel-btn"></div></div>`
+}
+
+function renderFatal(): string {
+  return `
+  <div class="card">
+    <h3>启动失败</h3>
+    <div class="danger-box">${esc(fatalError || '未知错误')}</div>
+    <p>这不是“一直启动中”：App 明确知道自己卡住了。常见原因：系统 WebView 太旧、存储被清理后首次初始化异常。点下面重试，或重启 App 再试一次。</p>
+    <button class="btn btn-primary btn-block" id="btn-boot-retry">重试启动</button>
+  </div>`
+}
+
+// —— 签到页（首页） ——
 function renderSign(): string {
   const st = engine.getStatus()
   const cfg = engine.getConfig()
   const history = engine.getHistory().slice(0, 10)
   const logs = engine.getLogs().slice(0, 30)
   const modes: engine.DetectionMode[] = ['hybrid', 'poll', 'im', 'timetable']
+  const running = st.imConnected || st.pollRunning
+  const heroState = st.accounts === 0
+    ? { cls: 'off', title: '还没添加账号', sub: '先去「我的」页添加学习通账号，添加后自动开始监听签到。' }
+    : running
+      ? { cls: '', title: '监听运行中', sub: '有新签到会立刻处理并通知你。App 切到后台后系统会挂起定时器，首版只保证前台可靠。' }
+      : { cls: 'warn', title: '监听未启动', sub: 'IM 和轮询都没跑起来：检查账号登录状态，或点下面“立即扫描”手动试一次。' }
   return `
   ${st.mode === 'im' ? `<div class="warn-box">仅 IM 推送模式：环信直连刚恢复、未经真实账号验证。若收不到签到，请切回「混合」或「仅轮询」。</div>` : ''}
   ${st.hasPendingQr ? `<div class="warn-box">有二维码签到待处理，请到「扫码」页拍照。</div>` : ''}
+  <div class="hero">
+    <div class="hero-state"><span class="hero-dot ${heroState.cls}"></span><span class="hero-title">${heroState.title}</span></div>
+    <div class="hero-sub">${heroState.sub}</div>
+    <div class="chips">
+      <span class="chip ${st.imConnected ? 'ok' : (st.mode === 'hybrid' || st.mode === 'im') ? 'warn' : ''}"><span class="cdot"></span>IM ${st.imConnected ? '已连接' : st.imAvailable ? '未连接' : '不可用'}${(st.mode === 'hybrid' || st.mode === 'im') && !st.imConnected ? ' · 未验证' : ''}</span>
+      <span class="chip ${st.pollRunning ? 'ok' : ''}"><span class="cdot"></span>轮询 ${st.pollRunning ? '运行中' : '未运行'}</span>
+      <span class="chip">${st.accounts} 个账号</span>
+      <span class="chip">${st.courses} 门课</span>
+      <span class="chip ${st.lastFoundVia ? 'accent' : ''}">最近发现：${st.lastFoundVia ? `${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}` : '暂无'}</span>
+    </div>
+  </div>
   <div class="card">
     <h3>检测方式</h3>
-    <div class="seg">
-      ${modes.map((m) => `<button class="btn ${st.mode === m ? 'btn-on' : ''}" data-mode="${m}">${engine.MODE_LABEL[m]}</button>`).join('')}
-    </div>
-    <p>混合 = IM 推送 + 轮询兜底（默认）。IM 未验证通过前，轮询是唯一已验证通道；课表模式到上课时段才扫描。</p>
-    <p>注意：App 切到后台后系统会挂起定时器，首版只保证前台运行可靠；发现签到会发本地通知提醒。</p>
+    ${modes.map((m) => `
+      <div class="mode-row ${st.mode === m ? 'on' : ''}" data-mode="${m}">
+        <div class="mode-radio"></div>
+        <div><div class="t">${engine.MODE_LABEL[m]}</div><div class="s">${engine.MODE_DESC[m]}</div></div>
+      </div>`).join('')}
+    <p>IM 是首选实时通道；轮询是兜底，不会删——IM 未经真实课堂验证通过前，轮询是唯一已验证通道。等真实课堂验证 IM 成功后，下一步再删轮询。</p>
   </div>
   <div class="card">
     <h3>状态</h3>
@@ -96,16 +173,16 @@ function renderSign(): string {
       <div class="list-item">
         <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
         <div class="s">${esc(r.accountName || r.account)} · ${esc(r.message || '')} · ${r.timestamp ? fmtTime(r.timestamp) : ''}</div>
-      </div>`).join('') : '<p>暂无记录</p>'}
+      </div>`).join('') : `<div class="empty"><div class="big">✓</div><div class="t">暂无签到记录</div><div class="s">有签到被发现并处理后，这里会显示结果。<br/>也可以点“立即扫描”手动试一次。</div></div>`}
   </div>
   <div class="card">
     <h3>运行日志</h3>
     <div class="log">${logs.map((l) => `<div><b>${fmtTime(l.at)}</b> ${esc(l.text)}</div>`).join('') || '—'}</div>
   </div>
-  <div class="card"><p>版本 3.15.0-test · 账号 ${cfg?.accounts?.length || 0} 个 · 监听 ${st.courses} 门课</p></div>`
+  <div class="card"><p>版本 ${APP_VERSION} · 账号 ${cfg?.accounts?.length || 0} 个 · 监听 ${st.courses} 门课</p></div>`
 }
 
-// —— 课程页 ——
+// —— 课程页（含每课预设位置） ——
 function renderCourses(): string {
   const courses = engine.getCourses()
   const cfg = engine.getConfig()
@@ -114,20 +191,46 @@ function renderCourses(): string {
   return `
   <div class="card">
     <h3>课程（${courses.length} 门）</h3>
-    <p>取消勾选 = 不监听该课。已结课的课程桌面端会自动停用，手机端同样以课程列表为准。</p>
+    <p>取消勾选 = 不监听该课。每门课可以提前设一个预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。</p>
     ${courses.length ? courses.map((c) => {
       const w = (windows as any)[String(c.courseId)]
+      const preset = engine.getCourseLocation(c.courseId)
+      const editing = presetEdit && String(presetEdit.courseId) === String(c.courseId)
       return `
       <div class="list-item">
         <div class="row">
           <div>
             <div class="t">${esc(c.courseName)}</div>
             <div class="s">${esc(c.teacherName || '')} · ${esc(c.courseId)} / ${esc(c.classId)}${w?.text ? ` · ${esc(w.text)}` : ''}</div>
+            <div class="s">预设位置：${preset ? `${esc(preset.address || '已设位置')}（${preset.lat}, ${preset.lon}）` : '未设置'}</div>
           </div>
           <input type="checkbox" data-watch="${esc(c.courseId)}" ${watch.size === 0 || watch.has(c.courseId) ? 'checked' : ''} style="width:20px;height:20px" />
         </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn btn-ghost" data-preset-edit="${esc(c.courseId)}" data-preset-name="${esc(c.courseName)}">${preset ? '更换位置' : '设置位置'}</button>
+          ${preset ? `<button class="btn btn-danger" data-preset-del="${esc(c.courseId)}">删除位置</button>` : ''}
+        </div>
+        ${editing ? `
+        <div style="margin-top:10px">
+          <label>从常用位置选</label>
+          <select id="preset-loc-select">
+            <option value="">手动输入…</option>
+            ${engine.getCommonLocations().map((l) => `<option value="${esc(l.id)}">${esc(l.name)}（${l.lat}, ${l.lon}）</option>`).join('')}
+          </select>
+          <div class="row">
+            <div style="flex:1"><label>纬度</label><input id="preset-lat" placeholder="lat" inputmode="decimal" value="${preset ? preset.lat : ''}" /></div>
+            <div style="flex:1"><label>经度</label><input id="preset-lon" placeholder="lon" inputmode="decimal" value="${preset ? preset.lon : ''}" /></div>
+          </div>
+          <label>地址文字</label><input id="preset-addr" placeholder="如：XX大学XX教学楼" value="${preset ? esc(preset.address || '') : ''}" />
+          <button class="btn btn-block" id="btn-preset-gps">用本机 GPS 填充经纬度</button>
+          <div class="row" style="margin-top:8px">
+            <button class="btn btn-primary" style="flex:1" id="btn-preset-save">保存预设位置</button>
+            <button class="btn" id="btn-preset-cancel">取消</button>
+          </div>
+          <p>保存后会替换这门课原有的全部配置坐标。签到时优先用教师发布坐标，预设只在活动没带坐标时生效。</p>
+        </div>` : ''}
       </div>`
-    }).join('') : '<p>暂无课程：请先在「我的」添加账号，然后点「刷新课程列表」。</p>'}
+    }).join('') : `<div class="empty"><div class="big">○</div><div class="t">暂无课程</div><div class="s">请先在「我的」添加账号，<br/>然后点「刷新课程列表」。</div></div>`}
     <button class="btn btn-block" id="btn-refresh-courses">刷新课程列表</button>
   </div>`
 }
@@ -155,7 +258,7 @@ function renderQr(): string {
   </div>
   <div class="card">
     <h3>说明</h3>
-    <p>位置签到、手势签到不在扫码页处理：位置签到由检测到活动后自动按教师坐标 + 漂移提交；手势/拍照签到请在学习通 App 里手动完成。</p>
+    <p>位置签到、手势签到不在扫码页处理：位置签到由检测到活动后自动按教师坐标 + 漂移提交（活动没带坐标时用该课的预设位置）；手势/拍照签到请在学习通 App 里手动完成。</p>
   </div>`
 }
 
@@ -223,13 +326,16 @@ function renderMine(): string {
     <h3>设置</h3>
     <label>轮询间隔（秒，默认 30）</label>
     <input id="set-poll" type="number" min="10" value="${Math.round(((cfg?.listener as any)?.pollInterval || 30000) / 1000)}" />
+    <label>位置签到漂移半径（米，5–30，默认 10）</label>
+    <input id="set-radius" type="number" min="5" max="30" value="${(cfg?.geo as any)?.locationRadius || 10}" />
     <label class="check"><input type="checkbox" id="set-drift" ${(cfg?.checkin as any)?.antiDetect?.gpsDrift ? 'checked' : ''} /> 位置签到 GPS 漂移（防检测）</label>
     <button class="btn btn-block" id="btn-save-settings">保存设置（重启监听生效）</button>
+    <div class="info-box" style="margin-top:12px">位置签到怎么报上去：优先用教师发布的坐标，在它周围 10 米内随机取一个点提交（漂移），多人签到不会撞在同一个点上；活动没带坐标时用该课的预设位置。实话：超星的虚拟定位判定是事后抽查式的，教师端会直接标红提示，签到当时显示成功不等于没被发现；不要关漂移、不要把半径设得过大、不要用云服务器 IP 提交。</div>
     <p>移动端不支持代理：config 里的代理设置会被忽略。</p>
   </div>
   <div class="card">
     <h3>关于</h3>
-    <p>学习通自动签到 3.15.0-test · 纯开源，无广告、无会员、无付费墙。</p>
+    <p>学习通自动签到 ${APP_VERSION} · 纯开源，无广告、无会员、无付费墙。</p>
     <p>签到引擎与桌面版共用同一份代码；检测不到签到时请先确认：账号 Cookie 有效、课程在监听列表、检测模式正确。</p>
   </div>`
 }
@@ -240,12 +346,21 @@ function render(): void {
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return
   renderStatus()
   const el = page()
-  el.innerHTML =
-    tab === 'sign' ? renderSign() : tab === 'courses' ? renderCourses() : tab === 'qr' ? renderQr() : renderMine()
+  if (fatalError) {
+    el.innerHTML = renderFatal()
+  } else if (!engine.getStatus().booted) {
+    el.innerHTML = renderBoot()
+  } else {
+    el.innerHTML =
+      tab === 'sign' ? renderSign() : tab === 'courses' ? renderCourses() : tab === 'qr' ? renderQr() : renderMine()
+  }
   bindPage()
 }
 
 function bindPage(): void {
+  // 启动重试（骨架页 / 错误卡）
+  const retryBtn = $('#btn-boot-retry')
+  if (retryBtn) retryBtn.addEventListener('click', () => location.reload())
   // 检测模式切换
   page().querySelectorAll('[data-mode]').forEach((b) => {
     b.addEventListener('click', async () => {
@@ -307,6 +422,77 @@ function bindPage(): void {
       toast(checked ? '已加入监听' : '已取消监听')
     })
   })
+  // 每课预设位置：打开编辑表单
+  page().querySelectorAll('[data-preset-edit]').forEach((b) => {
+    b.addEventListener('click', () => {
+      presetEdit = {
+        courseId: (b as HTMLElement).dataset['preset-edit']!,
+        courseName: (b as HTMLElement).dataset['preset-name'] || '',
+      }
+      render()
+    })
+  })
+  // 每课预设位置：删除
+  page().querySelectorAll('[data-preset-del]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = (b as HTMLElement).dataset['preset-del']!
+      if (engine.removeCourseLocation(id)) toast('预设位置已删除')
+      else toast('删除失败')
+      render()
+    })
+  })
+  // 预设位置表单：从常用位置选一个，自动填经纬度/地址
+  const presetSelect = $('#preset-loc-select') as HTMLSelectElement | null
+  if (presetSelect) {
+    presetSelect.addEventListener('change', () => {
+      const id = presetSelect.value
+      if (!id) return
+      const loc = engine.getCommonLocations().find((l) => l.id === id)
+      if (!loc) return
+      ;($('#preset-lat') as HTMLInputElement).value = String(loc.lat)
+      ;($('#preset-lon') as HTMLInputElement).value = String(loc.lon)
+      ;($('#preset-addr') as HTMLInputElement).value = loc.address || loc.name
+    })
+  }
+  // 预设位置表单：GPS 填充
+  const presetGps = $('#btn-preset-gps')
+  if (presetGps) {
+    presetGps.addEventListener('click', async () => {
+      const pos = await engine.getDevicePosition()
+      if (!pos) {
+        toast('定位失败：请检查定位权限')
+        return
+      }
+      ;($('#preset-lat') as HTMLInputElement).value = String(pos.lat)
+      ;($('#preset-lon') as HTMLInputElement).value = String(pos.lon)
+      toast('已填入本机 GPS')
+    })
+  }
+  // 预设位置表单：保存 / 取消
+  const presetSave = $('#btn-preset-save')
+  if (presetSave) {
+    presetSave.addEventListener('click', () => {
+      if (!presetEdit) return
+      const lat = parseFloat(($('#preset-lat') as HTMLInputElement).value)
+      const lon = parseFloat(($('#preset-lon') as HTMLInputElement).value)
+      const address = ($('#preset-addr') as HTMLInputElement).value.trim()
+      if (Number.isNaN(lat) || Number.isNaN(lon)) {
+        toast('请填写正确的经纬度')
+        return
+      }
+      const r = engine.setCourseLocation(presetEdit.courseId, { lat, lon, address })
+      toast(r.message)
+      if (r.ok) presetEdit = null
+      render()
+    })
+  }
+  const presetCancel = $('#btn-preset-cancel')
+  if (presetCancel) {
+    presetCancel.addEventListener('click', () => {
+      presetEdit = null
+      render()
+    })
+  }
   // 扫码
   const camBtn = $('#btn-qr-camera')
   if (camBtn) camBtn.addEventListener('click', () => void pickQr(CameraSource.Camera))
@@ -451,6 +637,11 @@ function bindPage(): void {
       if (!cfg) return
       const sec = parseInt(($('#set-poll') as HTMLInputElement).value, 10)
       if (!Number.isNaN(sec) && sec >= 10) (cfg.listener as any).pollInterval = sec * 1000
+      const radius = parseInt(($('#set-radius') as HTMLInputElement).value, 10)
+      if (!Number.isNaN(radius)) {
+        const v = engine.setLocationRadius(radius)
+        ;($('#set-radius') as HTMLInputElement).value = String(v)
+      }
       ;(cfg.checkin as any).antiDetect.gpsDrift = ($('#set-drift') as HTMLInputElement).checked
       engine.saveConfig()
       await engine.setMode(engine.getStatus().mode)
@@ -499,12 +690,30 @@ async function boot(): Promise<void> {
     })
   })
   engine.onEngineChange(() => render())
+  // 兜底：启动期任何未捕获异常都变成可读的错误卡，不再无声黑屏
+  window.addEventListener('error', (ev) => {
+    if (engine.getStatus().booted) return
+    fatalError = `启动异常：${ev.message || '未知错误'}`
+    render()
+  })
+  window.addEventListener('unhandledrejection', (ev) => {
+    if (engine.getStatus().booted) return
+    fatalError = `启动异常：${String((ev as any).reason?.message || (ev as any).reason || '未知错误')}`
+    render()
+  })
+  // 看门狗：30 秒本地初始化还没完成，明确告诉用户而不是一直转
+  setTimeout(() => {
+    if (!engine.getStatus().booted && !fatalError) {
+      fatalError = '启动超时（30 秒）：本地初始化没有完成，请点“重试启动”，或重启 App 再试。'
+      render()
+    }
+  }, 30000)
+  // 先渲染骨架屏 + 进度，再后台启动引擎
+  render()
   try {
     await engine.bootEngine()
   } catch (e: any) {
-    const text = $('#status-text')
-    if (text) text.textContent = `启动失败：${e.message}`
-    console.error(e)
+    fatalError = e.message || '启动失败'
   }
   render()
 }

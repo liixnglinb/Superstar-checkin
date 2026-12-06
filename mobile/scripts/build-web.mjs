@@ -37,6 +37,9 @@ const result = await esbuild.build({
   logLevel: 'info',
   metafile: true,
   alias: getAliases(root),
+  // 浏览器没有全局 process：裸引用 process 的 Node 兼容包（如 util）
+  // 会在模块顶层崩掉，见 shims/process-inject.ts
+  inject: [path.join(root, 'src', 'shims', 'process-inject.ts')],
   define: {
     __dirname: '"/app-data"',
     'process.env.NODE_ENV': '"production"',

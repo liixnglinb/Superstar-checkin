@@ -11,9 +11,27 @@
 <div id="app">
   <header class="appbar">
     <div class="appbar-title">学习通自动签到</div>
-    <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">启动中…</span></div>
+    <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">正在准备…</span></div>
   </header>
-  <main id="page"></main>
+  <!-- 首屏骨架：JS 加载完成前就长这样，不是一片黑 -->
+  <main id="page">
+    <div class="hero">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line" style="width:80%"></div>
+      <div class="skel skel-line" style="width:60%"></div>
+    </div>
+    <div class="card">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line"></div>
+      <div class="skel skel-line" style="width:70%"></div>
+      <div class="skel skel-btn"></div>
+    </div>
+    <div class="card">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line"></div>
+      <div class="skel skel-line" style="width:85%"></div>
+    </div>
+  </main>
   <nav class="tabbar">
     <button data-tab="sign" class="tab active">签到</button>
     <button data-tab="courses" class="tab">课程</button>

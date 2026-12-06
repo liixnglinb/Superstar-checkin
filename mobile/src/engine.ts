@@ -62,15 +62,32 @@ import {
 } from '../../src/providers/common-locations'
 import { PendingQrStore, maskEnc } from '../../src/server/mobile-qr'
 import { decodeQrFromBuffer } from '../../src/utils/qr-decoder'
-import type { AppConfig, CheckinResult, Account, ImMessage } from '../../src/types'
+import {
+  findCourseLocation,
+  upsertCourseLocation,
+  deleteCourseLocation,
+  clampLocationRadius,
+} from '../../src/providers/course-locations'
+import type { AppConfig, CheckinResult, Account, ImMessage, GeoLocation } from '../../src/types'
 
 export type DetectionMode = 'hybrid' | 'im' | 'poll' | 'timetable'
 
+/** 检测模式说明：IM 是首选实时通道（环信直连），轮询是兜底。
+ *  轮询绝不能删：IM 未经真实账号验证通过前，轮询是唯一已验证通道；
+ *  等 Kai 在真实课堂上看到“IM 协议连接成功”+“IM 收到签到”后，下一步再删轮询。 */
 export const MODE_LABEL: Record<DetectionMode, string> = {
-  hybrid: '混合（IM + 轮询兜底）',
+  hybrid: '混合（IM 优先 + 轮询兜底）',
   im: '仅 IM 推送（未验证）',
   poll: '仅轮询（已验证）',
   timetable: '课表定时触发',
+}
+
+/** 各模式一句话说明（首页展示用） */
+export const MODE_DESC: Record<DetectionMode, string> = {
+  hybrid: 'IM 推送到了就立刻签，IM 没连上或没收到时轮询兜底。默认推荐。',
+  im: '只等 IM 推送。IM 未经真实账号验证，收不到签到时不会有任何兜底。',
+  poll: '只靠轮询扫描活动列表。唯一已验证通道，最稳，但发现签到比 IM 慢一点。',
+  timetable: '只在课表里的上课时段扫描，其余时间不扫，省电省流量。',
 }
 
 export const DATA_DIR = '/app-data'
@@ -88,6 +105,50 @@ export interface EngineStatus {
   lastScanAt: number | null
   lastScanError: string | null
   hasPendingQr: boolean
+  /** 最近一次签到是哪个通道发现的（首页“当前生效通道”展示用） */
+  lastFoundVia: 'im' | 'poll' | 'timetable' | 'manual' | null
+  lastFoundAt: number | null
+}
+
+/** 启动步骤（首页骨架屏 + 进度展示用）。网络步骤失败不阻塞界面，只记 error。 */
+export interface BootStepState {
+  id: string
+  label: string
+  state: 'pending' | 'active' | 'done' | 'error'
+  detail?: string
+}
+
+const bootSteps: BootStepState[] = [
+  { id: 'local', label: '加载本地数据', state: 'pending' },
+  { id: 'cookies', label: '检查登录状态', state: 'pending' },
+  { id: 'courses', label: '拉取课程列表', state: 'pending' },
+  { id: 'listeners', label: '启动签到监听', state: 'pending' },
+]
+let bootError: string | null = null
+
+export function getBootProgress(): { steps: BootStepState[]; done: boolean; error: string | null } {
+  return { steps: bootSteps.map((s) => ({ ...s })), done: booted, error: bootError }
+}
+
+function setBootStep(id: string, state: BootStepState['state'], detail?: string): void {
+  const s = bootSteps.find((x) => x.id === id)
+  if (!s) return
+  s.state = state
+  if (detail !== undefined) s.detail = detail
+  emit()
+}
+
+/** 带超时的等待：网络步骤卡住时不让启动流程无限等下去 */
+async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: any
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label}超时（${Math.round(ms / 1000)} 秒）`)), ms)
+  })
+  try {
+    return await Promise.race([p, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export interface LogEntry {
@@ -130,6 +191,8 @@ let lastScanError: string | null = null
 let mode: DetectionMode = 'hybrid'
 let booted = false
 let notifGranted = false
+let lastFoundVia: EngineStatus['lastFoundVia'] = null
+let lastFoundAt: number | null = null
 
 /** 扫码上传流程的内存暂存（与桌面 /upload 页同款 PendingQrStore） */
 const pendingQr = new PendingQrStore()
@@ -146,6 +209,8 @@ export function getStatus(): EngineStatus {
     lastScanAt,
     lastScanError,
     hasPendingQr: hasPendingQr(),
+    lastFoundVia,
+    lastFoundAt,
   }
 }
 
@@ -219,10 +284,14 @@ async function processActivity(
   courseId: number,
   classId: number,
   courseName: string,
+  via: Exclude<EngineStatus['lastFoundVia'], null> = 'poll',
 ): Promise<CheckinResult[]> {
   if (!handler || !accountManager) return []
   // 跨监听器去重：markProcessed 返回 true = 已处理过，跳过
   if (markProcessed(aid)) return []
+
+  lastFoundVia = via
+  lastFoundAt = Date.now()
 
   try {
     const metas = getConfiguredMetas()
@@ -281,7 +350,11 @@ async function processActivity(
 }
 
 /** 扫描一轮：拉课程活动列表，发现新签到即处理；onlyCourseIds 为空 = 全部课程 */
-export async function scanOnce(reason: string, onlyCourseIds?: string[]): Promise<number> {
+export async function scanOnce(
+  reason: string,
+  onlyCourseIds?: string[],
+  via: Exclude<EngineStatus['lastFoundVia'], null> = 'manual',
+): Promise<number> {
   if (!accountManager || !config) return 0
   const accounts = accountManager.getAccounts()
   if (!accounts.length) {
@@ -311,6 +384,7 @@ export async function scanOnce(reason: string, onlyCourseIds?: string[]): Promis
             Number(course.courseId),
             Number(course.classId),
             course.courseName,
+            via,
           )
         }
       } catch (e: any) {
@@ -355,7 +429,7 @@ function startPoll(): void {
   for (const account of accountManager.getAccounts()) {
     const pl = new PollListener(interval, jitter)
     pl.onActivity((aid, courseId, classId, courseName) => {
-      void processActivity(String(aid), courseId, classId, courseName)
+      void processActivity(String(aid), courseId, classId, courseName, 'poll')
     })
     pl.onHealth((_courseId, ok) => {
       if (!ok) pushLog('轮询：某课程扫描异常')
@@ -412,7 +486,7 @@ async function startIm(): Promise<void> {
             String(c.title || '').includes('签到')))
       if (!isCheckin) return
       pushLog(`IM 收到签到: ${courseName} (aid: ${aid})`)
-      await processActivity(aid, courseId, classId, courseName)
+      await processActivity(aid, courseId, classId, courseName, 'im')
     } catch (e: any) {
       pushLog(`处理 IM 消息异常: ${e.message}`)
     }
@@ -420,7 +494,11 @@ async function startIm(): Promise<void> {
   // IM 口令：启动时从 userLogin4Uname.do 拉一次（内存保存，不落盘）；拿不到不致命
   let primaryImPassword: string | null = null
   try {
-    const primaryInfo = await getUserInfo(accountManager.getMeta(accs[0].username).cookie)
+    const primaryInfo = await withTimeout(
+      getUserInfo(accountManager.getMeta(accs[0].username).cookie),
+      10000,
+      '拉取 IM 加密口令',
+    )
     primaryImPassword = primaryInfo.imEncryptedPassword || null
     if (!primaryImPassword) pushLog('未从学习通取到 IM 加密口令，IM 实时通道暂不可用，签到检测由轮询承担')
   } catch (e: any) {
@@ -447,7 +525,7 @@ function startTimetable(): void {
     if (!allowed) return
     if (configured && courseIds.length === 0) return
     pushLog(`课表触发：当前时段 ${slot}，扫描${configured ? ` ${courseIds.length} 门课` : '全部课程'}`)
-    await scanOnce('课表触发', configured ? courseIds : undefined)
+    await scanOnce('课表触发', configured ? courseIds : undefined, 'timetable')
   }
   timetableTimer = setInterval(() => {
     void tick()
@@ -573,6 +651,62 @@ export async function getDevicePosition(): Promise<{ lat: number; lon: number } 
 
 // —— 课表 / 常用位置 ——
 
+/**
+ * 每门课一个预设位置（位置签到的坐标来源之一）。
+ *
+ * 直接复用桌面已有的 config.geo.locations 机制（checkin-engine 的
+ * findConfigLocation 会按 courseId 匹配、支持 '*' 通配）：手机端在这里增改删，
+ * 签到引擎不需要任何改动。优先级：教师发布坐标 > 地址地理编码 > 本预设 >
+ * 通配 '*' > 降级普通签到。所以预设只在活动本身没带教师坐标时生效——
+ * 教师发了坐标就用教师的，那才是最准的签到点。
+ *
+ * 注意：设置预设会替换该课原有的全部配置坐标（含按星期分的），
+ * 通配 '*' 条目不受影响。
+ */
+export function getCourseLocation(courseId: number | string): GeoLocation | null {
+  return findCourseLocation(config?.geo?.locations, courseId)
+}
+
+export function setCourseLocation(
+  courseId: number | string,
+  input: { lat: number; lon: number; address: string },
+): { ok: boolean; message: string } {
+  if (!config) return { ok: false, message: '引擎未启动' }
+  if (!config.geo) (config as any).geo = { locations: [], providers: {} }
+  if (!Array.isArray(config.geo.locations)) config.geo.locations = []
+  const r = upsertCourseLocation(config.geo.locations, courseId, input)
+  if (!r.ok) return { ok: false, message: r.message }
+  config.geo.locations = r.locations
+  saveConfig()
+  emit()
+  return { ok: true, message: r.message }
+}
+
+export function removeCourseLocation(courseId: number | string): boolean {
+  if (!config?.geo?.locations) return false
+  const r = deleteCourseLocation(config.geo.locations, courseId)
+  if (!r.removed) return false
+  config.geo.locations = r.locations
+  saveConfig()
+  emit()
+  return true
+}
+
+/**
+ * 位置签到漂移半径（米）：教师坐标周围随机取点的范围。
+ * 移动端限制在 5~30 米——教师设置的签到范围通常只有几十米，半径过大
+ * 会直接判“不在可签到范围内”，还会触发三角定位多点试探（服务端日志里
+ * 很显眼）。默认 10 米。
+ */
+export function setLocationRadius(meters: number): number {
+  if (!config) return 10
+  const v = clampLocationRadius(meters)
+  if (!config.geo) (config as any).geo = { locations: [], providers: {} }
+  config.geo.locationRadius = v
+  saveConfig()
+  return v
+}
+
 export function saveTimetableInput(input: any): { ok: boolean; message: string } {
   const r = saveTimetable(input)
   emit()
@@ -589,29 +723,50 @@ export function removeCommonLocation(id: string): void {
   emit()
 }
 
-/** 引擎启动（App 入口调用一次） */
+/**
+ * 引擎启动（App 入口调用一次）。
+ *
+ * 启动分两段，界面绝不等网络：
+ *  1. 本地段（同步/快）：fs 镜像、加密后端、读配置、建引擎——做完就置 booted，
+ *     首页立刻可渲染、账号可添加；这段失败才算启动失败。
+ *  2. 网络段（后台、每步 20 秒超时）：检查登录、拉课程、起监听——哪步失败
+ *     只在进度里标错并记日志，界面照常能用，用户随时点“重试”。
+ * 通知权限不阻塞启动（不等弹窗结果）。
+ */
 export async function bootEngine(): Promise<void> {
   if (booted) return
-  await initMobileFs()
-  await registerMobileCrypto()
-  logger.configure('info')
-
-  config = loadConfig(CONFIG_FILE)
-  initStorage(DATA_DIR)
-  initSignState(DATA_DIR)
-  initTimetable(DATA_DIR)
-  initWindowStore(DATA_DIR)
-  initLocationStore(DATA_DIR)
-
-  accountManager = new AccountManager(config.accounts)
-  handler = new CheckinHandler(config, accountManager)
-
+  setBootStep('local', 'active')
   try {
-    await LocalNotifications.requestPermissions()
-    notifGranted = true
-  } catch {
-    notifGranted = false
+    await initMobileFs()
+    await registerMobileCrypto()
+    logger.configure('info')
+
+    config = loadConfig(CONFIG_FILE)
+    initStorage(DATA_DIR)
+    initSignState(DATA_DIR)
+    initTimetable(DATA_DIR)
+    initWindowStore(DATA_DIR)
+    initLocationStore(DATA_DIR)
+
+    accountManager = new AccountManager(config.accounts)
+    handler = new CheckinHandler(config, accountManager)
+  } catch (e: any) {
+    const msg = `本地初始化失败：${e.message}`
+    setBootStep('local', 'error', msg)
+    bootError = msg
+    pushLog(msg)
+    throw new Error(msg)
   }
+  setBootStep('local', 'done')
+
+  // 通知权限：不等结果，不阻塞启动
+  LocalNotifications.requestPermissions()
+    .then(() => {
+      notifGranted = true
+    })
+    .catch(() => {
+      notifGranted = false
+    })
 
   const { value } = await Preferences.get({ key: MODE_KEY })
   if (value === 'im' || value === 'poll' || value === 'timetable' || value === 'hybrid') {
@@ -620,16 +775,38 @@ export async function bootEngine(): Promise<void> {
 
   booted = true
   pushLog(`引擎已启动（${MODE_LABEL[mode]}）`)
+  emit()
+
   if (config.accounts.length) {
+    setBootStep('cookies', 'active')
     try {
-      await refreshAllCookies()
-      await refreshCourses()
+      await withTimeout(refreshAllCookies(), 20000, '检查登录状态')
+      setBootStep('cookies', 'done')
     } catch (e: any) {
+      setBootStep('cookies', 'error', e.message)
       pushLog(`启动刷新失败: ${e.message}（可手动刷新）`)
     }
+    setBootStep('courses', 'active')
+    try {
+      await withTimeout(refreshCourses(), 20000, '拉取课程列表')
+      setBootStep('courses', 'done')
+    } catch (e: any) {
+      setBootStep('courses', 'error', e.message)
+      pushLog(`拉取课程失败: ${e.message}（可手动刷新）`)
+    }
   } else {
+    setBootStep('cookies', 'done', '未添加账号')
+    setBootStep('courses', 'done', '未添加账号')
     pushLog('尚未添加账号，请到「我的」添加学习通账号')
   }
-  await setMode(mode)
+
+  setBootStep('listeners', 'active')
+  try {
+    await setMode(mode)
+    setBootStep('listeners', 'done')
+  } catch (e: any) {
+    setBootStep('listeners', 'error', e.message)
+    pushLog(`启动监听失败: ${e.message}`)
+  }
   emit()
 }
