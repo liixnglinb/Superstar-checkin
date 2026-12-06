@@ -57,6 +57,10 @@ jobs:
           fi
           npx cap sync ios
 
+      # 注意：必须加 -derivedDataPath，否则产物进
+      # ~/Library/Developer/Xcode/DerivedData/App-*/Build/Products/，
+      # 下一步按 ios/App/build/Debug-iphoneos/App.app 找不到（实测 2026-12-06）。
+      # 用 -derivedDataPath build 后，产物在 ios/App/build/Build/Products/Debug-iphoneos/。
       - name: Xcode 构建（不签名）
         working-directory: mobile/ios/App
         run: |
@@ -65,6 +69,7 @@ jobs:
             -scheme App \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath "$(pwd)/build" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY='' \
@@ -73,7 +78,7 @@ jobs:
       - name: 打包 IPA
         working-directory: mobile
         run: |
-          APP=ios/App/build/Debug-iphoneos/App.app
+          APP=ios/App/build/Build/Products/Debug-iphoneos/App.app
           test -d "$APP"
           ls -la "$APP"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
