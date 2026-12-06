@@ -11,6 +11,14 @@ name: Build Android (test)
 
 on:
   workflow_dispatch:
+  # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
+  # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
+  push:
+    branches: [release/v3.15.0-test]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/build-android.yml'
+      - 'src/**'
 
 permissions:
   contents: read
