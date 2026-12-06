@@ -127,6 +127,19 @@ test('安全响应头：CSP / X-Frame-Options / nosniff 全在（模块七）', 
   assert.equal(r.headers.get('referrer-policy'), 'no-referrer')
 })
 
+test('受保护的响应不可缓存，非 ASCII 错误令牌返回 401', async () => {
+  const consent = await call('GET', '/api/disclaimer')
+  assert.equal(consent.status, 200)
+  assert.equal(consent.headers.get('cache-control'), 'no-store')
+
+  const invalid = new URL('/api/disclaimer', base)
+  invalid.searchParams.set('token', '令'.repeat('test-token-123'.length))
+  const denied = await fetch(invalid)
+  assert.equal(denied.status, 401)
+  assert.equal(denied.headers.get('cache-control'), 'no-store')
+  assert.equal((await denied.json()).ok, false)
+})
+
 test('钉钉 AppSecret：落盘 DPAPI 加密、留空保持、不回显', async () => {
   const save1 = await call('POST', '/api/dingtalk/stream', { appKey: 'k1', appSecret: 'super-secret-1', enabled: true })
   assert.equal(save1.status, 200)

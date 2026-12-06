@@ -282,11 +282,11 @@ export class DingTalkServer {
       path.startsWith('/dingtalk/callback')
     if (!protectedPath) return true
 
-    const provided = this.extractToken(req)
-    const expected = this.token || ''
-    const ok = !!expected && !!provided &&
-      provided.length === expected.length &&
-      crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected))
+    res.setHeader('Cache-Control', 'no-store')
+    const provided = Buffer.from(this.extractToken(req), 'utf8')
+    const expected = Buffer.from(this.token || '', 'utf8')
+    const ok = expected.length > 0 && provided.length === expected.length &&
+      crypto.timingSafeEqual(provided, expected)
     if (ok) return true
 
     res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' })

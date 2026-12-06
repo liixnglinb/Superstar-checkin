@@ -272,14 +272,22 @@ function openWindow() {
   // 页内 window.open / target=_blank 一律拒绝：控制台只允许本机 URL，
   // 外链交给系统默认浏览器，避免弹出无防护的 Electron 窗口加载远程内容
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    const local = consoleUrl().split('?')[0]
-    if (url.startsWith(local)) return { action: 'allow' }
-    try { require('electron').shell.openExternal(url) } catch { /* 忽略 */ }
+    try {
+      const target = new URL(url)
+      if (['https:', 'http:'].includes(target.protocol) && target.origin !== new URL(consoleUrl()).origin) {
+        void shell.openExternal(target.href).catch(() => {})
+      }
+    } catch { /* 无效的 URL 不打开 */ }
     return { action: 'deny' }
   })
   // 安全防护：阻止页面导航离开本机控制台（含拖拽文件误触发的跳转）
   mainWindow.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(consoleUrl().split('?')[0])) e.preventDefault()
+    try {
+      const target = new URL(url)
+      const local = new URL(consoleUrl())
+      if (target.protocol === local.protocol && target.origin === local.origin) return
+    } catch { /* 无效的 URL 不导航 */ }
+    e.preventDefault()
   })
   mainWindow.on('close', (e) => {
     // 关闭窗口 = 最小化到托盘（后台继续签到监控）
