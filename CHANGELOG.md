@@ -3,6 +3,18 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## 未发布（Misaka 竞品功能对齐 · UI 缺口，分支 feat/im-easemob-token）
+
+- 对标御坂网络 Misaka 小程序的设置页/二维码签到页/课程列表，只对齐功能：本软件纯开源、无广告、无会员，广告条与会员付费墙绝不做；自动通过人机验证（需第三方打码服务）与绕过相同照片标红（本软件已移除拍照签到）不做。
+- 连续扫码：/upload 页新增开关（手机 localStorage 记忆，默认关闭），开启时本次全部签到成功后自动清空状态并尝试重新唤起相机；浏览器很可能拦截非手势的程序化唤起，因此无论成败都亮出醒目的「📷 继续扫下一张」按钮（点它必定是用户手势，一定能打开相机），该限制如实写在代码注释里，不假装一定能自动唤起。
+- 手机定位 + 坐标复制：/upload 页新增「📍 签到坐标」卡片，手机定位（navigator.geolocation）显示当前经纬度 + 复制坐标按钮；定位失败按原因给明确提示（未授权 / 无 GPS / 超时 / 浏览器不支持），不静默失败。坐标仅显示对照用，不参与签到提交。
+- 常用位置：新增 `src/providers/common-locations.ts`（dataDir/common-locations.json，结构 {id, name, lat, lon, address}，上限 50 条，损坏文件备份后从空列表开始）；接口 GET/POST/DELETE /api/locations，全部走 token 鉴权。/upload 页展示常用位置快捷选择（点一个填入坐标显示区）；控制台设置页新增「常用位置」管理卡片（新增/删除）。
+- 地图选点：控制台常用位置卡片内嵌免 Key 地图（Leaflet 1.9.4 + OpenStreetMap 瓦片，走 unpkg CDN，控制台页 CSP 已放行 unpkg.com；点地图取经纬度填入新增表单）；按需懒加载，无网/ CDN 不可达时明确提示且不阻塞手动输入经纬度。
+- 收到签到响铃：新增配置 `notify.ringOnNewSignin`（默认 false，config.example.yaml 有注释）；轮询 onActivity 与 IM onMessage 发现新签到任务时各加 1 行，开启时调 notifier.notify 发「🔔 发现新签到」桌面通知（系统提示音即为响铃，不引入音频文件）；控制台设置页加开关，走现有 /api/settings 保存。旧 config 缺失该字段时不响铃、不报错。
+- 折叠签到信息：新增配置 `ui.collapseSigninDetails`（默认 false）；开启后历史记录页的日历详情默认只显示汇总 +「展开详情」按钮，点开再看逐条；控制台设置页加开关。
+- 个性配置（别名）：账号支持 `config.accounts[].alias`，控制台账号区可逐个编辑保存（POST /api/accounts/alias，只改展示字段），总览与上传页账号列表优先显示别名；不碰密码与 Cookie 逻辑。别名与删除/设为主账号同款写法（直接读写 config.yaml），重启后生效。
+- 新增 `tests/misaka-ui-gap.test.js`（10 个用例）：常用位置增删/校验/损坏恢复/上限、接口鉴权与状态码、ring 与折叠配置默认 false 及保存、别名保存与下发、上传页连续扫码默认关闭与定位/复制/快捷选择入口。
+
 ## 未发布（feat/im-easemob-token，IM 改走环信 token 直连）
 
 - 根因修正：`/webim/me` 之死不等于 IM 之死。同类开源项目 aquamarine5/ChaoxingSignFaker issue #188（2026-07-25）确认 `im.chaoxing.com` 已废弃，环信本身仍在用；新路径：登录时从 `userLogin4Uname.do` 取 `msg.accountInfo.imAccount.password`（DES 加密口令）→ DES/ECB/PKCS5Padding、密钥 `SL2(M/eD` 解密 → POST `https://a1-vip6.easemob.com/cx-dev/cxstudy/token` 换 `access_token` → 原有环信 WebSocket 连接，消息格式不变。`im-listener.ts` 的 `fetchToken` 改走该直连，启动时拉一次口令（仅内存保存，不落盘）；口令拿不到或 token 被拒时仍走 6 小时低频探测，签到检测由轮询兜底。

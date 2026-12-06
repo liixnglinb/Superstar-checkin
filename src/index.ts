@@ -862,6 +862,7 @@ async function main() {
         if (isCheckin) {
           logger.info(`IM 收到签到: ${courseName} (aid: ${aid})`)
           watchdog.lastActivityAt = Date.now()
+          if (config.notify.ringOnNewSignin) notifier.notify('🔔 发现新签到', `${courseName} 有新的签到任务`).catch(() => {})
           await processCheckin(aid, courseId, classId, courseName)
         } else if (att.atypeName) {
           logger.info(`IM 收到活动: ${courseName} - ${att.atypeName} (aid: ${aid})`)
@@ -926,6 +927,7 @@ async function main() {
       const pl = new PollListener(config.listener.pollInterval, (config.listener.pollJitter || 0) * 1000)
       pl.onActivity((aid, courseId, classId, courseName) => {
         watchdog.lastActivityAt = Date.now()
+        if (config.notify.ringOnNewSignin) notifier.notify('🔔 发现新签到', `${courseName} 有新的签到任务`).catch(() => {})
         processCheckin(aid, courseId, classId, courseName)
       })
       attachHealth(pl)

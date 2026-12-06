@@ -75,7 +75,7 @@ export interface ConsoleStatus {
   /** 服务监听地址：127.0.0.1 时手机无法访问，界面会给出提示 */
   webHost?: string
   uptime?: number
-  accounts?: Array<{ username: string; name?: string; schoolname?: string }>
+  accounts?: Array<{ username: string; name?: string; schoolname?: string; alias?: string }>
   courses?: Array<{ courseName: string; courseId: number; classId: number }>
   watchCourses?: string[]
   /** 监听总开关：false 时轮询完全停止（控制台「停止监听」按钮的替代物） */
@@ -107,6 +107,10 @@ export interface ConsoleStatus {
   dingtalkLastMessageAt?: number
   qrPending?: boolean
   notifyDesktop?: boolean
+  /** 收到签到响铃：发现新签到任务时多发一条桌面通知（系统提示音即响铃），默认关闭 */
+  ringOnNewSignin?: boolean
+  /** 历史记录页的日历详情默认折叠，默认关闭 */
+  collapseSigninDetails?: boolean
   quiet?: { enabled: boolean; start: string; end: string }
   todayStats?: { total: number; success: number; fail: number }
   pollJitter?: number
@@ -192,13 +196,17 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
   const accountManageRows = accounts.length
     ? accounts.map((a, i) => `
       <div class="acct-row">
-        <span class="acct-avatar">${esc((a.name || a.username || '?').slice(0, 1))}</span>
+        <span class="acct-avatar">${esc((a.alias || a.name || a.username || '?').slice(0, 1))}</span>
         <div class="acct-info">
-          <div class="acct-name">${esc(a.name || a.username)}${i === 0 ? ' <span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">主账号</span></span>' : ''}</div>
+          <div class="acct-name">${esc(a.alias || a.name || a.username)}${i === 0 ? ' <span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">主账号</span></span>' : ''}</div>
           <div class="acct-sub">${esc(a.schoolname || '')} · ${esc(a.username)}</div>
         </div>
         ${i === 0 ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-primary="${esc(a.username)}">设为主账号</button>`}
         <button type="button" class="btn btn-secondary btn-sm btn-danger-hover" data-remove="${esc(a.username)}">${ICONS.trash}<span>删除</span></button>
+      </div>
+      <div style="display:flex;gap:8px;margin:0 0 12px;padding-left:44px">
+        <input class="field-input" data-alias-input="${esc(a.username)}" type="text" maxlength="32" placeholder="别名（选填，如：本人），总览与上传页优先显示别名" value="${esc(a.alias || '')}" style="flex:1">
+        <button type="button" class="btn btn-secondary btn-sm" data-alias-save="${esc(a.username)}">保存别名</button>
       </div>`).join('')
     : `<div class="empty"><p>未配置账号</p><p class="empty-sub">添加学习通账号后，软件会用它自动签到（支持多账号，全部账号都会签到）</p></div>`
 
@@ -297,6 +305,31 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
         </div>
       </div>
     </div>
+    <!-- 常用位置（Misaka 对齐）：手机上传页点一个即填入坐标显示区 -->
+    <div class="card settings-card">
+      <div class="card-head">
+        <div><h3 class="card-title">常用位置</h3><p class="card-desc">常去的教室 / 教学楼存成快捷位置，手机上传页点一个即填入坐标；开源免费，无广告、无会员</p></div>
+      </div>
+      <div class="card-body">
+        <div id="locList"><div class="cell-empty" style="padding:12px 0">正在加载常用位置…</div></div>
+        <div class="form-grid" style="margin-top:var(--sp-3)">
+          <div class="form-item"><label class="form-label" for="locName">位置名称</label><input class="field-input" id="locName" type="text" maxlength="32" placeholder="如：主教 301"></div>
+          <div class="form-item"><label class="form-label" for="locLat">纬度</label><input class="field-input" id="locLat" type="number" step="any" min="-90" max="90" placeholder="如：27.718275"></div>
+          <div class="form-item"><label class="form-label" for="locLon">经度</label><input class="field-input" id="locLon" type="number" step="any" min="-180" max="180" placeholder="如：112.006876"></div>
+          <div class="form-item"><label class="form-label" for="locAddress">地址文字（选填）</label><input class="field-input" id="locAddress" type="text" maxlength="200" placeholder="如：湖南省娄底市娄星区长青街道学院路"></div>
+        </div>
+        <div class="input-range-group" style="margin-top:var(--sp-3)">
+          <button class="btn btn-primary" id="locAddBtn">添加常用位置</button>
+          <button class="btn btn-secondary" id="locMapBtn">🗺 地图选点</button>
+          <span class="cfg-msg" id="locMsg"></span>
+        </div>
+        <div id="locMapWrap" hidden style="margin-top:var(--sp-3)">
+          <div id="locMap" style="height:320px;border-radius:8px;overflow:hidden"></div>
+          <p class="form-help">点地图取经纬度，自动填入上方新增表单；地图用 OpenStreetMap 瓦片（免 Key），无网时加载失败不影响手动输入。</p>
+          <span class="cfg-msg" id="locMapMsg"></span>
+        </div>
+      </div>
+    </div>
     </div>
 
     <div class="settings-pane" data-pane="notify">
@@ -338,6 +371,14 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
         <div class="form-item">
           <label class="form-label" for="setDesktop">桌面通知</label>
           <div class="input-range-group">${sw('setDesktop', s.notifyDesktop !== false, '桌面通知')}<span class="form-help" style="margin:0">签到成功 / 失败 / 二维码待签时弹出系统通知</span></div>
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="setRing">收到签到响铃</label>
+          <div class="input-range-group">${sw('setRing', s.ringOnNewSignin === true, '收到签到响铃')}<span class="form-help" style="margin:0">发现新签到任务时多发一条桌面通知，系统提示音即为响铃；免打扰时段内不响</span></div>
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="setCollapseDetails">折叠签到信息</label>
+          <div class="input-range-group">${sw('setCollapseDetails', s.collapseSigninDetails === true, '折叠签到信息')}<span class="form-help" style="margin:0">开启后历史记录页的日历详情默认折叠，点「展开详情」再看</span></div>
         </div>
         <div class="form-item">
           <label class="form-label" for="setQuietStart">免打扰时段</label>
@@ -1474,6 +1515,8 @@ ${VOYRA_UI_CSS}
 (function(){
   'use strict'
   var API_TOKEN = ${JSON.stringify(token)}
+  // 历史详情是否默认折叠（设置页开关，服务端渲染初始值，轮询 render() 再同步）
+  var collapseDetails = ${s.collapseSigninDetails ? 'true' : 'false'}
   var VIEWS = ['overview','courses','schedule','history','logs','settings']
   var TITLES = {overview:'总览',courses:'课程清单',schedule:'课表扫描',history:'历史记录',logs:'实时日志',settings:'运行设置'}
   var SUBS = {overview:'自动监听签到活动，发现后自动完成签到',courses:'逐课管控监听范围，状态一眼可辨',schedule:'课表是扫描的唯一依据，请务必填满',history:'签到日历与全部签到记录',logs:'服务运行日志，排查问题时查看',settings:'监听参数、通道与通知配置'}
@@ -1908,6 +1951,8 @@ ${VOYRA_UI_CSS}
   var watchLocal={}
   function render(s){
     lastServiceStatus=s
+    // 界面偏好随状态下发同步（开关在设置页保存后重载页面即生效，轮询也会同步）
+    collapseDetails=s.collapseSigninDetails===true
     serviceConnection(true)
     var accs=s.accounts||[]
     var cs=s.courses||[]
@@ -1962,7 +2007,7 @@ ${VOYRA_UI_CSS}
     var ab=$('accountsBox')
     if(ab){
       ab.innerHTML=accs.length?accs.map(function(a,i){
-        var nm=a.name||a.username||'?'
+        var nm=a.alias||a.name||a.username||'?'
         return '<div class="acct-row"><span class="acct-avatar">'+esc(nm.slice(0,1))+'</span><div class="acct-info"><div class="acct-name">'+esc(nm)+(i===0?' <span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">主账号</span></span>':'')+'</div><div class="acct-sub">'+esc(a.schoolname||'')+' · '+esc(String(a.username))+'</div></div></div>'
       }).join(''):'<div class="empty"><p>未配置账号</p><p class="empty-sub">首次使用请在"设置"页填写你的学习通账号</p><a class="btn btn-secondary" href="#settings">去配置账号</a></div>'
     }
@@ -2194,8 +2239,20 @@ ${VOYRA_UI_CSS}
   /* ===== 账号管理（设为主账号 / 删除） ===== */
   var accountList=$('accountList')
   if(accountList)accountList.addEventListener('click',function(e){
-    var pBtn=e.target.closest('[data-primary]'),dBtn=e.target.closest('[data-remove]')
+    var pBtn=e.target.closest('[data-primary]'),dBtn=e.target.closest('[data-remove]'),aBtn=e.target.closest('[data-alias-save]')
     var msg=$('accountMsg')
+    if(aBtn){
+      var un3=aBtn.getAttribute('data-alias-save')
+      var input=accountList.querySelector('[data-alias-input="'+un3+'"]')
+      var alias=input?input.value.trim():''
+      aBtn.disabled=true
+      apiFetch('/api/accounts/alias',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:un3,alias:alias})}).then(function(r){return r.json()}).then(function(d){
+        msg.textContent=(d.ok?'✅ ':'❌ ')+(d.message||'操作失败');msg.style.color=d.ok?'var(--status-ok-ink)':'var(--status-err-ink)'
+        aBtn.disabled=false
+        if(d.ok)setTimeout(function(){location.reload()},1200)
+      }).catch(function(e){msg.textContent='❌ 操作失败：' + ((e&&e.message)||'未知错误');msg.style.color='var(--status-err-ink)';aBtn.disabled=false})
+      return
+    }
     if(pBtn){
       var un=pBtn.getAttribute('data-primary');pBtn.disabled=true
       apiFetch('/api/accounts/primary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:un})}).then(function(r){return r.json()}).then(function(d){
@@ -2281,7 +2338,7 @@ ${VOYRA_UI_CSS}
     apiFetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
       pollInterval:$('setPoll').value,pollJitter:$('setJitter').value,retryMaxAttempts:$('setRetry').value,
       retryDelayMs:$('setRetryDelay').value===''?'':Math.round(Number($('setRetryDelay').value)*1000),
-      locationRadius:$('setRadius').value,desktop:swOn('setDesktop'),quietEnabled:swOn('setQuiet'),quietStart:$('setQuietStart').value,quietEnd:$('setQuietEnd').value,
+      locationRadius:$('setRadius').value,desktop:swOn('setDesktop'),ringOnNewSignin:swOn('setRing'),collapseSigninDetails:swOn('setCollapseDetails'),quietEnabled:swOn('setQuiet'),quietStart:$('setQuietStart').value,quietEnd:$('setQuietEnd').value,
       reportEnabled:swOn('setReport'),reportHour:$('setReportHour').value,verifyEnabled:swOn('setVerify'),weeklyReport:swOn('setWeeklyReport'),
       preCheckEnabled:swOn('setPreCheck'),preCheckHour:$('setPreCheckHour').value,smartPollEnabled:swOn('setSmartPoll'),
       humanDelayEnabled:swOn('setHumanDelay'),humanDelayMin:$('setHumanDelayMin').value,humanDelayMax:$('setHumanDelayMax').value,
@@ -2293,7 +2350,7 @@ ${VOYRA_UI_CSS}
     }).catch(function(e){msg.textContent='❌ 保存失败：' + ((e&&e.message)||'未知错误');msg.style.color='var(--status-err-ink)';settingsSaveBtn.disabled=false;settingsSaveBtn.textContent='保存设置'})
   })
   function bindSwitch(id){var el=$(id);if(el)el.addEventListener('click',function(){var on=!el.classList.contains('on');el.classList.toggle('on',on);el.setAttribute('aria-checked',String(on))})}
-  ;['setDesktop','setQuiet','setReport','setVerify','setWeeklyReport','setPreCheck','setSmartPoll','setHumanDelay','setConfirmBefore'].forEach(bindSwitch)
+  ;['setDesktop','setRing','setCollapseDetails','setQuiet','setReport','setVerify','setWeeklyReport','setPreCheck','setSmartPoll','setHumanDelay','setConfirmBefore'].forEach(bindSwitch)
 
   /* ===== 设置页二级分类（下划线 Tab 切面板） ===== */
   var settingsTabsEl=document.querySelector('.settings-tabs')
@@ -2403,7 +2460,7 @@ ${VOYRA_UI_CSS}
   })
 
   /* ===== 签到日历 ===== */
-  var calState={y:0,m:0,sel:null,data:{}}
+  var calState={y:0,m:0,sel:null,data:{},expanded:{}}
   function calInit(){var n=new Date();calState.y=n.getFullYear();calState.m=n.getMonth()+1}
   function renderCal(){
     var y=calState.y,m=calState.m
@@ -2433,16 +2490,24 @@ ${VOYRA_UI_CSS}
     if(!day){box.innerHTML='';return}
     var e=calState.data[String(day)]
     if(!e||!e.items||!e.items.length){box.innerHTML='<div class="cell-empty" style="padding:14px 0">当天暂无签到记录，点击有记录的日期查看详情</div>';return}
+    var total=e.success+e.fail
+    // 折叠签到信息（设置页开关）：默认只显示汇总 + 展开按钮，点开再看逐条
+    if(collapseDetails&&!calState.expanded[day]){
+      box.innerHTML='<div style="display:flex;align-items:center;gap:10px;font-size:var(--text-xs);color:var(--ink-secondary)">'+calState.y+' 年 '+calState.m+' 月 '+day+' 日 · 共 '+total+' 次签到<button type="button" class="btn btn-secondary btn-sm" data-expand-cal="'+day+'">展开详情</button></div>'
+      return
+    }
     var rows=e.items.map(function(it){
       return '<div class="cal-detail-item"><span class="cell-sub">'+esc(it.time||'')+'</span><span class="cell-main">'+esc(it.course)+'</span><span class="cell-sub">'+esc(typeText(it.type))+'</span>'+(isOk(it.result)?'<span class="status-pill is-ok"><span class="pill-dot"></span><span class="pill-text">成功</span></span>':'<span class="status-pill is-err"><span class="pill-dot"></span><span class="pill-text">失败</span></span>')+'</div>'
     }).join('')
     box.innerHTML='<div style="font-size:var(--text-xs);font-weight:600;color:var(--ink-secondary);margin-bottom:6px">'+calState.y+' 年 '+calState.m+' 月 '+day+' 日 · 共 '+(e.success+e.fail)+' 次签到</div>'+rows
   }
+  var calDetailEl=$('calDetail')
+  if(calDetailEl)calDetailEl.addEventListener('click',function(ev){var b=ev.target.closest('[data-expand-cal]');if(!b)return;var day=Number(b.getAttribute('data-expand-cal'));calState.expanded[day]=true;showCalDetail(day)})
   var calGridEl=$('calGrid')
   if(calGridEl)calGridEl.addEventListener('click',function(ev){var cell=ev.target.closest('.cal-cell[data-day]');if(!cell)return;var day=Number(cell.getAttribute('data-day'));calState.sel=calState.sel===day?null:day;renderCal()})
   var calPrev=$('calPrev'),calNext=$('calNext')
-  if(calPrev)calPrev.addEventListener('click',function(){calState.m--;if(calState.m<1){calState.m=12;calState.y--}calState.sel=null;renderCal()})
-  if(calNext)calNext.addEventListener('click',function(){calState.m++;if(calState.m>12){calState.m=1;calState.y++}calState.sel=null;renderCal()})
+  if(calPrev)calPrev.addEventListener('click',function(){calState.m--;if(calState.m<1){calState.m=12;calState.y--}calState.sel=null;calState.expanded={};renderCal()})
+  if(calNext)calNext.addEventListener('click',function(){calState.m++;if(calState.m>12){calState.m=1;calState.y++}calState.sel=null;calState.expanded={};renderCal()})
   calInit();renderCal()
 
   /* ===== 网络与代理 ===== */
@@ -2478,6 +2543,86 @@ ${VOYRA_UI_CSS}
       diagBtn.disabled=false;diagBtn.innerHTML='一键网络诊断'
     }).catch(function(){diagResult.innerHTML='<div class="cell-empty" style="padding:20px 0">诊断失败，请稍后重试</div>';diagBtn.disabled=false;diagBtn.innerHTML='一键网络诊断'})
   })
+
+  /* ===== 常用位置（Misaka 对齐） ===== */
+  var locListEl=$('locList'),locMsgEl=$('locMsg')
+  function locMsg(text,ok){if(!locMsgEl)return;locMsgEl.textContent=text;locMsgEl.style.color=ok?'var(--status-ok-ink)':'var(--status-err-ink)'}
+  function renderLocList(list){
+    if(!locListEl)return
+    if(!list.length){locListEl.innerHTML='<div class="cell-empty" style="padding:12px 0">暂无常用位置，在下方添加（最多 50 条）</div>';return}
+    locListEl.innerHTML=list.map(function(l){
+      return '<div class="acct-row"><div class="acct-info"><div class="acct-name">'+esc(l.name)+'</div><div class="acct-sub">'+esc(l.lat)+', '+esc(l.lon)+(l.address?' · '+esc(l.address):'')+'</div></div><button type="button" class="btn btn-secondary btn-sm btn-danger-hover" data-loc-del="'+esc(l.id)+'">删除</button></div>'
+    }).join('')
+  }
+  function loadLocList(){
+    apiFetch('/api/locations').then(function(r){return r.json()}).then(function(d){
+      if(d&&d.ok)renderLocList(d.locations||[])
+      else if(locListEl)locListEl.innerHTML='<div class="cell-empty" style="padding:12px 0">常用位置加载失败：'+esc((d&&d.message)||'未知错误')+'</div>'
+    }).catch(function(){if(locListEl)locListEl.innerHTML='<div class="cell-empty" style="padding:12px 0">常用位置加载失败，请检查服务是否正常</div>'})
+  }
+  if(locListEl)locListEl.addEventListener('click',function(e){
+    var b=e.target.closest('[data-loc-del]');if(!b)return
+    var id=b.getAttribute('data-loc-del')
+    b.disabled=true
+    apiFetch('/api/locations?id='+encodeURIComponent(id),{method:'DELETE'}).then(function(r){return r.json()}).then(function(d){
+      locMsg((d.ok?'✅ ':'❌ ')+(d.message||''),!!d.ok)
+      if(d.ok)loadLocList();else b.disabled=false
+    }).catch(function(){locMsg('❌ 删除失败',false);b.disabled=false})
+  })
+  var locAddBtn=$('locAddBtn')
+  if(locAddBtn)locAddBtn.addEventListener('click',function(){
+    var name=$('locName').value.trim(),lat=Number($('locLat').value),lon=Number($('locLon').value),addr=$('locAddress').value.trim()
+    if(!name){locMsg('❌ 请填写位置名称',false);return}
+    locAddBtn.disabled=true;locMsg('保存中…',true)
+    apiFetch('/api/locations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,lat:lat,lon:lon,address:addr})}).then(function(r){return r.json()}).then(function(d){
+      locAddBtn.disabled=false
+      locMsg((d.ok?'✅ ':'❌ ')+(d.message||'保存失败'),!!d.ok)
+      if(d.ok){$('locName').value='';$('locLat').value='';$('locLon').value='';$('locAddress').value='';loadLocList()}
+    }).catch(function(){locAddBtn.disabled=false;locMsg('❌ 保存失败',false)})
+  })
+  // 地图选点（Leaflet + OpenStreetMap，免 Key）：按需懒加载；无网 / CDN 不可达时明确提示，
+  // 不阻塞手动输入经纬度。CSP 已放行 unpkg.com（见 dingtalk-server.ts 控制台页 CSP）。
+  var locMapLoaded=false,locMapLoading=false,locMap=null,locMarker=null
+  function loadLeaflet(cb){
+    if(window.L){cb(null);return}
+    if(locMapLoading)return
+    locMapLoading=true
+    var link=document.createElement('link')
+    link.rel='stylesheet';link.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+    document.head.appendChild(link)
+    var sc=document.createElement('script')
+    sc.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+    sc.onload=function(){locMapLoading=false;cb(window.L?null:new Error('Leaflet 未加载'))}
+    sc.onerror=function(){locMapLoading=false;cb(new Error('地图库加载失败（可能无网络），请手动输入经纬度'))}
+    document.head.appendChild(sc)
+  }
+  var locMapBtn=$('locMapBtn'),locMapWrap=$('locMapWrap'),locMapMsgEl=$('locMapMsg')
+  function locMapMsg(text,ok){if(!locMapMsgEl)return;locMapMsgEl.textContent=text;locMapMsgEl.style.color=ok?'var(--status-ok-ink)':'var(--status-err-ink)'}
+  if(locMapBtn)locMapBtn.addEventListener('click',function(){
+    if(!locMapWrap)return
+    var open=locMapWrap.hidden
+    locMapWrap.hidden=!open
+    locMapBtn.textContent=open?'收起地图':'🗺 地图选点'
+    if(!open||locMapLoaded)return
+    locMapMsg('正在加载地图…',true)
+    loadLeaflet(function(err){
+      if(err){locMapMsg('❌ '+err.message,false);return}
+      try{
+        locMap=L.map('locMap').setView([30.0,120.0],12)
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(locMap)
+        locMap.on('click',function(ev){
+          var lat=ev.latlng.lat,lon=ev.latlng.lng
+          if(locMarker)locMarker.setLatLng(ev.latlng);else locMarker=L.marker(ev.latlng).addTo(locMap)
+          $('locLat').value=lat.toFixed(6);$('locLon').value=lon.toFixed(6)
+          locMapMsg('✅ 已取点 '+lat.toFixed(6)+','+lon.toFixed(6)+'，填入上方表单后点「添加常用位置」',true)
+        })
+        locMapLoaded=true
+        locMapMsg('地图已加载：点地图取经纬度',true)
+        setTimeout(function(){if(locMap)locMap.invalidateSize()},100)
+      }catch(e){locMapMsg('❌ 地图初始化失败：'+(e&&e.message||'未知错误')+'，请手动输入经纬度',false)}
+    })
+  })
+  loadLocList()
 
   /* ===== 测试通知 / 开机自启 ===== */
   var notifyTestBtn=$('notifyTestBtn')

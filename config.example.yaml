@@ -14,6 +14,7 @@ proxy: ""
 accounts:
   - username: 你的手机号或学号
     password: 你的密码
+    # alias: 本人   # 别名（选填）：控制台与手机上传页优先显示别名，不参与登录；也可在控制台「设置 → 账号管理」里直接改
   # - username: 第二个账号
   #   password: 第二个密码
 
@@ -69,6 +70,7 @@ geo:
 
 # ---- 通知渠道（支持多个，可同时启用）----
 notify:
+  ringOnNewSignin: false  # 收到签到响铃：发现新签到任务时多发一条桌面通知（系统提示音即响铃），默认关闭；免打扰时段内不响
   channels:
     # PushPlus 微信通知
     - type: pushplus
@@ -124,6 +126,10 @@ notify:
       enabled: false
       config:
         sendKey: ''
+
+# ---- 界面偏好（纯展示，不影响签到行为）----
+ui:
+  collapseSigninDetails: false  # 折叠签到信息：历史记录页的日历详情默认折叠，点「展开详情」再看
 
 # ---- OCR 二维码识别（可选）----
 ocr:

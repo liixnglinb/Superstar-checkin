@@ -9,6 +9,7 @@ import { encryptPassword, isEncrypted } from '../utils/crypto'
 import { getConsolePage, ConsoleStatus } from './console-ui'
 import { writeFileAtomic } from '../utils/fs'
 import { PendingQrStore, maskEnc } from './mobile-qr'
+import { listCommonLocations, addCommonLocation, deleteCommonLocation } from '../providers/common-locations'
 import type { QrPayload } from '../utils/qr-decoder'
 import type { CheckinResult } from '../types'
 import { BadRequestError, boolFlag, intInRange, proxyUrl, requiredText, textField, timeOfDay } from '../utils/validate'
@@ -419,7 +420,7 @@ export class DingTalkServer {
       // 状态 API（控制台数据）
       if (req.method === 'GET' && routePath === '/api/status') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify(this.getStatus()))
+        res.end(JSON.stringify(this.enrichStatus(this.getStatus())))
         return
       }
 
@@ -505,12 +506,12 @@ export class DingTalkServer {
         return
       }
 
-      // 账号列表（手机端用）：只含展示字段，密码与 Cookie 绝不下发
+      // 账号列表（手机端用）：只含展示字段，密码与 Cookie 绝不下发；别名优先于真实姓名显示
       if (req.method === 'GET' && routePath === '/api/accounts') {
         try {
           if (!this.listAccounts) throw new Error('账号列表未接入')
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: true, accounts: this.listAccounts() }))
+          res.end(JSON.stringify({ ok: true, accounts: this.withAlias(this.listAccounts()) }))
         } catch (e: any) {
           this.fail(res, e, '获取账号列表失败: ')
         }
@@ -535,6 +536,83 @@ export class DingTalkServer {
           res.end(JSON.stringify(r))
         } catch (e: any) {
           this.fail(res, e, '添加账号失败: ')
+        }
+        return
+      }
+
+      // 账号别名（个性配置）：只改展示用的 alias，不碰密码与 Cookie；空字符串 = 清除别名。
+      // 与删除/设为主账号同款写法：直接读写 config.yaml（见该处注释的既有限制）。
+      if (req.method === 'POST' && routePath === '/api/accounts/alias') {
+        try {
+          const body = await this.parseJsonBody(req)
+          const username = requiredText(body.username, '账号', 64)
+          const alias = String(body.alias ?? '').trim()
+          if (alias.length > 32) throw new BadRequestError('别名不能超过 32 个字符')
+          const existing = readConfigDoc()
+          const accounts = Array.isArray(existing.accounts) ? existing.accounts : []
+          const acc = accounts.find((a: any) => String(a.username) === username)
+          if (!acc) {
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '未找到该账号' }))
+            return
+          }
+          if (alias) acc.alias = alias
+          else delete acc.alias
+          existing.accounts = accounts
+          writeFileAtomic(CONFIG_FILE_PATH, YAML.stringify(existing))
+          logger.info(`账号别名已保存: ${username} → ${alias || '（已清除）'}`)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, message: alias ? `别名已保存为「${alias}」` : '别名已清除', alias }))
+        } catch (e: any) {
+          this.fail(res, e, '保存别名失败: ')
+        }
+        return
+      }
+
+      // 常用位置：对标 Misaka「常用信息配置 → 常用位置」，存 dataDir/common-locations.json。
+      // 全部走 token 鉴权（authorize 在路由分发前已统一拦截 /api/*）。
+      if (routePath === '/api/locations') {
+        try {
+          if (req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: true, locations: listCommonLocations(this.getDataDir()) }))
+            return
+          }
+          if (req.method === 'POST') {
+            const body = await this.parseJsonBody(req)
+            const r = addCommonLocation(this.getDataDir(), {
+              name: body.name,
+              lat: body.lat,
+              lon: body.lon,
+              address: body.address,
+            })
+            if (!r.ok) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: r.message }))
+              return
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: true, message: '常用位置已保存', location: r.location }))
+            return
+          }
+          if (req.method === 'DELETE') {
+            const id = new URL(req.url || '/', `http://localhost:${this.port}`).searchParams.get('id') || ''
+            if (!id) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: '缺少位置 id' }))
+              return
+            }
+            if (!deleteCommonLocation(this.getDataDir(), id)) {
+              res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: '未找到该常用位置' }))
+              return
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: true, message: '常用位置已删除' }))
+            return
+          }
+        } catch (e: any) {
+          this.fail(res, e, '常用位置操作失败: ')
         }
         return
       }
@@ -630,6 +708,14 @@ export class DingTalkServer {
           }
           if (body.desktop !== undefined) {
             existing.notify = { ...(existing.notify || {}), desktop: boolFlag(body.desktop, "桌面通知") }
+          }
+          // 收到签到响铃：发现新签到任务时多发一条桌面通知（系统提示音即响铃），默认关闭
+          if (body.ringOnNewSignin !== undefined) {
+            existing.notify = { ...(existing.notify || {}), ringOnNewSignin: boolFlag(body.ringOnNewSignin, "收到签到响铃") }
+          }
+          // 历史记录详情默认折叠（纯界面偏好）
+          if (body.collapseSigninDetails !== undefined) {
+            existing.ui = { ...(existing.ui || {}), collapseSigninDetails: boolFlag(body.collapseSigninDetails, "折叠签到信息") }
           }
           if (body.quietEnabled !== undefined || body.quietStart !== undefined || body.quietEnd !== undefined) {
             existing.notify = {
@@ -1419,10 +1505,13 @@ export class DingTalkServer {
           'Content-Type': 'text/html; charset=utf-8',
           // 不给缓存：否则升级后浏览器仍拿旧界面（实测出现过改版后页面纹丝不动）
           'Cache-Control': 'no-store',
-          'Content-Security-Policy': `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${scriptNonce}'; connect-src 'self'`,
+          // unpkg.com：常用位置卡片的 Leaflet 地图（免 Key，OpenStreetMap 瓦片）走该 CDN；
+          // img-src 已放行 https:（瓦片域名 tile.openstreetmap.org 在内）。地图加载失败时
+          // 前端有明确提示且不阻塞手动输入经纬度，见 console-ui.ts 的地图懒加载。
+          'Content-Security-Policy': `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'nonce-${scriptNonce}' https://unpkg.com; connect-src 'self'`,
           'X-Frame-Options': 'DENY',
         })
-        res.end(getConsolePage(this.getStatus(), this.token || '', { scriptNonce }))
+        res.end(getConsolePage(this.enrichStatus(this.getStatus()), this.token || '', { scriptNonce }))
         return
       }
 
@@ -1651,6 +1740,52 @@ export class DingTalkServer {
     logger.error(`${prefix}${e && e.message ? e.message : e}`)
     res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ ok: false, message: `${prefix}${(e && e.message) || '未知错误'}` }))
+  }
+
+  /**
+   * 常用位置的数据目录：与其它 dataDir 存储（签到时段/课表/历史）同源，
+   * 取自 config.yaml 的 storage.dataDir，缺失时默认 ./data。
+   * 这里直接读文件而不是走 index.ts 注入 —— index.ts 本次只允许改发现新签到的
+   * 两处回调，不新增初始化接线；读一份小 YAML 的开销可忽略。
+   */
+  private getDataDir(): string {
+    try {
+      const doc = readConfigDoc()
+      const dir = doc?.storage?.dataDir
+      return typeof dir === 'string' && dir.trim() ? dir : './data'
+    } catch {
+      return './data'
+    }
+  }
+
+  /**
+   * 给控制台状态补齐「只存在 config.yaml 里、不经过 index.ts 状态提供者」的字段：
+   * 收到签到响铃（notify.ringOnNewSignin）、折叠签到详情（ui.collapseSigninDetails）、
+   * 账号别名（accounts[].alias）。旧 config 缺失这些字段时一律按默认 false / 无别名处理，
+   * 控制台与 /api/status 共用，避免两处各写一份。
+   */
+  private enrichStatus(status: Record<string, any>): Record<string, any> {
+    const doc = readConfigDoc()
+    status.ringOnNewSignin = doc?.notify?.ringOnNewSignin === true
+    status.collapseSigninDetails = doc?.ui?.collapseSigninDetails === true
+    if (Array.isArray(status.accounts)) status.accounts = this.withAlias(status.accounts, doc)
+    return status
+  }
+
+  /** 把 config.yaml 里 accounts[].alias 合并进账号列表（仅展示用，不碰密码与 Cookie）。
+   * 无别名的账号不附加 alias 字段，保持旧接口的返回形状不变。 */
+  private withAlias(accounts: Array<Record<string, any>>, doc?: Record<string, any>): Array<Record<string, any>> {
+    const cfg = doc || readConfigDoc()
+    const aliasByUser = new Map<string, string>()
+    for (const a of Array.isArray(cfg?.accounts) ? cfg.accounts : []) {
+      if (a && typeof a.username === 'string' && typeof a.alias === 'string' && a.alias.trim()) {
+        aliasByUser.set(a.username, a.alias.trim())
+      }
+    }
+    return accounts.map(a => {
+      const alias = aliasByUser.get(String(a.username))
+      return alias ? { ...a, alias } : { ...a }
+    })
   }
 
   /**
@@ -1894,6 +2029,15 @@ input[type="file"] { display: none; }
 .kv { font-size: 13px; color: var(--ink-secondary); line-height: 1.8; text-align: left; }
 .kv b { color: var(--ink-primary); }
 #addAccountForm { display: none; margin-top: 12px; }
+.scan-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-secondary); margin: 4px 0 0; text-align: left; cursor: pointer; line-height: 1.5; }
+.scan-toggle input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: var(--brand-600); }
+.loc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.loc-chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line-dim); background: var(--bg-surface-sub); color: var(--ink-primary); font-size: 13px; cursor: pointer; }
+.loc-chip:active { transform: scale(.97); }
+.loc-row { display: flex; gap: 8px; margin-top: 12px; }
+.loc-row .btn { margin-bottom: 0; }
+#continueScanBtn { display: none; margin-top: 12px; }
+#coordText { font-size: 15px; font-weight: 600; word-break: break-all; }
 #confirmBox { display: none; }
 #accountsEmpty { font-size: 13px; color: var(--ink-secondary); line-height: 1.6; }
 </style>
@@ -1933,6 +2077,21 @@ input[type="file"] { display: none; }
       <button type="button" class="btn ghost" id="reselectBtn">重新选择图片</button>
     </div>
     <div class="hint">支持 PNG / JPG / BMP · 本地纯 JS 解码，无需联网 · 识别后 10 分钟内确认有效</div>
+    <label class="scan-toggle"><input type="checkbox" id="continuousScan"> 🔁 连续扫码：全部签到成功后自动准备下一张（循环扫码，直到全部完成）</label>
+    <button type="button" class="btn" id="continueScanBtn">📷 继续扫下一张</button>
+  </div>
+
+  <div class="card">
+    <h2>📍 签到坐标</h2>
+    <p class="desc">对照老师发布的签到位置用：从常用位置选一个，或点手机定位取当前坐标；只显示在手机上，不影响本次二维码签到提交。开源免费，无广告、无会员。</p>
+    <div class="kv">当前坐标：<b id="coordText">未设置</b></div>
+    <div class="loc-row">
+      <button type="button" class="btn secondary" id="geoBtn">📍 手机定位</button>
+      <button type="button" class="btn secondary" id="copyCoordBtn">📋 复制坐标</button>
+    </div>
+    <div id="coordMsg" class="result-box"></div>
+    <div class="loc-chips" id="locChips"></div>
+    <div class="hint">常用位置在电脑控制台「设置 → 常用位置」里添加；点一个即填入上方坐标。</div>
   </div>
 
   <script${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>
@@ -1954,6 +2113,36 @@ input[type="file"] { display: none; }
     var fileInput = el('fileInput')
     var qrToken = null
     var accounts = []
+
+    // 签到坐标（仅显示用，不参与签到提交）：手机定位或常用位置填入
+    var coordText = el('coordText')
+    var coordMsg = el('coordMsg')
+    var currentCoord = null // {lat, lon} | null
+    function setCoord(lat, lon, source) {
+      currentCoord = { lat: lat, lon: lon }
+      coordText.textContent = lat.toFixed(6) + ',' + lon.toFixed(6) + (source ? '（' + source + '）' : '')
+      hideMsg(coordMsg)
+    }
+
+    // 连续扫码（对标 Misaka「连续扫码」）：开关记在手机 localStorage，默认关闭。
+    var CONT_KEY = 'cx-continuous-scan'
+    var continuousBox = el('continuousScan')
+    var continueBtn = el('continueScanBtn')
+    var continuousOn = false
+    try { continuousOn = localStorage.getItem(CONT_KEY) === '1' } catch (_) { continuousOn = false }
+    continuousBox.checked = continuousOn
+    continuousBox.addEventListener('change', function () {
+      continuousOn = continuousBox.checked
+      try { localStorage.setItem(CONT_KEY, continuousOn ? '1' : '0') } catch (_) { /* 隐私模式写失败也不阻塞签到 */ }
+    })
+    // 「继续扫下一张」：点它必定是用户手势，click(cameraInput) 能正常唤起相机。
+    // 全部成功后的自动唤起（见下方 allSuccess 分支）则不一定：fetch 回调已不在用户手势内，
+    // 多数手机浏览器会静默拦截程序化 click——所以自动唤起只是「试一下」，这个按钮才是可靠路径。
+    continueBtn.addEventListener('click', function () {
+      resetScanState()
+      continueBtn.style.display = 'none'
+      cameraInput.click()
+    })
 
     function showMsg(box, kind, text) {
       box.style.display = 'block'
@@ -1981,7 +2170,7 @@ input[type="file"] { display: none; }
         row.className = 'acct-row'
         row.innerHTML =
           '<input type="checkbox" data-username="' + esc(a.username) + '" checked>' +
-          '<span class="acct-name"><b>' + esc(a.name || a.username) + '</b>' +
+          '<span class="acct-name"><b>' + esc(a.alias || a.name || a.username) + '</b>' +
           '<span>' + esc(a.username) + (a.schoolname ? ' · ' + esc(a.schoolname) : '') + '</span></span>' +
           (a.primary ? '<span class="chip primary">主账号</span>' : '') +
           cookieChip(a.cookieState)
@@ -2032,7 +2221,59 @@ input[type="file"] { display: none; }
         el('newPassword').value = ''
         if (d && d.ok) {
           showMsg(accountMsg, 'ok', '✅ ' + (d.message || '账号已添加'))
-          loadAccounts()
+          // 手机定位（对标 Misaka「手机定位」）：只读当前经纬度显示出来，不上传、不参与签到提交。
+    el('geoBtn').addEventListener('click', function () {
+      if (!('geolocation' in navigator)) { showMsg(coordMsg, 'err', '❌ 当前浏览器不支持定位，请换系统浏览器打开本页'); return }
+      showMsg(coordMsg, 'loading', '正在定位…（请允许浏览器获取位置）')
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        setCoord(pos.coords.latitude, pos.coords.longitude, '手机定位')
+        showMsg(coordMsg, 'ok', '✅ 已取到当前坐标')
+      }, function (err) {
+        var reason = err && err.code === 1 ? '未获得定位权限：请在浏览器设置里允许本页使用位置信息后重试'
+          : err && err.code === 2 ? '无法获取位置：无 GPS 信号或定位服务不可用，请到开阔处重试'
+          : err && err.code === 3 ? '定位超时：请检查定位服务是否开启后重试'
+          : '定位失败：' + (err && err.message ? err.message : '未知错误')
+        showMsg(coordMsg, 'err', '❌ ' + reason)
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
+    })
+
+    el('copyCoordBtn').addEventListener('click', function () {
+      if (!currentCoord) { showMsg(coordMsg, 'err', '❌ 还没有坐标：先点「📍 手机定位」或选一个常用位置'); return }
+      var text = currentCoord.lat.toFixed(6) + ',' + currentCoord.lon.toFixed(6)
+      function done() { showMsg(coordMsg, 'ok', '✅ 坐标已复制：' + text) }
+      function fallback() {
+        var ta = document.createElement('textarea')
+        ta.value = text
+        document.body.appendChild(ta)
+        ta.select()
+        try { document.execCommand('copy'); done() } catch (_) { showMsg(coordMsg, 'err', '❌ 复制失败，请手动长按上方坐标复制') }
+        document.body.removeChild(ta)
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback)
+      } else fallback()
+    })
+
+    // 常用位置快捷选择：点一个填入坐标显示区；拉不到不阻塞签到
+    function loadLocChips() {
+      api('/api/locations').then(function (r) { return r.json() }).then(function (d) {
+        var box = el('locChips')
+        if (!d || !d.ok || !Array.isArray(d.locations)) return
+        box.innerHTML = ''
+        d.locations.forEach(function (loc) {
+          var b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'loc-chip'
+          b.textContent = '📍 ' + loc.name
+          b.addEventListener('click', function () { setCoord(loc.lat, loc.lon, loc.name) })
+          box.appendChild(b)
+        })
+        if (!d.locations.length) box.innerHTML = '<span class="hint">暂无常用位置，去电脑控制台「设置 → 常用位置」添加。</span>'
+      }).catch(function () { /* 常用位置拉不到不阻塞签到，只是不显示快捷选择 */ })
+    }
+
+    loadAccounts()
+    loadLocChips()
         } else {
           showMsg(accountMsg, 'err', '❌ ' + ((d && d.message) || '添加失败'))
         }
@@ -2076,14 +2317,16 @@ input[type="file"] { display: none; }
     cameraInput.addEventListener('change', function () { handleFile(cameraInput.files && cameraInput.files[0]) })
     fileInput.addEventListener('change', function () { handleFile(fileInput.files && fileInput.files[0]) })
 
-    el('reselectBtn').addEventListener('click', function () {
+    function resetScanState() {
       cameraInput.value = ''
       fileInput.value = ''
       preview.style.display = 'none'
       confirmBox.style.display = 'none'
       hideMsg(resultBox)
       qrToken = null
-    })
+    }
+
+    el('reselectBtn').addEventListener('click', resetScanState)
 
     el('confirmBtn').addEventListener('click', function () {
       if (!qrToken) { showMsg(resultBox, 'err', '❌ 请先拍照或选择二维码图片'); return }
@@ -2109,9 +2352,24 @@ input[type="file"] { display: none; }
           return (r.success ? '✅ ' : '❌ ') + (r.accountName || r.account) + '：' + r.message
         }).join('\\n')
         if (d.allSuccess) {
-          qrToken = null
-          confirmBox.style.display = 'none'
-          showMsg(resultBox, 'ok', '✅ 全部签到成功\\n' + lines)
+          var okText = '✅ 全部签到成功\\n' + lines
+          if (continuousOn) {
+            // 连续扫码：清空状态准备下一张，再「尝试」自动唤起相机。
+            // 注意：这里已是 fetch 回调、不在用户手势内，浏览器很可能静默拦截 click；
+            // 因此无论唤起成败，都亮出「📷 继续扫下一张」按钮，点它（用户手势）一定能打开相机。
+            qrToken = null
+            confirmBox.style.display = 'none'
+            preview.style.display = 'none'
+            cameraInput.value = ''
+            fileInput.value = ''
+            continueBtn.style.display = 'block'
+            showMsg(resultBox, 'ok', okText + '\\n🔁 连续扫码已开启：已清空，可继续扫下一张')
+            try { cameraInput.click() } catch (_) { /* 被拦截就走按钮，不报错 */ }
+          } else {
+            qrToken = null
+            confirmBox.style.display = 'none'
+            showMsg(resultBox, 'ok', okText)
+          }
         } else {
           showMsg(resultBox, 'err', '❌ 部分或全部账号签到失败（凭证 10 分钟内有效，可换账号点「确认签到」重试）\\n' + (lines || d.message || ''))
         }
