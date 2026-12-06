@@ -18,11 +18,11 @@
 
 | 端 | 版本 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | 正式版 v3.14.0（稳定）/ 测试预发布 v3.15.0-beta.1 | 安装包 `.exe`，从 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载 |
-| 🤖 安卓 | 测试版 v3.15.0-beta.1 | debug APK，可直接安装（见预发布页） |
-| 🍎 iOS | 测试版 v3.15.0-beta.1 | 未签名 IPA，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期（见预发布页） |
+| 🖥️ Windows 桌面版 | 正式版 v3.15.0（稳定） | 安装包 `.exe`，从 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载 |
+| 🤖 安卓 | 正式版 v3.15.0 | debug APK，可直接安装（见发布页） |
+| 🍎 iOS | 正式版 v3.15.0 | 未签名 IPA，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期（见发布页） |
 
-> 测试预发布（v3.15.0-beta.1）未经真实账号验证，仅供测试；正式版最新仍是 v3.14.0，不会触发正式用户的自动更新。本软件纯开源、无广告、无会员。
+> 正式版 v3.15.0 已发布，三个版本同一份新功能（IM 环信直连、手机二维码签到加多账号、Misaka 同款功能）。移动端未经真实账号验证，仅供测试；本软件纯开源、无广告、无会员。
 
 ---
 
