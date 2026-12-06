@@ -10,13 +10,25 @@
 </div>
 
 
-> 一款面向学生的学习通（超星）自动签到桌面软件。安装后常驻系统托盘，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
+> 一款面向学生的学习通（超星）自动签到软件，覆盖 Windows 桌面、安卓、iOS 三端。安装后常驻系统托盘（桌面版）或在手机上运行，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
+
+---
+
+## 📱 三端下载
+
+| 端 | 版本 | 说明 |
+|---|---|---|
+| 🖥️ Windows 桌面版 | 正式版 v3.14.0（稳定）/ 测试预发布 v3.15.0-beta.1 | 安装包 `.exe`，从 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载 |
+| 🤖 安卓 | 测试版 v3.15.0-beta.1 | debug APK，可直接安装（见预发布页） |
+| 🍎 iOS | 测试版 v3.15.0-beta.1 | 未签名 IPA，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期（见预发布页） |
+
+> 测试预发布（v3.15.0-beta.1）未经真实账号验证，仅供测试；正式版最新仍是 v3.14.0，不会触发正式用户的自动更新。本软件纯开源、无广告、无会员。
 
 ---
 
 ## 🌏 English
 
-**ChaoXing Auto Sign** is a Windows desktop app (Electron + TypeScript) that automatically monitors and completes Chaoxing (超星学习通) sign-in activities from the system tray.
+**ChaoXing Auto Sign** is a Chaoxing (超星学习通) auto sign-in app for Windows, Android and iOS (Electron + TypeScript on desktop, Capacitor on mobile, one shared sign-in engine).
 
 - **3 sign-in types**: general (fully automatic), location (auto position within a 10 m radius), QR code (drag & drop the image)
 - **Anti-risk-control**: human-like random delays, smart day/night polling intervals, confirm-before-sign countdown
@@ -31,7 +43,7 @@
 
 ## ✨ 软件亮点
 
-- **纯桌面软件**：Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用
+- **三端覆盖**：Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓 / iOS 原生 App（Capacitor）共用同一套签到引擎
 - **三种签到覆盖**：普通签到全自动、位置签到自动定位、二维码签到拖图即签
 - **智能防风控**：模拟人类延迟签到、白天/夜间智能轮询间隔、签到前确认可取消
 - **多账号共用**：支持多个学习通账号同时监控，各自独立统计签到数据

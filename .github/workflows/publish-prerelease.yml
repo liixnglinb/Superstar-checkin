@@ -48,3 +48,44 @@ jobs:
             dist-test/latest.yml
             dist-test/SuperstarCheckin-Setup-3.15.0.exe.blockmap
           fail_on_unmatched_files: true
+
+  publish-mobile:
+    name: 发布安卓 / iOS 测试包到预发布
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载安卓构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-test-android
+          run-id: 47632352905
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-mobile/android
+
+      - name: 下载 iOS 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.0-test-ios
+          run-id: 47632023831
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist-mobile/ios
+
+      - name: 核对产物
+        run: |
+          ls -lh dist-mobile/android/ dist-mobile/ios/
+          test -f dist-mobile/android/SuperstarCheckin-3.15.0-test-android.apk
+          test -f dist-mobile/ios/SuperstarCheckin-3.15.0-test-ios.ipa
+
+      - name: 上传到预发布 v3.15.0-beta.1
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.15.0-beta.1
+          name: 学习通自动签到 v3.15.0 测试预发布 (beta.1)
+          body_path: docs/release-notes-3.15.0-beta.1.md
+          prerelease: true
+          files: |
+            dist-mobile/android/SuperstarCheckin-3.15.0-test-android.apk
+            dist-mobile/ios/SuperstarCheckin-3.15.0-test-ios.ipa
+          fail_on_unmatched_files: true
