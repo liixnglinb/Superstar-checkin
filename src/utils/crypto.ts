@@ -97,16 +97,21 @@ export function decryptPassword(stored: string): string {
   if (!stored.startsWith(PREFIX)) return stored
   try {
     const b64 = stored.slice(PREFIX.length)
+    // 关键：让 PowerShell 回传 **base64** 而不是明文。
+    // 明文走 stdout 会被 PowerShell 按控制台代码页（中文 Windows 是 GBK）写出，
+    // 而 Node 侧按 UTF-8 读回 —— 含中文的密码直接变乱码；runPs 还会 trim()，
+    // 首尾带空格的密码会被裁掉。两者都会表现为「密码明明正确却登录失败」。
+    // base64 只含 ASCII，编码与 trim 都不影响，Node 侧再按 UTF-8 还原，字节级保真。
     const script =
       `Add-Type -AssemblyName System.Security; ` +
       `$b=[Convert]::FromBase64String(${psEscape(b64)}); ` +
-      `[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))`
+      `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))`
     const out = runPs(script)
     if (out === null) {
       logger.error('解密密码失败（DPAPI 不可用），请重新在设置页保存账号密码')
       return ''
     }
-    return out
+    return Buffer.from(out, 'base64').toString('utf8')
   } catch (e: any) {
     logger.error(`解密密码失败: ${e.message}`)
     return ''

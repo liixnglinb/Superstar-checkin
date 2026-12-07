@@ -966,7 +966,9 @@ export class DingTalkServer {
           const schedule = courses.map((c: any) => {
             const cid = String(c.courseId)
             const st = statsMap.get(c.courseName) || { success: 0, fail: 0 }
-            return { courseId: cid, classId: c.classId, courseName: c.courseName, teacherName: c.teacherName || '', watching: allOn || wset.has(cid), isRetired: c.isRetired || false, success: st.success, fail: st.fail, healthFail: courseHealth[cid] || 0 }
+            // 封面 URL 净化：剥掉会破坏 CSS url() 的字符，前端直接内联进 style 也不会注入
+            const imageUrl = String(c.imageUrl || '').trim().replace(/['"()\\]/g, '')
+            return { courseId: cid, classId: c.classId, courseName: c.courseName, teacherName: c.teacherName || '', imageUrl, watching: allOn || wset.has(cid), isRetired: c.isRetired || false, success: st.success, fail: st.fail, healthFail: courseHealth[cid] || 0 }
           })
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: true, schedule }))

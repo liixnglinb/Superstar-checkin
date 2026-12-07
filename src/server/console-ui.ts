@@ -75,7 +75,7 @@ export interface ConsoleStatus {
   webHost?: string
   uptime?: number
   accounts?: Array<{ username: string; name?: string; schoolname?: string; alias?: string }>
-  courses?: Array<{ courseName: string; courseId: number; classId: number }>
+  courses?: Array<{ courseName: string; courseId: number; classId: number; imageUrl?: string; teacherName?: string; isRetired?: boolean }>
   watchCourses?: string[]
   /** 监听总开关：false 时轮询完全停止（控制台「停止监听」按钮的替代物） */
   listening?: boolean
@@ -771,8 +771,13 @@ a{color:var(--brand);text-underline-offset:2px}
 /* ===== 课程表 ===== */
 .watch-bar{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;padding:var(--sp-3) var(--sp-5);font-size:var(--text-sm);color:var(--ink-secondary);border-bottom:1px solid var(--line-dim);line-height:1.7}
 .watch-bar:last-of-type{border-bottom:none}
-.course-name-line{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.course-name-line{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.course-cover{width:46px;height:46px;border-radius:var(--r-sm);background:var(--bg-surface-sub) center/cover no-repeat;border:1px solid var(--line-dim);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;transition:transform var(--dur-base) var(--ease-spring),border-color var(--dur-base) var(--ease-out)}
+.course-row:hover .course-cover{transform:scale(1.06);border-color:var(--line-strong)}
+.course-cover-fallback{font-size:var(--text-base);font-weight:700;color:var(--brand-700)}
+.course-name-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .course-title{font-weight:650;font-size:var(--text-base);color:var(--ink-primary)}
+.course-teacher{font-size:var(--text-xs);color:var(--ink-tertiary)}
 .course-sub-line{display:flex;gap:var(--sp-3);margin-top:4px;flex-wrap:wrap}
 .mono-meta{border:none;background:transparent;padding:0;font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--ink-tertiary);cursor:pointer;transition:color var(--dur-fast) var(--ease-out)}
 .mono-meta:hover{color:var(--brand-600);text-decoration:underline}
@@ -825,8 +830,10 @@ a{color:var(--brand);text-underline-offset:2px}
 .course-card:active{transform:translateY(0) scale(.99)}
 .course-card.watching{border-left:3px solid var(--brand-600)}
 .course-card.retired{opacity:.55;border-left:3px solid var(--ink-tertiary)}
+.course-card-head{display:flex;align-items:center;gap:var(--sp-3);margin-bottom:10px;padding-right:64px}
+.course-card-meta{min-width:0;flex:1}
 .course-card-name{font-size:var(--text-sm);font-weight:650;margin-bottom:4px;line-height:1.35}
-.course-card-teacher{font-size:var(--text-xs);color:var(--ink-tertiary);margin-bottom:10px}
+.course-card-teacher{font-size:var(--text-xs);color:var(--ink-tertiary);margin-bottom:0}
 .course-card-stats{display:flex;gap:var(--sp-3);font-size:var(--text-xs);align-items:center}
 .course-card-stat-ok{color:var(--status-ok-ink);font-weight:650}
 .course-card-stat-fail{color:var(--status-err-ink);font-weight:650}
@@ -3022,7 +3029,10 @@ ${VOYRA_UI_CSS}
         var badge=c.isRetired?'<span class="course-card-badge badge-retired">已结课</span>':(c.watching?'<span class="course-card-badge badge-on">监听中</span>':'<span class="course-card-badge badge-off">已停用</span>')
         var cls='course-card'+(c.watching&&!c.isRetired?' watching':'')+(c.isRetired?' retired':'')
         var note=notes[c.courseId]?'<div class="course-note" title="点击编辑备注">📝 '+esc(notes[c.courseId])+'</div>':''
-        return '<div class="'+cls+'" data-cid="'+esc(c.courseId)+'" data-cname="'+esc(c.courseName)+'">'+badge+'<div class="course-card-name">'+esc(c.courseName)+'</div><div class="course-card-teacher">'+esc(c.teacherName||'未知老师')+'</div>'+note+'<div class="course-card-stats"><span class="course-card-stat-ok">成功 '+(c.success||0)+'</span><span class="course-card-stat-fail">失败 '+(c.fail||0)+'</span><button class="btn btn-secondary btn-sm detail-btn" data-cname="'+esc(c.courseName)+'" style="margin-left:auto">详情</button></div></div>'
+        // 封面：服务端已净化 URL，这里直接内联；没有封面就只显示首字色块
+        var initial=esc((c.courseName||'?').slice(0,1))
+        var cover='<span class="course-cover"'+(c.imageUrl?' style="background-image:url(&quot;'+esc(c.imageUrl)+'&quot;)"':'')+'><span class="course-cover-fallback">'+initial+'</span></span>'
+        return '<div class="'+cls+'" data-cid="'+esc(c.courseId)+'" data-cname="'+esc(c.courseName)+'">'+badge+'<div class="course-card-head">'+cover+'<div class="course-card-meta"><div class="course-card-name">'+esc(c.courseName)+'</div><div class="course-card-teacher">'+esc(c.teacherName||'未知老师')+'</div></div></div>'+note+'<div class="course-card-stats"><span class="course-card-stat-ok">成功 '+(c.success||0)+'</span><span class="course-card-stat-fail">失败 '+(c.fail||0)+'</span><button class="btn btn-secondary btn-sm detail-btn" data-cname="'+esc(c.courseName)+'" style="margin-left:auto">详情</button></div></div>'
       }).join('')
       grid.querySelectorAll('.course-note').forEach(function(el2){
         el2.addEventListener('click',function(e){

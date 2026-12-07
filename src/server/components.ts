@@ -229,7 +229,20 @@ export interface CourseRowCtx {
  * 课程行：状态 Pill 完整语义闭环 + 静音开关（乐观更新由客户端处理）。
  * 技术 ID 收敛为次级可复制标签，释放主视线给「上课时段 / 状态」。
  */
-export function renderCourseRow(course: { courseName: string; courseId: number | string; classId: number | string }, ctx: CourseRowCtx): string {
+/**
+ * 课程封面：背景图 + 首字兜底。
+ * 用背景图而不是 <img>：加载失败时不会露出破图图标，而是自然落回首字；
+ * CSP 不允许内联 onerror，背景图是唯一能做到「失败也好看」的方式。
+ */
+export function renderCourseCover(course: { courseName?: string; imageUrl?: string }): string {
+  const initial = esc((course.courseName || '?').slice(0, 1))
+  // 剥掉会破坏 url() 的字符，防止样式注入（esc() 不转义单引号）
+  const url = String(course.imageUrl || '').trim().replace(/['"()\\]/g, '')
+  const style = url ? ` style="background-image:url('${esc(url)}')"` : ''
+  return `<span class="course-cover"${style}><span class="course-cover-fallback">${initial}</span></span>`
+}
+
+export function renderCourseRow(course: { courseName: string; courseId: number | string; classId: number | string; imageUrl?: string; teacherName?: string }, ctx: CourseRowCtx): string {
   const cid = String(course.courseId)
   let pill: string
   if (!ctx.watching) {
@@ -254,7 +267,13 @@ export function renderCourseRow(course: { courseName: string; courseId: number |
   return `
     <tr class="course-row" data-course-id="${esc(cid)}">
       <td class="col-course-main">
-        <div class="course-name-line"><span class="course-title">${esc(course.courseName)}</span></div>
+        <div class="course-name-line">
+          ${renderCourseCover(course)}
+          <div class="course-name-text">
+            <span class="course-title">${esc(course.courseName)}</span>
+            ${course.teacherName ? `<span class="course-teacher">${esc(course.teacherName)}</span>` : ''}
+          </div>
+        </div>
         <div class="course-sub-line">
           <button type="button" class="mono-meta" data-copy="${esc(cid)}" title="点击复制 CourseID">CID: ${esc(cid)}</button>
           <button type="button" class="mono-meta" data-copy="${esc(String(course.classId))}" title="点击复制 ClassID">班级: ${esc(String(course.classId))}</button>

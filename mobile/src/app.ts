@@ -31,11 +31,6 @@ import {
 import { backupFsSnapshot } from './mobile-fs'
 import { APP_VERSION } from './version'
 import { Capacitor } from '@capacitor/core'
-import { mountWorkspace } from './chat/mount'
-import { tauri } from './chat/platform'
-import { CHAT_STORAGE_KEY } from './chat/store'
-import 'katex/dist/katex.min.css'
-import './chat/styles.css'
 import {
   SLOTS,
   WEEKDAYS,
@@ -183,6 +178,11 @@ function courseColor(id: string): string {
   let h = 0
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
   return COURSE_COLORS[h % COURSE_COLORS.length]
+}
+
+/** 课程封面 URL：剥掉会破坏 CSS url() 的字符，防止样式注入 */
+function coverUrl(u: string): string {
+  return String(u || '').trim().replace(/['"()\\]/g, '')
 }
 
 // —— 演示数据（Web 预览专用）：?demo=full / empty / fail / noclass ——
@@ -614,7 +614,7 @@ function renderCourses(): string {
     return `
     <div class="course-card" data-course-detail="${esc(c.courseId)}" style="--course-c:${courseColor(String(c.courseId))}">
       <div class="course-head">
-        <div class="course-ico">${ICON_BOOK_24}</div>
+        ${c.imageUrl ? `<div class="course-ico is-cover" style="background-image:url('${esc(coverUrl(c.imageUrl))}')"></div>` : `<div class="course-ico">${ICON_BOOK_24}</div>`}
         <div class="course-body">
           <div class="course-name">${esc(c.courseName)}</div>
           <div class="course-sub">${esc(c.teacherName || '')} · ${esc(timeText)}${c.isRetired ? ' · 已结课' : ''}</div>
@@ -1620,7 +1620,7 @@ async function boot(): Promise<void> {
     // 账号与 config.yaml 不动——那是用户数据，绝不能因为启动失败就删掉。
     // 旧 fs 快照改名备份（mobile-fs-v1.bak.<时间戳>），本次用默认配置冷启动。
     try {
-      const keep = new Set([BOOT_KEY, engine.DIAG_KEY, CHAT_STORAGE_KEY])
+      const keep = new Set([BOOT_KEY, engine.DIAG_KEY])
       const keys: string[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
@@ -1688,9 +1688,6 @@ async function boot(): Promise<void> {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  const chat = document.getElementById('chat-workspace')!
-  const original = document.getElementById('app')!
-  const showChat = () => { original.hidden = true; chat.hidden = false }
   let bootTask: Promise<void> | undefined
   const startCourses = () => {
     bootTask ??= import('./engine').then(module => {
@@ -1703,25 +1700,6 @@ document.addEventListener('DOMContentLoaded', () => {
     })
     return bootTask
   }
-  const showCourses = () => {
-    chat.hidden = true
-    original.hidden = false
-    tab = 'courses'
-    document.querySelectorAll('.tab').forEach(button =>
-      button.classList.toggle('active', (button as HTMLElement).dataset['tab'] === 'courses'))
-    if (engine) render()
-    else void startCourses()
-  }
-  const syncTheme = (next: string) => {
-    if (next === 'light' || next === 'dark' || next === 'system') {
-      themeMode = next
-      applyTheme()
-    }
-  }
-  document.getElementById('open-workspace')?.addEventListener('click', showChat)
-  mountWorkspace(showCourses, syncTheme)
-  const params = new URLSearchParams(location.search)
-  if (tauri || (!params.has('demo') && params.get('view') !== 'courses')) showChat()
-  else void startCourses()
-  if (!tauri && Capacitor.isNativePlatform()) void startCourses()
+  // 打开就是签到主界面：课程 / 课表 / 扫码 / 我的，签到是核心功能
+  void startCourses()
 })

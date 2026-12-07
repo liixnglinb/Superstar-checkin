@@ -10,21 +10,12 @@ import * as fs from 'node:fs'
 import * as crypto from 'node:crypto'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
-import { parseEnv } from 'node:util'
 import { getAliases } from './aliases.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = path.resolve(root, '..')
 
 const outdir = path.join(root, 'www')
-const envFile = path.join(root, '.env')
-const localEnv = fs.existsSync(envFile) ? parseEnv(fs.readFileSync(envFile, 'utf-8')) : {}
-const aiDefaults = {}
-for (const name of ['AI_PROVIDER', 'AI_OPENAI_BASE_URL', 'AI_OPENAI_MODEL', 'AI_GEMINI_BASE_URL', 'AI_GEMINI_MODEL']) {
-  const value = process.env[name] ?? localEnv[name]
-  if (value) aiDefaults[name] = value
-}
 fs.mkdirSync(outdir, { recursive: true })
 
 // 并发防呆：node --test 并行跑多个测试文件时，mobile-web-boot /
@@ -89,7 +80,6 @@ const result = await esbuild.build({
   // 会在模块顶层崩掉，见 shims/process-inject.ts
   inject: [path.join(root, 'src', 'shims', 'process-inject.ts')],
   define: {
-    __WORKSPACE_AI_DEFAULTS__: JSON.stringify(aiDefaults),
     __dirname: '"/app-data"',
     'process.env.NODE_ENV': '"production"',
   },
@@ -102,12 +92,6 @@ const knownVendorWarning = warning =>
   /(?:^|[\\/])Easemob-chat-3\.6\.3\.js$/.test(warning.location?.file ?? '')
 const warnings = result.warnings.filter(warning => !knownVendorWarning(warning))
 for (const warning of await esbuild.formatMessages(warnings, { kind: 'warning' })) console.warn(warning)
-
-const tailwind = spawnSync(process.execPath, [
-  path.join(root, 'node_modules/@tailwindcss/cli/dist/index.mjs'),
-  '-i', path.join(root, 'src/chat/tailwind.css'), '-o', path.join(outdir, 'chat-utilities.css'), '--minify',
-], { cwd: root, stdio: 'inherit' })
-if (tailwind.status !== 0) throw tailwind.error ?? new Error('Tailwind 构建失败')
 
 const meta = result.metafile
 const bytes = Object.values(meta.outputs).reduce((n, o) => n + o.bytes, 0)

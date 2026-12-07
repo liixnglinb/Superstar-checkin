@@ -62,8 +62,7 @@
     "sync": "npx cap sync",
     "typecheck": "tsc --noEmit",
     "dev": "node scripts/serve-web.mjs",
-    "build": "npm run typecheck && npm run build:web",
-    "test:chat": "node --import tsx --test tests/chat.test.ts"
+    "build": "npm run typecheck && npm run build:web"
   },
   "version": "3.15.0"
 }

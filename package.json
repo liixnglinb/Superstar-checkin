@@ -15,8 +15,6 @@
     "pack": "node build-sea.js",
     "dev:web": "npm --prefix mobile run dev",
     "build:web": "npm --prefix mobile run build",
-    "tauri": "tauri",
-    "build:windows": "tauri build",
     "sync:mobile": "npm --prefix mobile run build && npm --prefix mobile run sync"
   },
   "keywords": [

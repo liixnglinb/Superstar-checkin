@@ -359,6 +359,8 @@ input[data-watch]:checked::after, #set-drift:checked::after { transform: transla
 .course-ico { width: 40px; height: 40px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center;
   background: var(--course-c, var(--brand)); color: #fff; box-shadow: 0 4px 12px -6px var(--course-c, var(--brand)); }
 .course-ico svg { width: 24px; height: 24px; }
+/* 课程封面：接口给了 imageUrl 就用真实封面，没有才回落成色块图标 */
+.course-ico.is-cover { background-color: var(--bg-surface-sub); background-size: cover; background-position: center; background-repeat: no-repeat; box-shadow: none; border: 1px solid var(--line-dim); }
 .course-body { flex: 1; min-width: 0; }
 .course-name { font-size: var(--text-md); font-weight: 600; line-height: 1.45; overflow-wrap: break-word; }
 .course-sub { font-size: var(--text-sm); color: var(--ink-secondary); margin-top: 2px; line-height: 1.5; overflow-wrap: break-word; }
