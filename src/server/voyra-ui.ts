@@ -1,91 +1,99 @@
 /**
- * Voyra UI foundation v3 · 学习通自动签到专属设计系统
+ * Voyra UI foundation v4 · 学习通自动签到专属设计系统
  *
- * 定位：深空工作台（Deep Desk）—— 中性近黑画布 + 发丝线卡片 + 侧栏三段式 + 页头四要素，
- * 使用低饱和蓝灰作为强调色。契约见主仓库 D:/Voyra 个人网站/docs/voyra-suite-design-language.md
- * （Voyra 套件设计语言 v1），本文件落地该契约的「学习通自动签到」一份：
- * 中性色阶 / 字阶 / 间距 / 圆角 / 动效沿用统一规范，强调色按本软件独立维护。
- *
- * 说明（Voyra 个人网站说明 §2.7，2026-10-03）：五款软件自 2026-10-03 起不再共用任何 UI 源文件或生成副本，
- * 每款软件的设计系统由各自仓库独立维护。本文件即本软件自己的唯一 UI 数值来源，
- * 不再是任何源的副本；是否改名 / 内联由本软件自行决定。
+ * 定位：青绿工作台（Tactile Desk）—— 四层表面（画布 / 卡片 / 悬浮 / 浮层）+ 品牌青绿强调色，
+ * 深色为默认档。与移动端（mobile/src/styles.css）共用同一套色相、字阶、圆角与动效曲线，
+ * 三端（Windows / Android / iOS）视觉语言保持一致。
  *
  * 本文件只承载三样东西：
- *   1. 完整 Design Tokens（深浅双模，深色为默认档）——色彩 / 字阶 / 间距 / 圆角 / 阴影 / 动效；
- *   2. 无障碍基础层——focus-visible 默认、reduced-motion、sr-only；
+ *   1. 完整 Design Tokens（深浅双模）—— 色彩 / 字阶 / 行高 / 间距 / 圆角 / 阴影 / 动效 / 层级 / 模糊；
+ *   2. 无障碍基础层 —— focus-visible 默认、reduced-motion、sr-only、滚动条与选区主题化；
  *   3. 模态框无障碍契约脚本（聚焦管理 / Esc 关闭 / Tab 循环）。
  * 组件样式一律写在 console-ui.ts 里，使用这里的 Token，不再有第二份数值。
  *
- * 对比度（按套件规范 §3 核算，WCAG AA）：正文 ≥ 4.5:1、图形 ≥ 3:1；
- * 弱文字档（--ink-tertiary）是核算后刚好过线的值，不许再降。
+ * 对比度（WCAG AA）：正文 ≥ 4.5:1、图形 ≥ 3:1；弱文字档（--ink-tertiary）是核算后刚好过线的值，不许再降。
+ * 语义色约束：--status-*-dot 是低对比度色，只用于圆点 / 描边 / 进度条 / SVG 填充，不承载文字；
+ * 需要给文字着色时一律用对应的 --status-*-ink。
  */
 
 export const VOYRA_UI_CSS = `/* ============================================================
-   Voyra UI foundation v3 · Design Tokens（深空工作台 Deep Desk）
+   Voyra UI foundation v4 · Design Tokens（青绿工作台 Tactile Desk）
    默认深色档由 <html data-theme="dark"> + initTheme() 落定（见 console-ui.ts）
    ============================================================ */
 :root {
-  /* ================= 色彩体系（浅色档 · 对等档，不是深色的反转） ================= */
-  --bg-canvas: #F2F6F5;       /* 画布底色 */
-  --bg-surface: #FFFFFF;      /* 一级卡片/面板/侧栏 */
-  --bg-surface-sub: #EDF1F3;  /* 二级沉底背景/输入框未聚焦底色 */
-  --bg-surface-hover: #E6EBEE;/* 悬停提亮 */
+  /* ================= 表面四层（画布 → 卡片 → 悬浮 → 浮层） ================= */
+  --bg-canvas: #F0F4F3;        /* 应用画布 */
+  --bg-surface: #FFFFFF;       /* 一级卡片 / 面板 / 侧栏 */
+  --bg-surface-sub: #F4F7F6;   /* 卡内沉底 / 表头 / 输入框未聚焦底色 */
+  --bg-surface-hover: #E9EFED; /* 悬停 / 按压提亮 */
+  --bg-raised: #FFFFFF;        /* 悬浮卡片 / 下拉 / 浮出条 */
+  --bg-glass: rgba(255, 255, 255, 0.78); /* 毛玻璃条（页头吸顶） */
+  --bg-overlay: rgba(14, 22, 20, 0.46);  /* 浮层遮罩 */
 
-  --ink-primary: #18181B;    /* 主文字 */
-  --ink-secondary: #55565C;  /* 次级文本 */
-  --ink-tertiary: #676C73;   /* 弱化文本/元信息，兼顾浅色面板上的可读性 */
-  --ink-inverse: #FFFFFF;    /* 反白文字 */
+  /* ================= 文字 ================= */
+  --ink-primary: #14181A;      /* 主文字 */
+  --ink-secondary: #4A5257;    /* 次级文本 */
+  --ink-tertiary: #6B7479;     /* 弱化文本 / 元信息（浅色面板上刚好过 AA） */
+  --ink-inverse: #FFFFFF;      /* 反白文字 */
 
-  --line-dim: #E3E3E7;       /* 发丝线（分区） */
-  --line-strong: #D4D4D9;    /* 结构描边/输入框外边框 */
-  --line-focus: rgba(24, 24, 27, 0.55);   /* 键盘聚焦描边 */
-  --ring-focus: 0 0 0 2px rgba(24, 24, 27, 0.55);  /* 焦点环：2px 实边 */
+  /* ================= 线与焦点 ================= */
+  --line-dim: #E2E7E5;         /* 发丝线（分区） */
+  --line-strong: #D0D8D5;      /* 结构描边 / 输入框外边框 */
+  --line-focus: rgba(25, 100, 84, 0.6);
+  --ring-focus: 0 0 0 3px rgba(25, 100, 84, 0.2);
 
-  /* 青绿色强调色用于导航、选中状态和主要控件。 */
+  /* ================= 品牌青绿（与移动端同色相） ================= */
   --brand-50: #ECF6F4;
   --brand-100: #DCEFEA;
+  --brand-200: #BFE3DA;
   --brand-500: #237363;
   --brand-600: #196454;
   --brand-700: #174E44;
+  --brand-btn: #196454;        /* 主按钮底（白字对比度达标） */
+  --brand-btn-hover: #1E7562;
+  --brand-soft: #DCEFEA;       /* 选中态柔和底（药丸 / 激活行） */
+  --brand-glow: 0 6px 20px -8px rgba(25, 100, 84, 0.55);
 
-  /* 语义色（仅用于状态与警告）。
-     无障碍约束（Voyra 说明 §0.9 第 3 条）：-dot 系列是低对比度色，只可用于
-     色块 / 描边 / 圆点 / 图标 / SVG 填充，**不承载小字**；
-     需要给文字着色时一律用对应的 -ink（深色高对比，如 #065F46 / #92400E）。 */
-  --status-ok-bg: #EDFDF5;
+  /* ================= 语义色（仅用于状态与警告） ================= */
+  --status-ok-bg: #EBFBF3;
   --status-ok-line: #A7F3D0;
   --status-ok-ink: #065F46;
   --status-ok-dot: #10B981;
 
-  --status-warn-bg: #FFFBEB;
+  --status-warn-bg: #FFF9E8;
   --status-warn-line: #FDE68A;
   --status-warn-ink: #92400E;
   --status-warn-dot: #F59E0B;
 
-  --status-err-bg: #FEF2F2;
+  --status-err-bg: #FEF1F1;
   --status-err-line: #FECACA;
   --status-err-ink: #991B1B;
   --status-err-dot: #EF4444;
 
-  --status-idle-bg: #F5F5F4;
-  --status-idle-line: #E7E5E4;
-  --status-idle-ink: #69635E;
-  --status-idle-dot: #A8A29E;
+  --status-idle-bg: #F4F5F4;
+  --status-idle-line: #E5E7E6;
+  --status-idle-ink: #646B70;
+  --status-idle-dot: #A3A9AD;
 
-  /* ================= 字阶体系（套件规范 §3.3：8 档，不造第 9 档） ================= */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* ================= 字阶（9 档，含统计大数字） ================= */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --text-2xs: 11px;   /* 元信息 */
-  --text-xs: 12px;    /* 卡标题辅助/标签 */
+  --text-xs: 12px;    /* 标签 / 辅助 */
   --text-sm: 13px;    /* 正文 */
   --text-base: 14px;  /* 卡标题 */
   --text-md: 16px;
   --text-lg: 20px;    /* 页标题 */
   --text-xl: 24px;    /* 统计数字 */
-  --text-2xl: 28px;
+  --text-2xl: 30px;
+  --text-3xl: 36px;
 
-  /* ================= 间距系统（套件规范 §3.3） ================= */
+  --lh-tight: 1.2;
+  --lh-base: 1.55;
+  --lh-loose: 1.75;
+
+  /* ================= 间距（4 的倍数） ================= */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -94,80 +102,102 @@ export const VOYRA_UI_CSS = `/* ================================================
   --sp-6: 24px;
   --sp-8: 32px;
   --sp-10: 40px;
+  --sp-12: 48px;
 
-  /* ================= 圆角体系（控件8 / 卡12 / 浮层16 / 胶囊999） ================= */
-  --r-xs: 8px;    /* 控件 */
-  --r-sm: 8px;    /* 控件 */
-  --r-md: 12px;   /* 卡片/卡内沉底 */
-  --r-lg: 12px;   /* 卡片 */
-  --r-xl: 16px;   /* 浮层（弹窗/抽屉/浮出卡片） */
-  --r-full: 999px;/* 胶囊 */
+  /* ================= 圆角（控件 8 / 卡 16 / 浮层 20 / 胶囊 999） ================= */
+  --r-xs: 8px;
+  --r-sm: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-full: 999px;
 
-  /* ================= 阴影体系（仅浮层允许阴影 + 1px 结构线；卡片只靠发丝线） ================= */
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.05), 0 3px 8px rgba(24, 24, 27, 0.03);
-  --shadow-md: 0 2px 6px rgba(24, 24, 27, 0.05), 0 8px 24px -12px rgba(24, 24, 27, 0.16);
-  --shadow-lg: 0 3px 10px rgba(24, 24, 27, 0.06), 0 16px 40px -12px rgba(24, 24, 27, 0.20);
-  --shadow-modal: 0 3px 12px rgba(24, 24, 27, 0.07), 0 24px 60px -12px rgba(24, 24, 27, 0.22), 0 0 0 1px #D4D4D9;
+  /* ================= 阴影（卡片极轻、浮层明显） ================= */
+  --shadow-card: 0 1px 2px rgba(16, 24, 22, 0.04), 0 1px 1px rgba(16, 24, 22, 0.03);
+  --shadow-sm: 0 1px 2px rgba(16, 24, 22, 0.06), 0 4px 10px -4px rgba(16, 24, 22, 0.08);
+  --shadow-md: 0 2px 6px rgba(16, 24, 22, 0.06), 0 10px 26px -12px rgba(16, 24, 22, 0.18);
+  --shadow-lg: 0 4px 12px rgba(16, 24, 22, 0.08), 0 20px 44px -14px rgba(16, 24, 22, 0.24);
+  --shadow-modal: 0 6px 16px rgba(16, 24, 22, 0.10), 0 32px 64px -16px rgba(16, 24, 22, 0.30), 0 0 0 1px rgba(16, 24, 22, 0.06);
 
-  /* ================= 动效时长与曲线（120 状态 / 180 入场显隐 / 240 浮层） ================= */
-  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  /* ================= 动效（时长 + 曲线） ================= */
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-emph: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur-fast: 120ms;
   --dur-base: 180ms;
   --dur-slow: 240ms;
+  --dur-slower: 360ms;
+
+  /* ================= 层级与模糊 ================= */
+  --z-sticky: 20;
+  --z-nav: 60;
+  --z-fab: 70;
+  --z-mask: 990;
+  --z-modal: 1000;
+  --z-toast: 1400;
+  --blur-sm: 6px;
+  --blur-md: 14px;
 
   color-scheme: light;
 }
 
 /* ================= 深色档（默认主题 · 旗舰档） ================= */
 [data-theme="dark"] {
-  --bg-canvas: #10151B;      /* 应用画布：蓝灰近黑 */
-  --bg-surface: #171E25;     /* 卡片/面板/侧栏 */
-  --bg-surface-sub: #202932; /* 卡内沉底、输入框、表头 */
-  --bg-surface-hover: #2A3540;/* 悬停/按压提亮 */
+  --bg-canvas: #0E1316;        /* 应用画布：近黑带一点青 */
+  --bg-surface: #151C20;       /* 卡片 / 面板 / 侧栏 */
+  --bg-surface-sub: #1C252A;   /* 卡内沉底、输入框、表头 */
+  --bg-surface-hover: #243037; /* 悬停 / 按压提亮 */
+  --bg-raised: #1B2429;        /* 悬浮卡片 / 下拉 */
+  --bg-glass: rgba(21, 28, 32, 0.78);
+  --bg-overlay: rgba(4, 8, 8, 0.58);
 
-  --ink-primary: #F4F4F5;    /* 主文字（15.8:1 on canvas） */
-  --ink-secondary: #A7AAB1;  /* 次文字（8.5:1） */
-  --ink-tertiary: #9BA8B2;   /* 弱文字/元信息 */
-  --ink-inverse: #0B0B0E;    /* 实心面上的反相文字 */
+  --ink-primary: #F2F5F4;      /* 主文字 */
+  --ink-secondary: #A9B2B6;    /* 次文字 */
+  --ink-tertiary: #8D999E;     /* 弱文字 / 元信息 */
+  --ink-inverse: #0A0F0E;      /* 实心面上的反相文字 */
 
-  --line-dim: rgba(255, 255, 255, 0.07);     /* 发丝线（分区） */
-  --line-strong: rgba(255, 255, 255, 0.13);  /* 输入框/结构描边 */
-  --line-focus: rgba(255, 255, 255, 0.55);
-  --ring-focus: 0 0 0 2px rgba(255, 255, 255, 0.55);
+  --line-dim: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --line-focus: rgba(128, 206, 185, 0.7);
+  --ring-focus: 0 0 0 3px rgba(128, 206, 185, 0.24);
 
-  --brand-50: #182D2D;
-  --brand-100: #213D3C;
+  --brand-50: #16292A;
+  --brand-100: #1D3837;
+  --brand-200: #234744;
   --brand-500: #93DCC9;
   --brand-600: #80CEB9;
   --brand-700: #B6EADD;
+  --brand-btn: #80CEB9;
+  --brand-btn-hover: #93DCC9;
+  --brand-soft: #1D3837;
+  --brand-glow: 0 6px 22px -8px rgba(128, 206, 185, 0.45);
 
-  /* 语义底色降彩度：深色模式下高彩度的橙/绿/红底会把整块面板照成"发光"，
-     这里只保留可辨识的色相倾向，状态本身由 -dot / -ink 承担。 */
-  --status-ok-bg: #16241E;
-  --status-ok-line: #2E463C;
+  --status-ok-bg: #14241E;
+  --status-ok-line: #2C463B;
   --status-ok-ink: #6EE7B7;
   --status-ok-dot: #34D399;
 
-  --status-warn-bg: #26201A;
+  --status-warn-bg: #251F18;
   --status-warn-line: #4A3A26;
   --status-warn-ink: #FCD34D;
   --status-warn-dot: #FBBF24;
 
-  --status-err-bg: #271918;
+  --status-err-bg: #261817;
   --status-err-line: #4A2C29;
   --status-err-ink: #FCA5A5;
   --status-err-dot: #F87171;
 
-  --status-idle-bg: #292524;
-  --status-idle-line: #44403C;
-  --status-idle-ink: #A8A29E;
-  --status-idle-dot: #78716C;
+  --status-idle-bg: #22272A;
+  --status-idle-line: #3A4246;
+  --status-idle-ink: #A3ABB0;
+  --status-idle-dot: #6F797E;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 3px 8px rgba(0, 0, 0, 0.15);
-  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.22), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 3px 10px rgba(0, 0, 0, 0.25), 0 16px 40px -12px rgba(0, 0, 0, 0.60);
-  --shadow-modal: 0 3px 12px rgba(0, 0, 0, 0.30), 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.13);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30), 0 1px 1px rgba(0, 0, 0, 0.20);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 10px -4px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.35), 0 10px 26px -12px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.40), 0 20px 44px -14px rgba(0, 0, 0, 0.70);
+  --shadow-modal: 0 6px 16px rgba(0, 0, 0, 0.45), 0 32px 64px -16px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.10);
 
   color-scheme: dark;
 }
@@ -177,9 +207,17 @@ export const VOYRA_UI_CSS = `/* ================================================
    ============================================================ */
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
 
-/* 键盘焦点可见：2px 实边聚焦环；鼠标点击不显示（:focus-visible 语义） */
+body {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+/* 键盘焦点可见：品牌色聚焦环；鼠标点击不显示（:focus-visible 语义） */
 :focus-visible {
   outline: 2px solid var(--line-focus);
   outline-offset: 2px;
@@ -196,17 +234,36 @@ html { -webkit-text-size-adjust: 100%; }
 }
 
 /* 文本选择与滚动条主题化（Chromium） */
-::selection { background: rgba(87, 129, 160, 0.25); }
+::selection { background: var(--brand-200); color: var(--ink-primary); }
 
-/* 统一滚动条：与画布同族，弱化存在感 */
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border-radius: var(--r-full);
   border: 2px solid var(--bg-canvas);
+  transition: background var(--dur-fast) var(--ease-out);
 }
 *::-webkit-scrollbar-thumb:hover { background: var(--ink-tertiary); }
+
+/* ============================================================
+   骨架屏：异步区域加载中的占位（shimmer 走 transform，不触发重排）
+   ============================================================ */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-surface-sub);
+  border-radius: var(--r-sm);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  animation: skeletonShimmer 1.4s var(--ease-in-out) infinite;
+}
+@keyframes skeletonShimmer { to { transform: translateX(100%); } }
 
 /* ============================================================
    动效规范：强制遵循 prefers-reduced-motion（降为 0.01ms，
