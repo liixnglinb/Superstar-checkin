@@ -91,6 +91,18 @@ test('重设计：靛蓝 token 与课程配色', () => {
   assert.ok(!out.js.includes('立即扫描'), 'bundle 里还有「立即扫描」（应用内自动签到流程没拆掉）')
 })
 
+test('回归：登录态缺失与通知刷屏（2026-12-07 手机通知栏被「签到异常」刷屏）', () => {
+  // 没有可用 cookie 时：只提醒一次、不重试，并后台尝试恢复登录态
+  assert.ok(out.js.includes('本地没有可用登录态'), 'bundle 里没有登录态缺失的保护逻辑')
+  assert.ok(out.js.includes('需要重新登录'), 'bundle 里没有「需要重新登录」提醒')
+  // 通知节流：同一条 10 分钟内不重复、异常类限流、同一 aid 只提醒一次
+  assert.ok(out.js.includes('NOTIFY_DEDUPE_MS'), 'bundle 里没有通知去重窗口')
+  assert.ok(out.js.includes('ABNORMAL_MAX_PER_WINDOW'), 'bundle 里没有异常通知限流')
+  assert.ok(out.js.includes('notifiedAids'), 'bundle 里没有按 aid 去重')
+  // 启动与运行时新增账号都要把 cookie 灌进本地存储（getMeta 读 storage，不读 config）
+  assert.ok(out.js.includes('registerSession'), 'bundle 里没有把 cookie 灌进本地存储的逻辑')
+})
+
 test('重设计：带连字符的 data-* 属性必须用 getAttribute 读（dataset 驼峰陷阱回归）', () => {
   // 2026-12-07 交互验证发现：el.dataset['del-loc'] 在浏览器里是 undefined
   // （dataset 只认驼峰名 delLoc），导致 beta.4 的删除账号/位置、预设编辑、

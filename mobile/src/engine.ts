@@ -329,8 +329,32 @@ export function saveConfig(): void {
   writeFileSync(CONFIG_FILE, YAML.stringify(config))
 }
 
+/** 通知节流：同一条 10 分钟内不重复；「异常」类通知 10 分钟内最多 3 条（防止刷屏） */
+const NOTIFY_DEDUPE_MS = 10 * 60 * 1000
+const ABNORMAL_MAX_PER_WINDOW = 3
+const notifiedBodies = new Map<string, number>()
+const abnormalTimes: number[] = []
+/** 已经提醒过的 aid：同一个活动失败多次（含重试）只提醒一次 */
+const notifiedAids = new Set<string>()
+/** 「本地没有登录态」这条提醒的最近时间：系统性问题只提醒一次 */
+let noCookieNotifiedAt = 0
+
 async function notify(title: string, body: string): Promise<void> {
   if (!notifGranted) return
+  const now = Date.now()
+  const key = `${title}|${body}`
+  const last = notifiedBodies.get(key)
+  if (last && now - last < NOTIFY_DEDUPE_MS) return
+  if (title.includes('异常')) {
+    while (abnormalTimes.length && now - abnormalTimes[0] > NOTIFY_DEDUPE_MS) abnormalTimes.shift()
+    if (abnormalTimes.length >= ABNORMAL_MAX_PER_WINDOW) return
+    abnormalTimes.push(now)
+  }
+  notifiedBodies.set(key, now)
+  if (notifiedBodies.size > 200) {
+    const oldest = notifiedBodies.keys().next().value
+    if (oldest) notifiedBodies.delete(oldest)
+  }
   try {
     await LocalNotifications.schedule({
       notifications: [{ title, body, id: Math.floor(Math.random() * 100000) }],
@@ -376,6 +400,19 @@ async function processActivity(
 
   try {
     const metas = getConfiguredMetas()
+    if (!metas.length) {
+      // 本地没有可用登录态（storage 里没有 cookie）：这是系统性问题，不是某个活动的问题。
+      // 只提醒一次、不重试（否则每条 IM 消息都会各弹一条「签到异常」），并后台尝试恢复登录态。
+      if (Date.now() - noCookieNotifiedAt > NOTIFY_DEDUPE_MS) {
+        noCookieNotifiedAt = Date.now()
+        pushLog('本地没有可用登录态（cookie），已暂停处理签到并尝试重新登录')
+        void notify('需要重新登录', '本地登录态未就绪，正在尝试重新登录；若仍失败请到「我的」重新添加账号')
+        void refreshAllCookies().catch(() => {
+          /* 恢复失败：下一条活动会再触发一次（受 10 分钟节流保护） */
+        })
+      }
+      return []
+    }
     let checkinInfo: Awaited<ReturnType<typeof CheckinEngine.getDetail>> | null = null
     let detailError: Error | null = null
     for (const meta of metas) {
@@ -437,7 +474,12 @@ async function processActivity(
     return results
   } catch (e: any) {
     pushLog(`处理签到失败: ${e.message}`)
-    await notify('签到异常', `${courseName} aid:${aid}\n${e.message}`)
+    // 同一个活动失败多次（含重试）只提醒一次
+    if (!notifiedAids.has(aid)) {
+      notifiedAids.add(aid)
+      if (notifiedAids.size > 500) notifiedAids.clear()
+      await notify('签到异常', `${courseName} aid:${aid}\n${e.message}`)
+    }
     allowRetryOnFailure(aid)
     emit()
     return []
@@ -682,6 +724,16 @@ export async function addAccount(username: string, password: string): Promise<st
   saveConfig()
   // 重建 AccountManager（它持有启动时传入的数组快照）
   accountManager = new AccountManager(config.accounts)
+  // 新账号的 cookie 必须同时写进本地存储：getMeta() 读 storage，不写的话
+  // 签到会全部以「无法读取签到详情」失败（要等下次重启才恢复）。
+  accountManager.registerSession(
+    username,
+    cookie,
+    uid,
+    fid,
+    (info as any).name || username,
+    (info as any).schoolname || '',
+  )
   handler = new CheckinHandler(config, accountManager)
   pushLog(`账号已添加：${info.name}（${info.schoolname || '未知学校'}）`)
   await refreshCourses()
@@ -921,6 +973,21 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
     initLocationStore(DATA_DIR)
 
     accountManager = new AccountManager(config!.accounts)
+    // config.yaml 里的 cookie 必须灌进本地存储：getMeta() 读的是 storage（superstar-data.json）
+    // 而不是 config，不灌的话 getConfiguredMetas() 为空，每条签到都会以「无法读取签到详情」
+    // 失败并各弹一条通知（2026-12-07 实测：手机通知栏被「签到异常」刷屏）。
+    for (const a of config!.accounts) {
+      if (a.cookie && !accountManager.getMeta(a.username).cookie) {
+        accountManager.registerSession(
+          a.username,
+          a.cookie,
+          a.uid || 0,
+          a.fid || 0,
+          (a as any).name || a.username,
+          (a as any).schoolname || '',
+        )
+      }
+    }
     handler = new CheckinHandler(config!, accountManager)
     recordDiag('local-engine', `${Date.now() - tEng}ms ok`)
     setBootStep('local-engine', 'done')
