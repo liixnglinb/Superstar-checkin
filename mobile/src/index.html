@@ -19,12 +19,13 @@
 <body>
 <div id="app">
   <header class="appbar">
-    <div class="appbar-title" id="appbar-title">学习通自动签到</div>
+    <div class="appbar-title" id="appbar-title"><div class="skel skel-appbar-title"></div></div>
     <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">正在准备…</span></div>
   </header>
   <!-- 首屏骨架：JS 加载完成前就长这样，不是一片黑；按新首页结构（148px Hero + 两张小卡） -->
   <main id="page">
-    <div class="skel skel-hero"></div>
+    <div class="skel-hero"><div class="skel skel-hero-title"></div><div class="skel skel-hero-sub"></div><div class="skel-hero-chips"><span class="skel skel-chip"></span><span class="skel skel-chip"></span><span class="skel skel-chip"></span></div></div>
+    <div class="skel skel-btn"></div>
     <div class="card">
       <div class="skel skel-title"></div>
       <div class="skel skel-line"></div>
@@ -35,6 +36,7 @@
       <div class="skel skel-line"></div>
       <div class="skel skel-line" style="width:85%"></div>
     </div>
+    <div class="skel skel-line page-foot" style="width:45%"></div>
   </main>
   <nav class="tabbar">
     <button data-tab="sign" class="tab active">

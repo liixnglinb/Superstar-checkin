@@ -69,18 +69,24 @@ let buildMeta: { version?: string; builtAt?: string; appJsHash?: string; bundleB
 
 /** 空状态图标：64px 线性 SVG（不许用 ✓/○ 字符凑合） */
 const ICON_EMPTY_HISTORY =
-  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22h40l-3.5 24a4 4 0 0 1-4 3.5h-25a4 4 0 0 1-4-3.5z"/><path d="M12 22l5.5-8h29l5.5 8"/><path d="M26 32h12"/></svg>'
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22h40l-3.5 24a4 4 0 0 1-4 3.5h-25a4 4 0 0 1-4-3.5z"/><path d="M12 22l5.5-8h29l5.5 8"/><path d="M26 32h12"/></svg>'
 const ICON_EMPTY_COURSES =
-  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M32 14c-5-4-13-5-19-3v38c6-2 14-1 19 3 5-4 13-5 19-3V11c-6-2-14-1-19 3z"/><path d="M32 14v38"/></svg>'
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M32 14c-5-4-13-5-19-3v38c6-2 14-1 19 3 5-4 13-5 19-3V11c-6-2-14-1-19 3z"/><path d="M32 14v38"/></svg>'
 // 重设计新增：今日无课（日历）、加载失败（断线）、课程图标、扫码框、定位针
 const ICON_EMPTY_CALENDAR =
-  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="12" width="44" height="42" rx="4"/><path d="M10 24h44M20 8v8M44 8v8"/><path d="M24 34l6 6 10-12"/></svg>'
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="12" width="44" height="42" rx="4"/><path d="M10 24h44M20 8v8M44 8v8"/><path d="M24 34l6 6 10-12"/></svg>'
 const ICON_EMPTY_OFFLINE =
-  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 24a28 28 0 0 1 40 0"/><path d="M20 32a16 16 0 0 1 24 0"/><circle cx="32" cy="42" r="3"/><path d="M8 8l48 48"/></svg>'
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 24a28 28 0 0 1 40 0"/><path d="M20 32a16 16 0 0 1 24 0"/><circle cx="32" cy="42" r="3"/><path d="M8 8l48 48"/></svg>'
 const ICON_BOOK_24 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8 4.5 5.5 5v13c2.5-.5 5 0 6.5 1.5 1.5-1.5 4-2 6.5-1.5V5c-2.5-.5-5 0-6.5 1.5z"/><path d="M12 6.5v13"/></svg>'
 const ICON_SCAN =
   '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 14V8a2 2 0 0 1 2-2h6M34 6h6a2 2 0 0 1 2 2v6M42 34v6a2 2 0 0 1-2 2h-6M14 42H8a2 2 0 0 1-2-2v-6"/><rect x="18" y="18" width="12" height="12" rx="2"/></svg>'
+const ICON_CLOSE_24 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+const ICON_CHEV_16 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>'
+const ICON_USER_24 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>'
 const ICON_PIN =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;vertical-align:-2px"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>'
 /** 正在设置预设位置的课程（课程详情弹层内表单用） */
@@ -249,7 +255,7 @@ function renderBoot(): string {
   const prog = engine.getBootProgress()
   const icon: Record<string, string> = { done: '✓', error: '!', active: '', pending: '' }
   return `
-  ${slowBoot ? `<div class="warn-box">启动缓慢，仍在尝试…（已超过 8 秒）本地数据好了就能用；如果一直卡在这里，点下面「重试启动」，或等 30 秒看门狗给结论。</div>` : ''}
+  ${slowBoot ? `<div class="warn-box"><b>启动缓慢，仍在尝试…</b>（已超过 8 秒）本地数据好了就能用；如果一直卡在这里，点下面「重试启动」，或等 30 秒看门狗给结论。</div>` : ''}
   ${renderBootWarnings()}
   <div class="card">
     <h3>正在启动</h3>
@@ -260,11 +266,13 @@ function renderBoot(): string {
       </div>`).join('')}
     ${prog.error ? `<div class="danger-box" style="margin-top:12px">${esc(prog.error)}</div>
     <button class="btn btn-primary btn-block" id="btn-boot-retry">重试启动</button>` : ''}
-    <p>本地数据好了就能用；登录检查、拉课程、起监听在后台继续，哪步失败会在这里标出来，不用干等。</p>
+    <div class="note-card">本地数据好了就能用；登录检查、拉课程、起监听在后台继续，哪步失败会在这里标出来，不用干等。</div>
   </div>
-  <div class="skel skel-hero"></div>
+  <div class="skel-hero"><div class="skel skel-hero-title"></div><div class="skel skel-hero-sub"></div><div class="skel-hero-chips"><span class="skel skel-chip"></span><span class="skel skel-chip"></span><span class="skel skel-chip"></span></div></div>
+  <div class="skel skel-btn"></div>
   <div class="card"><div class="skel skel-title"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:70%"></div></div>
-  <div class="card"><div class="skel skel-title"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:85%"></div></div>`
+  <div class="card"><div class="skel skel-title"></div><div class="skel skel-line"></div><div class="skel skel-line" style="width:85%"></div></div>
+  <div class="skel skel-line page-foot" style="width:45%"></div>`
 }
 
 function renderFatal(): string {
@@ -273,9 +281,9 @@ function renderFatal(): string {
     <h3>启动失败</h3>
     <div class="empty" style="padding:12px 16px 4px">${ICON_EMPTY_OFFLINE}</div>
     <div class="danger-box">${esc(fatalError || '未知错误')}</div>
-    <p>这不是“一直启动中”：App 明确知道自己卡住了。常见原因：系统 WebView 太旧、存储被清理后首次初始化异常。点下面重试，或进安全模式（清理可疑缓存、旧数据会先备份，不删除账号）。</p>
+    <div class="note-card">这不是“一直启动中”：App 明确知道自己卡住了。常见原因：系统 WebView 太旧、存储被清理后首次初始化异常。点下面重试，或进安全模式（清理可疑缓存、旧数据会先备份，不删除账号）。</div>
     <button class="btn btn-primary btn-block" id="btn-boot-retry">重试启动</button>
-    <button class="btn btn-block" id="btn-boot-safe">进入安全模式</button>
+    <button class="btn btn-ghost btn-block" id="btn-boot-safe">进入安全模式</button>
   </div>`
 }
 
@@ -290,7 +298,7 @@ function renderSign(): string {
   const running = st.imConnected || st.pollRunning
   const heroState =
     st.accounts === 0
-      ? { cls: 'off', bar: '#52525b', title: '还没添加账号', sub: '先去「我的」页添加学习通账号，添加后自动开始监听签到。' }
+      ? { cls: 'off', bar: 'var(--hero-bar-off)', title: '还没添加账号', sub: '先去「我的」页添加学习通账号，添加后自动开始监听签到。' }
       : running
         ? { cls: '', bar: 'var(--ok)', title: '监听运行中', sub: '有新签到会立刻处理。App 切到后台后系统会挂起定时器，首版只保证前台可靠。' }
         : { cls: 'warn', bar: 'var(--warn)', title: '监听未启动', sub: 'IM 和轮询都没跑起来：检查账号登录状态，或点下面“立即扫描”手动试一次。' }
@@ -324,9 +332,9 @@ function renderSign(): string {
         ? `<button class="btn btn-primary btn-hero" id="btn-hero-action" data-goto="qr">去处理待签二维码</button>`
         : `<button class="btn btn-primary btn-hero" id="btn-scan" ${busy ? 'disabled' : ''}>立即扫描全部课程</button>`
   return `
-  ${safeMode ? `<div class="warn-box">安全模式：连续两次启动失败，已清理可疑缓存并把检测方式重置为「混合」${fsBackupKey ? `；旧数据已备份（${esc(fsBackupKey)}），未删除账号` : '；账号与配置已保留，未删除'}。监听没有自动启动，请检查没问题后点“立即扫描”手动试一次；确认正常后，下次启动会自动恢复。</div>` : ''}
+  ${safeMode ? `<div class="warn-box"><b>安全模式：</b>连续两次启动失败，已清理可疑缓存并把检测方式重置为「混合」${fsBackupKey ? `；旧数据已备份（${esc(fsBackupKey)}），未删除账号` : '；账号与配置已保留，未删除'}。监听没有自动启动，请检查没问题后点“立即扫描”手动试一次；确认正常后，下次启动会自动恢复。</div>` : ''}
   ${renderBootWarnings()}
-  ${st.hasPendingQr ? `<div class="warn-box">有二维码签到待处理，请到「扫码」页拍照。</div>` : ''}
+  ${st.hasPendingQr ? `<div class="warn-box"><b>有二维码签到待处理</b>，请到「扫码」页拍照。</div>` : ''}
   <div class="hero" style="--hero-bar:${heroState.bar}">
     <div class="hero-state"><span class="hero-dot ${heroState.cls}"></span><span class="hero-title">${heroState.title}</span></div>
     <div class="hero-sub">${heroState.sub}</div>
@@ -336,11 +344,10 @@ function renderSign(): string {
       <span class="chip ${st.pollRunning ? 'ok' : ''}"><span class="cdot"></span>轮询 ${st.pollRunning ? '运行中' : '未运行'}</span>
       <span class="chip">${st.accounts} 个账号</span>
       <span class="chip">${st.courses} 门课</span>
-      <span class="chip ${st.lastFoundVia ? 'accent' : ''}">最近发现：${st.lastFoundVia ? `${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}` : '暂无'}</span>
+      <span class="chip ${st.lastFoundVia ? 'accent' : 'chip-dim'}">最近发现：${st.lastFoundVia ? `${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}` : '暂无'}</span>
     </div>
   </div>
   ${heroAction}
-  <p class="note">上次扫描：${st.lastScanAt ? fmtTime(st.lastScanAt) : '—'}${st.lastScanError ? ` · 扫描异常：${esc(st.lastScanError)}` : ''}</p>
   <div class="card">
     <h3>今日时间轴</h3>
     ${st.accounts > 0 && !ttStatus.complete ? `<div class="info-box">课表还没填满（${ttStatus.filled}/${ttStatus.total} 格）：时间轴只显示已填的课，去「我的」页补全课表。</div>` : ''}
@@ -371,6 +378,7 @@ function renderSign(): string {
           })
           .join('')}</div>`
       : `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">今天没课</div><div class="s">${st.accounts === 0 ? '添加账号并填好课表后，这里会显示今天的课。' : '课表里今天没有安排；去「我的」页检查课表是否填好。'}</div></div>`}
+    <div class="card-foot">上次扫描：${st.lastScanAt ? fmtTime(st.lastScanAt) : '—'}${st.lastScanError ? ` · 扫描异常：${esc(st.lastScanError)}` : ''}</div>
   </div>
   <div class="card">
     <h3>最近签到</h3>
@@ -435,7 +443,7 @@ function renderCourses(): string {
   <div class="week-chips">
     ${WEEKDAYS.map((d) => `<button class="wchip ${courseDay === d ? 'on' : ''}" data-course-day="${d}">${WEEKDAY_NAMES[d]}${new Date().getDay() === d ? ' · 今天' : ''}</button>`).join('')}
   </div>
-  <p class="note">点卡片看详情、设预设位置；开关 = 是否监听这门课。每门课可以提前设一个预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。</p>
+  <div class="note-card">点卡片看详情、设预设位置；开关 = 是否监听这门课。每门课可以提前设一个预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。</div>
   ${dayCourses.length
     ? dayCourses
         .map((c) => {
@@ -445,9 +453,9 @@ function renderCourses(): string {
         .join('')
     : courses.length
       ? `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">${WEEKDAY_NAMES[courseDay]}没排课</div><div class="s">课表里这天没有安排；去「我的」页检查课表是否填好。</div></div>`
-      : `<div class="empty">${ICON_EMPTY_COURSES}<div class="t">暂无课程</div><div class="s">请先在「我的」添加账号，<br/>然后点「刷新课程列表」。</div></div>`}
-  ${unassigned.length && dayCourses.length ? `<p class="note">未排进课表的课（${unassigned.length} 门）：</p>${unassigned.map((c) => card(c, -1)).join('')}` : ''}
-  <button class="btn btn-block" id="btn-refresh-courses">刷新课程列表</button>`
+      : `<div class="card"><div class="empty">${ICON_EMPTY_COURSES}<div class="t">暂无课程</div><div class="s">请先在「我的」添加账号，<br/>然后点「刷新课程列表」。</div></div><button class="btn btn-ghost btn-block" id="btn-refresh-courses">刷新课程列表</button></div>`}
+  ${unassigned.length && dayCourses.length ? `<div class="note-card">未排进课表的课（${unassigned.length} 门）：</div>${unassigned.map((c) => card(c, -1)).join('')}` : ''}
+  ${courses.length ? `<button class="btn btn-ghost btn-block page-foot" id="btn-refresh-courses">刷新课程列表</button>` : ''}`
 }
 
 // —— 扫码页 ——
@@ -467,7 +475,7 @@ function renderQr(): string {
     </div>
     <div class="scan-status ${qrToken ? 'ok' : ''}">${status}</div>
     <button class="btn btn-primary btn-block" id="btn-qr-camera">拍照扫码</button>
-    <button class="btn btn-block" id="btn-qr-album">从相册选择</button>
+    <button class="btn btn-ghost btn-block" id="btn-qr-album">从相册选择</button>
   </div>
   ${qrToken ? `
   <div class="card">
@@ -478,9 +486,9 @@ function renderQr(): string {
     ${accounts.map((a) => `
       <label class="check"><input type="checkbox" data-qr-acc="${esc(a.username)}" ${qrSelected.has(a.username) ? 'checked' : ''} /> ${esc((a as any).name || a.username)}（${esc(a.username)}）</label>`).join('')}
     <button class="btn btn-primary btn-block" id="btn-qr-confirm">确认签到</button>
-    <p class="note">二维码会话只放内存，10 分钟过期；二维码只用于本次签到，不上传、不保存原图。</p>
+    <div class="note-card">二维码会话只放内存，10 分钟过期；二维码只用于本次签到，不上传、不保存原图。</div>
   </div>` : ''}
-  <p class="note">位置签到、手势签到不在扫码页处理：位置签到由检测到活动后自动按教师坐标 + 漂移提交（活动没带坐标时用该课的预设位置）；手势/拍照签到请在学习通 App 里手动完成。</p>
+  <div class="note-card page-foot">位置签到、手势签到不在扫码页处理：位置签到由检测到活动后自动按教师坐标 + 漂移提交（活动没带坐标时用该课的预设位置）；手势/拍照签到请在学习通 App 里手动完成。</div>
   <div id="qr-result"></div>`
 }
 
@@ -501,12 +509,12 @@ function renderMine(): string {
   ${renderBootWarnings()}
   <div class="card">
     <div class="row">
-      <div class="avatar">${esc(((first as any)?.name || first?.username || '?').slice(0, 1))}</div>
+      <div class="avatar">${first ? esc(((first as any)?.name || first?.username || '?').slice(0, 1)) : ICON_USER_24}</div>
       <div style="flex:1;min-width:0">
         <div style="font-size:17px;font-weight:700;line-height:1.4">${first ? esc((first as any).name || first.username) : '尚未添加账号'}</div>
         <div class="note">${first ? `${esc(first.username)}${(first as any).schoolname ? ` · ${esc((first as any).schoolname)}` : ''}` : '添加后自动开始监听签到'}</div>
       </div>
-      <span class="pill ${accounts.length ? 'pill-ok' : ''}">${accounts.length} 个账号</span>
+      <span class="pill ${accounts.length ? 'pill-ok' : 'pill-plain'}">${accounts.length} 个账号</span>
     </div>
   </div>
   <div class="group-title">账号</div>
@@ -516,7 +524,7 @@ function renderMine(): string {
         <div class="grow-main"><div class="grow-t">${esc((a as any).name || a.username)}</div><div class="grow-s">${esc(a.username)}${(a as any).schoolname ? ` · ${esc((a as any).schoolname)}` : ''}</div></div>
         <button class="btn-danger-text" data-del-acc="${esc(a.username)}">删除</button>
       </div>`).join('') || '<div class="grow"><div class="grow-main"><div class="grow-t">尚未添加账号</div><div class="grow-s">点下方添加第一个账号</div></div></div>'}
-    <button class="grow" id="btn-open-add-account"><div class="grow-main"><div class="grow-t" style="color:var(--brand)">添加账号</div></div><span class="chev">›</span></button>
+    <button class="grow" id="btn-open-add-account"><div class="grow-main"><div class="grow-t" style="color:var(--brand)">添加账号</div></div><span class="chev">${ICON_CHEV_16}</span></button>
   </div>
   <div class="group-title">常用位置</div>
   <div class="group">
@@ -532,7 +540,7 @@ function renderMine(): string {
         <div style="flex:1"><label>纬度</label><input id="loc-lat" placeholder="lat" inputmode="decimal" /></div>
         <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="lon" inputmode="decimal" /></div>
       </div>
-      <button class="btn btn-block" id="btn-loc-gps">用本机 GPS 填充经纬度</button>
+      <button class="btn btn-ghost btn-block" id="btn-loc-gps">用本机 GPS 填充经纬度</button>
       <button class="btn btn-primary btn-block" id="btn-add-loc">添加常用位置</button>
     </div>
   </div>
@@ -553,8 +561,8 @@ function renderMine(): string {
           }).join('')}
         `).join('')}
       </div>
-      <button class="btn btn-block" id="btn-tt-save">保存课表</button>
-      <button class="btn btn-block" id="btn-tt-autofill">按签到观测自动填充剩余空格</button>
+      <button class="btn btn-ghost btn-block" id="btn-tt-save">保存课表</button>
+      <button class="btn btn-ghost btn-block" id="btn-tt-autofill">按签到观测自动填充剩余空格</button>
     </div>
   </div>
   <div class="group-title">设置</div>
@@ -565,10 +573,10 @@ function renderMine(): string {
       <label>位置签到漂移半径（米，5–30，默认 10）</label>
       <input id="set-radius" type="number" min="5" max="30" value="${(cfg?.geo as any)?.locationRadius || 10}" />
       <div class="row" style="margin-top:12px"><span style="font-size:14px">位置签到 GPS 漂移（防检测）</span><input type="checkbox" id="set-drift" ${(cfg?.checkin as any)?.antiDetect?.gpsDrift ? 'checked' : ''} /></div>
-      <button class="btn btn-block" id="btn-save-settings">保存设置（重启监听生效）</button>
+      <button class="btn btn-ghost btn-block" id="btn-save-settings">保存设置（重启监听生效）</button>
     </div>
   </div>
-  <p class="group-foot">位置签到怎么报上去：优先用教师发布的坐标，在它周围 10 米内随机取一个点提交（漂移），多人签到不会撞在同一个点上；活动没带坐标时用该课的预设位置。实话：超星的虚拟定位判定是事后抽查式的，教师端会直接标红提示，签到当时显示成功不等于没被发现；不要关漂移、不要把半径设得过大、不要用云服务器 IP 提交。移动端不支持代理：config 里的代理设置会被忽略。</p>
+  <div class="note-card">位置签到怎么报上去：优先用教师发布的坐标，在它周围 10 米内随机取一个点提交（漂移），多人签到不会撞在同一个点上；活动没带坐标时用该课的预设位置。实话：超星的虚拟定位判定是事后抽查式的，教师端会直接标红提示，签到当时显示成功不等于没被发现；不要关漂移、不要把半径设得过大、不要用云服务器 IP 提交。移动端不支持代理：config 里的代理设置会被忽略。</div>
   <div class="group-title">外观</div>
   <div class="group">
     <div style="padding:12px 16px">
@@ -582,19 +590,19 @@ function renderMine(): string {
   <div class="group-title">关于</div>
   <div class="group">
     <div class="grow">
-      <div class="grow-main"><div class="grow-t">版本</div><div class="grow-s ver-line">${esc(fmtBuildMeta())}</div></div>
+      <div class="grow-main"><div class="grow-t">版本</div><div class="grow-s">${esc(buildMeta?.version || APP_VERSION)}</div>${buildMeta?.builtAt ? `<div class="grow-s ver-line">构建于 ${esc(buildMeta.builtAt.replace('T', ' ').slice(0, 19))}${buildMeta.appJsHash ? ` · app.js ${esc(buildMeta.appJsHash)}` : ''}</div>` : ''}</div>
       <button class="btn-text" id="btn-copy-version">复制</button>
     </div>
     <div class="grow">
       <div class="grow-main"><div class="grow-t">诊断信息</div><div class="grow-s">${engine.getDiagnostics().length} 条 · 启动排查用，不含账号密码</div></div>
       <button class="btn-text" id="btn-copy-diag">复制诊断信息</button>
     </div>
-    <button class="grow" id="btn-open-repo"><div class="grow-main"><div class="grow-t">开源地址</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div><span class="chev">›</span></button>
+    <button class="grow" id="btn-open-repo"><div class="grow-main"><div class="grow-t">开源地址</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div><span class="chev">${ICON_CHEV_16}</span></button>
   </div>
   <div class="group">
     <details style="padding:12px 16px"><summary style="font-size:14px">查看诊断原文</summary><pre id="diag-text" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:10px 0 0">${esc(engine.getDiagnosticsText())}</pre></details>
   </div>
-  <p class="group-foot">学习通自动签到 ${APP_VERSION} · 纯开源，无广告、无会员、无付费墙。签到引擎与桌面版共用同一份代码；检测不到签到时请先确认：账号 Cookie 有效、课程在监听列表。</p>`
+  <div class="note-card page-foot">学习通自动签到 ${APP_VERSION} · 纯开源，无广告、无会员、无付费墙。签到引擎与桌面版共用同一份代码；检测不到签到时请先确认：账号 Cookie 有效、课程在监听列表。</div>`
 }
 
 // —— 底部弹层 / 确认弹窗（重设计新增；弹层在 #page 外，独立于页面重绘） ——
@@ -661,7 +669,7 @@ function renderSheet(): void {
           <h3>${esc(modalState.title)}</h3>
           <p>${esc(modalState.msg)}</p>
           <div class="row">
-            <button class="btn" style="flex:1" data-modal-cancel>取消</button>
+            <button class="btn btn-ghost" style="flex:1" data-modal-cancel>取消</button>
             <button class="btn btn-danger" style="flex:1" data-modal-confirm>${esc(modalState.confirmLabel)}</button>
           </div>
         </div>
@@ -677,12 +685,12 @@ function sheetHtml(s: SheetState): string {
     <div class="sheet-backdrop" data-sheet-backdrop></div>
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
-      <div class="sheet-title">添加账号<button class="sheet-close" data-sheet-close aria-label="关闭">✕</button></div>
+      <div class="sheet-title">添加账号<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
       <label>手机号 / 学号</label>
       <input id="acc-user" placeholder="学习通账号" autocomplete="off" />
       <label>密码</label>
       <input id="acc-pass" type="password" placeholder="学习通密码（加密存储，不上传）" />
-      <p class="note">密码经 AES 加密后存 config.yaml，密钥在系统安全存储（Keychain / Keystore）。桌面 DPAPI 密文在手机上读不出来，需重新输入一次密码。</p>
+      <div class="note-card">密码经 AES 加密后存 config.yaml，密钥在系统安全存储（Keychain / Keystore）。桌面 DPAPI 密文在手机上读不出来，需重新输入一次密码。</div>
       <div class="sheet-foot"><button class="btn btn-primary btn-block" id="btn-add-acc">添加账号并登录</button></div>
     </div>`
   }
@@ -696,8 +704,8 @@ function sheetHtml(s: SheetState): string {
     <div class="sheet-backdrop" data-sheet-backdrop></div>
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
-      <div class="sheet-title">${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">✕</button></div>
-      <p class="note">预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。保存后会替换这门课原有的全部配置坐标。</p>
+      <div class="sheet-title">${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
+      <div class="note-card">预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。保存后会替换这门课原有的全部配置坐标。</div>
       <label>从常用位置选</label>
       <select id="preset-loc-select">
         <option value="">手动输入…</option>
@@ -708,10 +716,10 @@ function sheetHtml(s: SheetState): string {
         <div style="flex:1"><label>经度</label><input id="preset-lon" placeholder="lon" inputmode="decimal" value="${preset ? preset.lon : ''}" /></div>
       </div>
       <label>地址文字</label><input id="preset-addr" placeholder="如：XX大学XX教学楼" value="${preset ? esc(preset.address || '') : ''}" />
-      <button class="btn btn-block" id="btn-preset-gps">用本机 GPS 填充经纬度</button>
+      <button class="btn btn-ghost btn-block" id="btn-preset-gps">用本机 GPS 填充经纬度</button>
       <div class="sheet-foot">
         <div class="row">
-          <button class="btn" style="flex:1" id="btn-preset-cancel">取消</button>
+          <button class="btn btn-ghost" style="flex:1" id="btn-preset-cancel">取消</button>
           <button class="btn btn-primary" style="flex:1" id="btn-preset-save">保存预设位置</button>
         </div>
       </div>
@@ -721,12 +729,12 @@ function sheetHtml(s: SheetState): string {
   <div class="sheet-backdrop" data-sheet-backdrop></div>
   <div class="sheet" role="dialog" aria-modal="true">
     <div class="sheet-handle"></div>
-    <div class="sheet-title"><span style="display:inline-block;width:4px;height:20px;border-radius:2px;background:${courseColor(s.courseId)}"></span>${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">✕</button></div>
+    <div class="sheet-title"><span style="display:inline-block;width:4px;height:20px;border-radius:2px;background:${courseColor(s.courseId)}"></span>${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
     <div class="kv"><span>教师</span><span>${esc(course?.teacherName || '—')}</span></div>
     <div class="kv"><span>课程编号</span><span>${esc(course?.courseId || s.courseId)} / ${esc(course?.classId || '')}</span></div>
     <div class="kv"><span>签到观测</span><span>${esc(w?.text || '暂无观测')}</span></div>
     <div class="kv"><span>预设位置</span><span>${preset ? `${esc(preset.address || '已设位置')}（${preset.lat}, ${preset.lon}）` : '未设置'}</span></div>
-    <p class="note">位置签到时，活动本身没带教师坐标就用预设位置签到；教师发了坐标就用教师的，那个最准。</p>
+    <div class="note-card">位置签到时，活动本身没带教师坐标就用预设位置签到；教师发了坐标就用教师的，那个最准。</div>
     <div class="sheet-foot">
       <button class="btn btn-primary btn-block" data-sheet-preset-edit>设置位置</button>
       ${preset ? `<button class="btn btn-danger btn-block" data-sheet-preset-del>删除预设位置</button>` : ''}
