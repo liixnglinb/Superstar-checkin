@@ -98,6 +98,7 @@ jobs:
         # mobile/node_modules 一直存在，所以那边都通过。
         # mobile/ 有 package-lock.json，用 npm ci；没有则退化为 npm install。
         working-directory: mobile
+        shell: bash
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
           test -f node_modules/buffer/index.js || { echo "::error::mobile 依赖没装好：缺少 node_modules/buffer"; exit 1; }
