@@ -53,7 +53,6 @@ import {
   renderTrendSvg,
   renderRecentRows,
   renderCourseRow,
-  renderAccountRow,
 } from './components'
 
 export interface ConsoleStatus {
@@ -170,10 +169,8 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
     renderStatCard({ label: '签到失败', value: status.failCount ?? 0, sub: todayStats.fail > 0 ? `今日失败 ${todayStats.fail}` : '暂无失败', icon: ICONS.x, tone: 'err' }),
   ].join('')
 
-  // ---------- 总览：账号运行卡片 ----------
-  const accountCards = accounts.length
-    ? accounts.map((a, i) => renderAccountRow(a, { primary: i === 0 })).join('')
-    : `<div class="empty"><p>未配置账号</p><p class="empty-sub">首次使用请在"设置"页填写你的学习通账号（支持多用户各自登录）</p><a class="btn btn-secondary" href="#settings">去配置账号</a></div>`
+  // ---------- 总览首屏不再放账号卡片（v3.15.3）：账号只在设置页「账号管理」出现，
+  // 首屏位置留给今日课表（客户端按 /api/timetable + /api/schedule 渲染，见 loadTodayTimetable）。 ----------
 
   // ---------- 课程行 ----------
   const courseRows = courses.length
@@ -682,6 +679,36 @@ button{font-family:inherit}
 .overview-lower-grid{display:grid;grid-template-columns:340px 1fr;gap:var(--sp-5);align-items:start}
 @media (max-width:1120px){.overview-lower-grid{grid-template-columns:1fr}}
 
+/* ===== 今日课表（首屏 · v3.15.3 桌面新方向） =====
+   首屏优先展示课表与今日概览：今日课程按节次列出，正在上 / 下一节高亮，
+   并给出倒计时文案（「约 26 分钟后开始」）。账号、版本、诊断不在首屏，
+   只在设置页（账号管理 / 关于 / 网络诊断）出现。 */
+.today-list{display:flex;flex-direction:column}
+.today-row{display:flex;align-items:center;gap:var(--sp-3);padding:9px var(--sp-5);border-bottom:1px solid var(--line-dim);min-width:0}
+.today-row:last-child{border-bottom:none}
+.today-time{flex:0 0 108px;font-family:var(--font-mono);font-size:var(--text-xs);color:var(--ink-secondary);font-variant-numeric:tabular-nums}
+.today-course{flex:1;min-width:0;font-size:var(--text-sm);font-weight:600;color:var(--ink-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.today-course.is-free{font-weight:400;color:var(--ink-tertiary)}
+.today-state{flex-shrink:0;font-size:var(--text-2xs);font-weight:600;padding:2px 8px;border-radius:var(--r-full);background:var(--bg-surface-sub);color:var(--ink-tertiary);border:1px solid var(--line-dim);white-space:nowrap}
+.today-row.is-now{background:var(--brand-50)}
+.today-row.is-now .today-state{background:var(--brand-100);border-color:var(--brand-500);color:var(--brand-700)}
+.today-row.is-next .today-state{background:var(--status-warn-bg);border-color:var(--status-warn-line);color:var(--status-warn-ink)}
+.today-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap}
+
+/* ===== 桌面窗口缩放与系统缩放（v3.15.3） =====
+   窗口最小 980×640（见 electron/main.js），系统缩放 125%/150% 时 CSS 像素变少：
+   页头与操作区允许换行、统计卡片 2 列、侧栏收窄，文字与按钮不裁切、不重叠。
+   键盘操作：所有可交互元素统一 :focus-visible 描边（导航/页签此前已有各自规则）。 */
+.page-head{flex-wrap:wrap}
+.top-actions{flex-wrap:wrap}
+.top-actions .btn{white-space:normal;text-align:center}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--brand-500);outline-offset:2px}
+@media (max-width:1180px){
+  .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .app-sidebar{width:200px}
+  .today-time{flex-basis:96px}
+}
+
 /* ===== 账号行 ===== */
 .acct-row{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-5);border-bottom:1px solid var(--line-dim)}
 .acct-row:last-child{border-bottom:none}
@@ -1088,12 +1115,12 @@ ${VOYRA_UI_CSS}
           <span class="sidebar-brand-ver">v${esc(version)}</span>
         </span>
       </div>
-      <nav class="nav-groups" id="nav" aria-label="主功能导航">
+      <nav class="nav-groups" id="nav" aria-label="主功能导航" title="键盘：Alt+1~6 切换视图，Esc 关闭弹窗">
         <div class="nav-section">
           <div class="nav-section-label">工作台</div>
           <button class="nav-item active" data-view="overview" aria-current="page">${ICONS.appMark.replace('class="app-mark"', 'class="nav-icon app-mark"')}<span class="nav-label">总览</span></button>
           <button class="nav-item" data-view="courses">${ICONS.courses.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">课程清单</span></button>
-          <button class="nav-item" data-view="schedule">${ICONS.calendar.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">课表扫描</span></button>
+          <button class="nav-item" data-view="schedule">${ICONS.calendar.replace('<svg', '<svg class="nav-icon"')}<span class="nav-label">课表</span></button>
         </div>
         <div class="nav-section">
           <div class="nav-section-label">档案</div>
@@ -1132,10 +1159,11 @@ ${VOYRA_UI_CSS}
         <div>
           <div class="page-crumb" aria-label="面包屑"><span id="crumbRoot">工作台</span><span class="crumb-sep">/</span><span class="crumb-page" id="crumbPage">总览</span></div>
           <div class="page-title" id="pageTitle">总览</div>
-          <div class="page-sub" id="pageSub">自动监听签到活动，发现后自动完成签到</div>
+          <div class="page-sub" id="pageSub">今日课表与提醒：签到请在学习通 App 内本人完成</div>
         </div>
         <div class="top-actions">
-          <button type="button" class="btn btn-primary" id="btnQrModal" aria-label="打开二维码上传与签到">${ICONS.qr}<span>二维码签到</span></button>
+          <button type="button" class="btn btn-primary" id="btnOpenChaoxing" aria-label="打开官方学习通应用，本人完成签到">${ICONS.appMark}<span>打开学习通</span></button>
+          <button type="button" class="btn btn-secondary" id="btnQrModal" aria-label="打开二维码上传与签到">${ICONS.qr}<span>二维码签到</span></button>
         </div>
       </div>
       <section class="service-notice" id="serviceNotice" hidden aria-label="运行状态">
@@ -1151,11 +1179,15 @@ ${VOYRA_UI_CSS}
         <div id="trendChart">${renderTrendSvg(status.trend || [])}</div>
         <div class="overview-lower-grid">
           <div class="card">
-            <div class="card-head"><div><h3 class="card-title">账号</h3><p class="card-desc">多账号独立运行</p></div></div>
-            <div id="accountsBox">${accountCards}</div>
+            <div class="card-head"><div><h3 class="card-title">今日课表</h3><p class="card-desc" id="todayMeta">正在读取今日课表…</p></div><button type="button" class="btn btn-secondary btn-sm" id="todayGoSchedule">去课表页</button></div>
+            <div class="today-list" id="todayList"><div class="cell-empty" style="padding:16px 0">正在读取今日课表…</div></div>
+            <div class="card-foot today-foot">
+              <span class="cell-sub" id="todayNext">—</span>
+              <span class="cell-sub">签到请在学习通 App 内本人完成</span>
+            </div>
           </div>
           <div class="card">
-            <div class="card-head"><div><h3 class="card-title">最近活动</h3><p class="card-desc">自动签到 · 失败自动重试</p></div></div>
+            <div class="card-head"><div><h3 class="card-title">最近活动</h3><p class="card-desc">个人签到记录 · 失败可重试</p></div></div>
             <table class="data-table">
               <thead><tr><th>时间</th><th>课程</th><th>类型</th><th>结果</th></tr></thead>
               <tbody id="recentBody">${renderRecentRows(recent)}</tbody>
@@ -1333,23 +1365,23 @@ ${VOYRA_UI_CSS}
 
         <div class="settings-pane" data-pane="about">
         <div class="card">
-          <div class="card-head"><div><h3 class="card-title">支持的签到方式</h3></div></div>
+          <div class="card-head"><div><h3 class="card-title">签到方式</h3><p class="card-desc">签到由本人在官方学习通 App 内完成；本软件只做课表提醒与个人记录</p></div></div>
           <div class="feature-grid">
             <div class="feature-item">
               <div class="feature-ico">${ICONS.check}</div>
-              <div><div class="feature-name">普通签到</div><div class="feature-desc">检测到老师发布签到后自动完成，无需任何操作</div></div>
+              <div><div class="feature-name">上课提醒</div><div class="feature-desc">按课表提醒你哪节课快开始了，点「打开学习通」去官方 App 本人签到</div></div>
             </div>
             <div class="feature-item">
               <div class="feature-ico">${ICONS.location}</div>
-              <div><div class="feature-name">位置签到</div><div class="feature-desc">读取老师发布的位置坐标，在设定半径内自动生成签到点并完成</div></div>
+              <div><div class="feature-name">位置签到提醒</div><div class="feature-desc">老师发布位置签到时提醒你，位置信息在官方 App 内按要求完成</div></div>
             </div>
             <div class="feature-item">
               <div class="feature-ico">${ICONS.qr}</div>
-              <div><div class="feature-name">二维码签到</div><div class="feature-desc">把任意签到二维码图片直接拖入本窗口即可自动识别签到，二维码更新后拖入新码即可</div></div>
+              <div><div class="feature-name">二维码签到提醒</div><div class="feature-desc">收到签到二维码时提醒你打开官方 App 扫码，本人完成签到</div></div>
             </div>
           </div>
           <div class="card-foot" style="border-top:1px solid var(--line-dim);color:var(--ink-tertiary);display:block;font-size:var(--text-xs);line-height:1.7">
-            也可点击右上角「二维码签到」按钮，或手机在同一 Wi-Fi 下访问 <span class="cell-mono">${esc(mobileUploadUrl)}</span> 上传。签到失败会自动重试；检测到手势 / 拍照类签到会推送提醒（请在学习通 APP 手动完成）。
+            点右上角「打开学习通」去官方 App 本人签到；签到失败时请在官方 App 内重试。手机与电脑在同一 Wi-Fi 下，也可访问 <span class="cell-mono">${esc(mobileUploadUrl)}</span> 查看上传页。
           </div>
         </div>
 
@@ -1518,8 +1550,8 @@ ${VOYRA_UI_CSS}
   // 历史详情是否默认折叠（设置页开关，服务端渲染初始值，轮询 render() 再同步）
   var collapseDetails = ${s.collapseSigninDetails ? 'true' : 'false'}
   var VIEWS = ['overview','courses','schedule','history','logs','settings']
-  var TITLES = {overview:'总览',courses:'课程清单',schedule:'课表扫描',history:'历史记录',logs:'实时日志',settings:'运行设置'}
-  var SUBS = {overview:'自动监听签到活动，发现后自动完成签到',courses:'逐课管控监听范围，状态一眼可辨',schedule:'课表是扫描的唯一依据，请务必填满',history:'签到日历与全部签到记录',logs:'服务运行日志，排查问题时查看',settings:'监听参数、通道与通知配置'}
+  var TITLES = {overview:'总览',courses:'课程清单',schedule:'课表',history:'历史记录',logs:'实时日志',settings:'运行设置'}
+  var SUBS = {overview:'今日课表与提醒：签到请在学习通 App 内本人完成',courses:'逐课查看课程与个人记录',schedule:'按课表提醒上课时间，签到在学习通 App 内完成',history:'签到日历与全部个人记录',logs:'服务运行日志，排查问题时查看',settings:'账号、版本与诊断都在这里：监听参数、通道与通知配置'}
   /* 面包屑根分组（与侧栏分组导航一致） */
   var CRUMB_ROOTS = {overview:'工作台',courses:'工作台',schedule:'工作台',history:'档案',logs:'档案',settings:'系统'}
   function $(id){return document.getElementById(id)}
@@ -1615,6 +1647,7 @@ ${VOYRA_UI_CSS}
     var crRoot=$('crumbRoot');if(crRoot)crRoot.textContent=CRUMB_ROOTS[v]||'工作台'
     if(v==='logs')loadLogs()
     if(v==='schedule')loadSchedule()
+    if(v==='overview')loadTodayTimetable()
     restoreScroll(v)
     // 历史/课表等面板数据是懒加载的，首次恢复时内容还没长高会被 clamp，
     // 渲染完成后再校准一次
@@ -1730,6 +1763,110 @@ ${VOYRA_UI_CSS}
   }
   function askConfirm(o){return askDialog(o).then(function(v){return v===true})}
 
+  /* ===== 首屏今日课表（v3.15.3 桌面） =====
+   * 复用现有接口，不新增后端：/api/timetable 给 {table, slots, courses, status}，
+   * 课表结构仍是 {星期: [courseId|null × 8]}，这里只读不写。
+   * 后端缺口（见 docs/ux-v3153-windows-backend-gaps.md）：没有「今日/下一节」
+   * 的服务端接口，倒计时由客户端按本机时间算；上课前提醒也没有服务端
+   * 定时推送，只能在打开软件时看到。 */
+  var FALLBACK_SLOTS=[{index:0,startText:'07:30',endText:'08:45'},{index:1,startText:'08:45',endText:'10:00'},{index:2,startText:'10:00',endText:'11:15'},{index:3,startText:'11:15',endText:'12:30'},{index:4,startText:'14:00',endText:'15:45'},{index:5,startText:'15:45',endText:'17:30'},{index:6,startText:'17:30',endText:'19:15'},{index:7,startText:'19:15',endText:'21:00'}]
+  var todayLoading=false
+  function todayMinutes(t){var p=String(t||'').split(':');return (parseInt(p[0],10)||0)*60+(parseInt(p[1],10)||0)}
+  function loadTodayTimetable(){
+    var list=$('todayList'),meta=$('todayMeta'),next=$('todayNext')
+    if(!list||todayLoading)return
+    todayLoading=true
+    Promise.all([apiFetch('/api/timetable').then(function(r){return r.json()}),apiFetch('/api/schedule').then(function(r){return r.json()}).catch(function(){return{schedule:[]}})]).then(function(results){
+      todayLoading=false
+      var tt=results[0]||{},sch=results[1]||{}
+      if(!tt.table)throw new Error((tt&&tt.message)||'课表读取失败')
+      var slots=Array.isArray(tt.slots)&&tt.slots.length?tt.slots:FALLBACK_SLOTS
+      var names={}
+      ;(tt.courses||[]).forEach(function(c){names[String(c.courseId)]=c.courseName||String(c.courseId)})
+      ;(sch.schedule||[]).forEach(function(c){if(!names[String(c.courseId)])names[String(c.courseId)]=c.courseName||String(c.courseId)})
+      var now=new Date(),dow=now.getDay(),mins=now.getHours()*60+now.getMinutes()
+      var dayNames=['周日','周一','周二','周三','周四','周五','周六']
+      if(dow<1||dow>5){
+        if(meta)meta.textContent='今天是'+dayNames[dow]+'，没有课程安排'
+        list.innerHTML='<div class="cell-empty" style="padding:16px 0">今天是'+dayNames[dow]+'，没有课程安排</div>'
+        if(next)next.textContent='周末好好休息，下周一见'
+        return
+      }
+      var row=(tt.table||{})[String(dow)]||(tt.table||{})[dow]||[]
+      var filled=row.filter(function(v){return !!v}).length
+      var weekFilled=0
+      Object.keys(tt.table||{}).forEach(function(k){((tt.table||{})[k]||[]).forEach(function(v){if(v)weekFilled++})})
+      if(filled===0){
+        if(meta)meta.textContent=dayNames[dow]+' · 未导入课表'
+        list.innerHTML='<div class="empty"><p>未导入课表</p><p class="empty-sub">去课表页填好本周课表，首屏就会按节次提醒你</p></div>'
+        if(next)next.textContent='点右上角「去课表页」填写课表'
+        return
+      }
+      var curIdx=-1,nextIdx=-1,nextIn=0
+      slots.forEach(function(s,i){var st=todayMinutes(s.startText),en=todayMinutes(s.endText);if(mins>=st&&mins<en)curIdx=i;else if(mins<st&&nextIdx<0){nextIdx=i;nextIn=st-mins}})
+      list.innerHTML=slots.map(function(s,i){
+        var cid=row[i]?String(row[i]):''
+        var nm=cid?(names[cid]||cid):''
+        var state=i===curIdx?'正在上课':i===nextIdx?'下一节':nm?'':'空闲'
+        var cls=i===curIdx?' is-now':i===nextIdx?' is-next':''
+        return '<div class="today-row'+cls+'"><span class="today-time">第'+(i+1)+'节 '+esc(s.startText)+'–'+esc(s.endText)+'</span><span class="today-course'+(nm?'':' is-free')+'">'+esc(nm||'—')+'</span><span class="today-state">'+state+'</span></div>'
+      }).join('')
+      if(meta)meta.textContent=dayNames[dow]+' · 已填 '+weekFilled+'/40 格'+(weekFilled<40?' · 未填满，只显示已填课程':'')
+      if(next){
+        if(curIdx>=0)next.textContent='正在上：'+(names[String(row[curIdx])]||'')+'（第'+(curIdx+1)+'节，'+slots[curIdx].endText+' 下课）'
+        else if(nextIdx>=0)next.textContent='下一节：'+(names[String(row[nextIdx])]||'空闲')+' 约 '+nextIn+' 分钟后开始（'+slots[nextIdx].startText+'）'
+        else next.textContent='今天的课程已全部结束'
+      }
+    }).catch(function(e){
+      todayLoading=false
+      if(meta)meta.textContent='今日课表加载失败'
+      list.innerHTML='<div class="cell-empty" style="padding:16px 0">今日课表加载失败：'+esc((e&&e.message)||'请重试')+'，点「去课表页」可直接查看完整课表</div>'
+      if(next)next.textContent='切到课表页可重试加载'
+    })
+  }
+  var todayGo=$('todayGoSchedule')
+  if(todayGo)todayGo.addEventListener('click',function(){show('schedule');if(history.replaceState)history.replaceState(null,'','#schedule')})
+  loadTodayTimetable()
+
+  /* ===== 打开官方学习通（v3.15.3 桌面） =====
+   * 签到入口：签到由本人在官方客户端完成。Windows 没有官方桌面应用
+   * （超星学习通只发 Android / iOS，见 app.chaoxing.com），所以桌面端
+   * 用系统浏览器打开官方登录页 https://i.chaoxing.com（已核对为官方
+   * 用户登录页）；手机上请直接打开学习通 App 本人签到。
+   * Electron 内经主进程 shell.openExternal 打开（preload 的 appCtl.openChaoxing），
+   * 浏览器里打开控制台时退回 window.open。 */
+  var CHAOXING_URL='https://i.chaoxing.com'
+  function openChaoxing(){
+    if(window.appCtl&&window.appCtl.openChaoxing){
+      window.appCtl.openChaoxing().then(function(r){
+        if(r&&r.ok)toast('已打开官方学习通，请在里面本人完成签到','ok')
+        else toast('打开失败：'+((r&&r.message)||'请手动访问 '+CHAOXING_URL),'err')
+      }).catch(function(){window.open(CHAOXING_URL,'_blank')})
+    }else{
+      window.open(CHAOXING_URL,'_blank')
+      toast('已在浏览器打开官方学习通网页版；手机上请打开学习通 App 本人签到','ok')
+    }
+  }
+  var btnOpenChaoxing=$('btnOpenChaoxing')
+  if(btnOpenChaoxing)btnOpenChaoxing.addEventListener('click',openChaoxing)
+
+  /* ===== 桌面键盘操作（v3.15.3） =====
+   * Alt+1~6 切视图（与侧栏顺序一致），Esc 关闭已打开的更新/二维码弹窗
+   * （免责声明除外，必须点同意或不同意）。输入框内不触发 Alt+数字。 */
+  document.addEventListener('keydown',function(e){
+    var tag=(e.target&&e.target.tagName)||''
+    var typing=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'
+    if(e.key==='Escape'){
+      var um=$('updateModal');if(um&&um.classList.contains('show')){um.classList.remove('show');hideUpdHover();return}
+      var qm=$('qrModal');if(qm&&qm.classList.contains('show')){qm.classList.remove('show');return}
+      return
+    }
+    if(!e.altKey||typing)return
+    var map={'1':'overview','2':'courses','3':'schedule','4':'history','5':'logs','6':'settings'}
+    var v=map[e.key]
+    if(v){e.preventDefault();show(v);if(history.replaceState)history.replaceState(null,'','#'+v)}
+  })
+
   /* ===== 软件更新 ===== */
   var updBox=$('updBox'),updRing=$('updRing'),updPct=$('updPct'),updTitle=$('updTitle'),updSub=$('updSub')
   var updHover=$('updHover'),updHoverTitle=$('updHoverTitle'),updHoverMeta=$('updHoverMeta'),updHoverBody=$('updHoverBody')
@@ -1741,10 +1878,11 @@ ${VOYRA_UI_CSS}
   function fmtSize(b){if(!b||b<0)return '';if(b<1048576)return Math.round(b/1024)+'KB';return (b/1048576).toFixed(b<10485760?1:0)+'MB'}
   function hasNewVersion(s){return s.phase==='available'||s.phase==='downloading'||s.phase==='ready'}
   function updSubText(s){
+    if(s.phase==='checking')return '正在检查更新，并实测下载源速度…'
+    if(s.phase==='available')return '已发现新版本，点击查看详情'
     if(s.phase==='downloading'){var parts=[(s.pct||0)+'%'];if(s.speedBps)parts.push((s.speedBps/1048576).toFixed(1)+'MB/s');return parts.join(' · ')}
-    if(s.phase==='ready')return '已下载完成，点击更新'
-    if(s.phase==='available')return '准备下载…'
-    if(s.phase==='error')return s.message||'更新失败，可重试'
+    if(s.phase==='ready')return '已下载完成，等待你安装：点击后将打开安装向导'
+    if(s.phase==='error')return (s.message||'更新失败，可重试')+' · 当前版本可继续使用'
     return '正在检查…'
   }
   function updateActionFor(s){
@@ -1761,8 +1899,9 @@ ${VOYRA_UI_CSS}
     var head=s.phase==='ready'?'<div style="font-size:var(--text-sm);font-weight:600;margin-bottom:8px">更新包已就绪</div>'
       :s.phase==='error'?'<div style="font-size:var(--text-sm);font-weight:600;margin-bottom:8px;color:var(--status-err-ink)">更新失败</div>'
       :'<div style="font-size:var(--text-sm);font-weight:600;margin-bottom:8px">发现新版本 <b>v'+esc(s.latest||'')+'</b>（当前 v'+esc(s.current||'')+'）</div>'
-    var hint=s.phase==='ready'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">点击「安装并重启」，软件会关闭并打开安装程序，按提示点「下一步」即可；装好会自动重新打开。</div>'
-      :s.phase==='downloading'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">正在后台下载（自动差分，只下载变化的块），可以关掉这个窗口，下载不会中断。</div>':''
+    var hint=s.phase==='ready'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">下载已完成，等待你安装：点击「安装并重启」，软件会关闭，随后打开安装向导，按提示点「下一步」即可；装好会自动重新打开。在你点安装之前，当前版本可以继续正常使用。</div>'
+      :s.phase==='downloading'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">正在后台下载（自动差分，只下载变化的块），可以关掉这个窗口，下载不会中断。</div>'
+      :s.phase==='error'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">更新失败不影响当前版本，可以继续正常使用；点「重试下载」或「重新检查」可再试一次。</div>':''
     var msg=s.message?'<div style="color:'+(s.phase==='error'?'var(--status-err-ink)':'var(--ink-tertiary)')+';font-size:var(--text-xs);margin-bottom:8px">'+esc(s.message)+'</div>':''
     var notes='<div style="max-height:220px;overflow-y:auto;white-space:pre-wrap;background:var(--bg-surface-sub);border:1px solid var(--line-dim);border-radius:var(--r-sm);padding:10px 12px;font-size:var(--text-xs);color:var(--ink-secondary)">'+esc((s.notes||'').trim()||'暂无更新说明')+'</div>'
     /* 刻意不显示下载源：后台会实测直连与镜像谁快并自动选，但把「当前走的是哪个源」
@@ -1795,7 +1934,9 @@ ${VOYRA_UI_CSS}
   function renderUpd(s){
     if(!s)return
     upd=s
-    var showBox=hasNewVersion(s)||s.phase==='error'
+    // 检查中也要亮起小框：此前只有「有新版本/失败」才显示，用户点「检查更新」
+    // 后看不到任何反馈，还以为没点上。等待安装（ready）与失败（error）同样常驻。
+    var showBox=hasNewVersion(s)||s.phase==='error'||s.phase==='checking'
     if(chipUpdate){
       chipUpdate.style.display=hasNewVersion(s)?'':'none'
       if(hasNewVersion(s))chipUpdate.textContent=(s.phase==='ready'?'更新已就绪 v':'有新版本 v')+(s.latest||'')
@@ -1805,8 +1946,8 @@ ${VOYRA_UI_CSS}
       updBox.classList.toggle('ready',s.phase==='ready')
       var pct=s.phase==='ready'?100:(s.pct||0)
       if(updRing)updRing.setAttribute('stroke-dashoffset',String(RING_LEN*(1-pct/100)))
-      if(updPct)updPct.textContent=s.phase==='ready'?'✓':(pct+'%')
-      if(updTitle)updTitle.textContent=s.phase==='ready'?'更新已就绪':(s.phase==='error'?'更新失败':'正在下载 v'+(s.latest||''))
+      if(updPct)updPct.textContent=s.phase==='ready'?'✓':s.phase==='checking'?'…':(pct+'%')
+      if(updTitle)updTitle.textContent=s.phase==='ready'?'更新已就绪':s.phase==='error'?'更新失败，可重试':s.phase==='checking'?'正在检查更新':s.phase==='available'?'发现新版本 v'+(s.latest||''):'正在下载 v'+(s.latest||'')
       if(updSub)updSub.textContent=updSubText(s)
     }
     if(updHoverBody){
@@ -1835,8 +1976,10 @@ ${VOYRA_UI_CSS}
   }
   function showUpdateConfirm(){
     if(!window.updateCtl){toast('自动更新只在安装版里可用（浏览器打开时无效）','err');return}
-    if(upd.phase==='error'&&!upd.latest){openUpdateModal();return}
-    if(!hasNewVersion(upd)&&upd.phase!=='error'){openUpdateModal();return}
+    // 失败后点小框/芯片直接进面板：面板里有失败原因与「重试下载/重新检查」，
+    // 不再弹「是否现在更新并重启」确认（上次就是这一步失败的）。
+    if(upd.phase==='error'){openUpdateModal();return}
+    if(!hasNewVersion(upd)){openUpdateModal();return}
     var size=upd.total?'（更新包约 '+fmtSize(upd.total)+'）':''
     var head=upd.phase==='ready'
       ? '新版本 v'+(upd.latest||'')+' 已下载完成'+size+'。\\n\\n是否现在安装？软件会先关闭，然后打开安装程序——按提示点「下一步」即可，装完会自动重新打开。'
@@ -1863,7 +2006,7 @@ ${VOYRA_UI_CSS}
     updBox.addEventListener('blur',hideUpdHover)
   }
   if(chipUpdate)chipUpdate.addEventListener('click',function(){showUpdateConfirm()})
-  if(updateGo)updateGo.addEventListener('click',function(){var a=updateActionFor(upd);if(!a||a.disabled)return;if(a.act==='check'){requestUpdateCheck();return}showUpdateConfirm()})
+  if(updateGo)updateGo.addEventListener('click',function(){var a=updateActionFor(upd);if(!a||a.disabled)return;if(a.act==='check'){requestUpdateCheck();return}if(a.act==='download'){updInstallIntent=true;window.updateCtl.download().then(function(r){if(r&&!r.ok){updInstallIntent=false;toast(r.message||'下载失败，请稍后重试','err')}}).catch(function(){updInstallIntent=false;toast('下载失败，请稍后重试','err')});return}showUpdateConfirm()})
   if(updateLater)updateLater.addEventListener('click',function(){if(updateModal)updateModal.classList.remove('show');hideUpdHover()})
   var updateClose=$('updateClose')
   if(updateClose)updateClose.addEventListener('click',function(){if(updateModal)updateModal.classList.remove('show');hideUpdHover()})
