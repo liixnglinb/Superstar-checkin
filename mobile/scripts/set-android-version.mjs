@@ -7,7 +7,7 @@
  * 加上每轮 CI 的 debug keystore 都不同，覆盖安装会静默失败
  * （INSTALL_FAILED_UPDATE_INCOMPATIBLE）。
  *
- * 本脚本：versionCode 从 mobile/version.json 取（每次发 beta +1），
+ * 本脚本：versionCode 从 mobile/version.json 取（每次发版 +1），
  * versionName 从 mobile/src/version.ts 的 APP_VERSION 取，写进
  * android/app/build.gradle 的 defaultConfig；找不到位置就直接报错，
  * 绝不静默发一个版本号错误的包。签名固定见 build-android.yml

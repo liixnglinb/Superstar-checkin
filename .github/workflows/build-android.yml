@@ -1,27 +1,28 @@
-# 测试包专用：Android debug APK（workflow_dispatch 手动触发）
+# Android debug APK（workflow_dispatch 手动触发）
 #
-# 注意：这不是正式发布。正式版仍走 .github/workflows/build-release.yml
-# （Windows NSIS）。本工作流只打 debug APK 供 Kai 真机测试。
+# 正式版 v3.15.1 起：本工作流打出的 APK 直接挂到正式版 Release 上
+# （见 publish-mobile-stable-3.15.1.yml），文件名用 -stable- 后缀。
+# Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。
 #
 # 包名与桌面端 appId 保持一致：com.liixnglinb.chaoxingcheckin
 # （桌面 appId 是 com.liixnglinb.chaoxing-checkin，但 Android 包名段不允许连字符，
 # Capacitor 也要求 appId 无连字符，故移动端统一用去连字符版，见
 # mobile/capacitor.config.ts），工作流里会校验合并后的 Manifest，不一致即失败。
 #
-# beta.4 防呆：versionCode 从 mobile/version.json 取（每次发 beta +1），
+# 防呆：versionCode 从 mobile/version.json 取（每次发版 +1），
 # 签名固定用仓库里提交的 mobile/debug.keystore（标准 Android debug 凭证
 # android/androiddebugkey，仅测试包用、可提交），不再用每轮 CI 随机生成的
 # ~/.android/debug.keystore——否则覆盖安装静默失败
 # （INSTALL_FAILED_UPDATE_INCOMPATIBLE）。构建后校验 APK 的签名指纹与
 # versionCode，对不上就失败，绝不发一个装不上的包。
-name: Build Android (test)
+name: Build Android
 
 on:
   workflow_dispatch:
   # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
   # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
   push:
-    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4]
+    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4, release/v3.15.1]
     paths:
       - 'mobile/**'
       - '.github/workflows/build-android.yml'
@@ -32,7 +33,7 @@ permissions:
 
 jobs:
   build-android:
-    name: 构建 Android 测试包
+    name: 构建 Android 包
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -107,10 +108,11 @@ jobs:
           done
 
       # D5：用仓库里提交的固定 debug keystore 签名（mobile/debug.keystore，
-      # 标准 Android debug 凭证 android/androiddebugkey，仅测试包用）。
+      # 标准 Android debug 凭证 android/androiddebugkey）。
       # 不固定签名的话，每轮 CI 的 ~/.android/debug.keystore 都不同，
       # Kai 覆盖安装会静默失败。注意：Kai 手机里现在是 beta.1 的包，
-      # 签名和这个固定 keystore 不一样，所以这次仍需先卸载旧 App 再装。
+      # 签名和这个固定 keystore 不一样，装 v3.15.1 仍需先卸载旧 App 再装；
+      # 从 v3.15.1 起签名固定，以后正式版可直接覆盖安装。
       - name: 构建 debug APK（固定 debug 签名）
         working-directory: mobile/android
         run: |
@@ -140,13 +142,13 @@ jobs:
           test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
           ls -la "$APK"
           unzip -l "$APK" | head -30
-          cp "$APK" SuperstarCheckin-3.15.0-beta.4-android.apk
+          cp "$APK" SuperstarCheckin-3.15.1-stable-android.apk
           # D5：版本号必须是对的（否则覆盖安装被系统拒绝）
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
           test -n "$AAPT2" || { echo "::error::找不到 aapt2"; exit 1; }
           EXPECT_CODE=$(node -p "require('./version.json').versionCode")
-          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='$EXPECT_CODE' versionName='3.15.0-beta.4'" || {
-            echo "::error::APK 包名/versionCode/versionName 不对（期望 versionCode=$EXPECT_CODE versionName=3.15.0-beta.4）"
+          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='$EXPECT_CODE' versionName='3.15.1'" || {
+            echo "::error::APK 包名/versionCode/versionName 不对（期望 versionCode=$EXPECT_CODE versionName=3.15.1）"
             "$AAPT2" dump badging "$APK" | head -2
             exit 1
           }
@@ -170,6 +172,6 @@ jobs:
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.15.0-beta.4-android
-          path: mobile/SuperstarCheckin-3.15.0-beta.4-android.apk
+          name: SuperstarCheckin-3.15.1-stable-android
+          path: mobile/SuperstarCheckin-3.15.1-stable-android.apk
           if-no-files-found: error
