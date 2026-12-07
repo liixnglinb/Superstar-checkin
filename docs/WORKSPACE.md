@@ -32,7 +32,7 @@ npm run tauri -- dev
 npm run build:windows
 ~~~
 
-NSIS 输出在 `src-tauri/target/release/bundle/nsis/`。Tauri 只启动新前端。点击「我的课表」后，会读取原本机控制台的 `GET /api/timetable`，默认端口 3456。控制台须已启动。控制台设有访问令牌时在课表弹窗输入对应令牌。该桥接只访问回环地址上的单条只读接口。
+仅编译 Windows 主程序可运行 `npm run tauri -- build --no-bundle`。NSIS 输出在 `src-tauri/target/release/bundle/nsis/`。Tauri 只启动新前端。点击「我的课表」后，会读取原本机控制台的 `GET /api/timetable`，默认端口 3456。控制台须已启动。控制台设有访问令牌时在课表弹窗输入对应令牌。该桥接只访问回环地址上的单条只读接口。
 
 ## Android / iOS
 
@@ -44,4 +44,4 @@ npm --prefix mobile run open:android
 npm --prefix mobile run open:ios
 ~~~
 
-Android 命令行调试包：在 `mobile/android` 运行 `gradlew.bat assembleDebug`（Windows）或 `./gradlew assembleDebug`（macOS/Linux）。iOS 可在 Xcode 打开 `App.xcworkspace`，选择 App scheme 和目标设备。macOS 无签名模拟器构建命令见 `.github/workflows/workspace-check.yml`。此检查工作流不创建发布或上传安装包。
+Android 命令行调试包：在 `mobile/android` 运行 `gradlew.bat assembleDebug`（Windows）或 `./gradlew assembleDebug`（macOS/Linux）。iOS 可在 Xcode 打开 `App.xcworkspace`，选择 App scheme 和目标设备。macOS 无签名模拟器构建命令见 `.github/workflows/workspace-check.yml`。此检查工作流会在构建成功后保存 Windows 测试安装器为 Actions 产物，GitHub Releases 由发布流程另行创建。

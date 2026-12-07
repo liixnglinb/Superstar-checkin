@@ -8,6 +8,9 @@ on:
       - 'src-tauri/**'
       - 'package*.json'
       - '.github/workflows/workspace-check.yml'
+concurrency:
+  group: workspace-build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
