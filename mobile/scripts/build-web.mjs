@@ -53,9 +53,19 @@ function acquireLock() {
 }
 acquireLock()
 
+// 原子落盘：先写临时文件再 rename。
+// 并发的测试进程会直接读 www/（不走 www.lock），copyFileSync / 逐字节写盘时
+// 正好被读到就会拿到 0 字节或半截文件——Windows 上实测会让「产物里有没有」
+// 这类断言整片失败（2026-12-07 全量测试复现 4 个）。rename 是原子的。
+function writeAtomic(file, data) {
+  const tmp = `${file}.tmp-${process.pid}`
+  fs.writeFileSync(tmp, data)
+  fs.renameSync(tmp, file)
+}
+
 // index.html / 样式拷贝进 www/
 for (const f of ['index.html', 'styles.css', 'theme-init.js']) {
-  fs.copyFileSync(path.join(root, 'src', f), path.join(outdir, f))
+  writeAtomic(path.join(outdir, f), fs.readFileSync(path.join(root, 'src', f)))
 }
 // 桌面图标作启动占位（原生启动图由 cap add 生成的平台工程管理）
 const iconSrc = path.join(repoRoot, 'assets', 'app-icon.png')
@@ -67,7 +77,7 @@ const result = await esbuild.build({
   platform: 'browser',
   target: 'es2020',
   format: 'iife',
-  outfile: path.join(outdir, 'app.js'),
+  outfile: path.join(outdir, `app.js.tmp-${process.pid}`),
   sourcemap: false,
   jsx: 'automatic',
   loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
@@ -98,11 +108,14 @@ const bytes = Object.values(meta.outputs).reduce((n, o) => n + o.bytes, 0)
 console.log(`[mobile] bundle: ${(bytes / 1024).toFixed(0)} KiB -> ${path.join('www', 'app.js')}`)
 
 // 自检：bundle 里不能残留 Node 原生 require / 未解析的内置模块引用
-const js = fs.readFileSync(path.join(outdir, 'app.js'), 'utf-8')
+const tmpAppJs = path.join(outdir, `app.js.tmp-${process.pid}`)
+const js = fs.readFileSync(tmpAppJs, 'utf-8')
 const banned = ['require("fs")', "require('fs')", 'require("child_process")', 'require("sharp")']
 for (const b of banned) {
   if (js.includes(b)) throw new Error(`bundle 残留 Node 引用: ${b}`)
 }
+// 自检通过后才原子 rename 成正式产物：并发读者要么看到旧包、要么看到完整新包
+fs.renameSync(tmpAppJs, path.join(outdir, 'app.js'))
 console.log('[mobile] bundle 自检通过（无残留 Node 内置引用）')
 
 // D5 防呆：www 三件套必须齐全（缺一个就是半成品包，绝不能进 CI 打包）
@@ -126,6 +139,6 @@ const buildMeta = {
   appJsHash,
   bundleBytes: Buffer.byteLength(js),
 }
-fs.writeFileSync(path.join(outdir, 'build-meta.json'), JSON.stringify(buildMeta, null, 2) + '\n')
+writeAtomic(path.join(outdir, 'build-meta.json'), JSON.stringify(buildMeta, null, 2) + '\n')
 console.log(`[mobile] build-meta: ${buildMeta.version} builtAt=${buildMeta.builtAt} appJsHash=${appJsHash}`)
 releaseLock()

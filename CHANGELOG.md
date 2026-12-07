@@ -3,6 +3,16 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## v3.16.1（正式版，2026-12-07，未经真实账号验证）
+
+移动端 UI/UX 全面重构（v4.0 设计系统）：签到绝对优先，课程课表退居二线。
+
+- **信息架构改 3 Tab**：Tab 1「签到」= 实时监听状态（IM / 轮询）+ 拍照签到、位置签到、普通 / 扫码 / 签到码三大入口 + 「立即检测待签任务」（走 `engine.scanOnce`）+ 最近签到记录；Tab 2「课程课表」用分段控制器切「今日课表 / 全部课程」；Tab 3「我的」管多账号、推送与主题、诊断。扫码台内嵌签到页，取消独立扫码 Tab。
+- **视觉换成靛蓝设计系统**：浅色瓷白 `#F4F6FB` + 纯白卡片 + 电光靛蓝 `#4F46E5`，深色黑曜石 `#090B10` + `#121620` + 亮靛蓝 `#6366F1`；语义色拍照琥珀 / 位置天蓝 / 普通翡翠。主题三档（深色 / 浅色 / 跟随系统）仍写 `localStorage` 的 `voyra-theme`。
+- **全机型安全区**：`viewport-fit=cover` + `env(safe-area-inset-*)` + `100dvh`，适配 iPhone 灵动岛 / 刘海 / Home 指示条与 Android Edge-to-Edge；Capacitor 配置 `overlaysWebView` / `contentInset: never` / `adjustMarginsForEdgeToEdge: auto`。
+- **签到引擎逻辑一行未动**：`engine.ts` / `boot-guard.ts` / `mobile-fs.ts` / `secure-store.ts` 保持原样，app.ts 只换 UI 层并接入 `bindMobileShellNavigation()`。拍照签到仍不代签（引擎自 v3.6.0 起已移除），卡片只给「打开学习通」引导。
+- Android versionCode 递增到 8，签名仍是仓库里的固定 debug keystore，装了 v3.15.x / v3.16.0 的手机可直接覆盖安装；iOS 仍是未签名 IPA，需 AltStore / Sideloadly 自签，免费证书 7 天过期。
+
 ## v3.16.0（正式版，2026-12-07，未经真实账号验证）
 
 三件事：修好登录、删掉 AI 对话、课程显示对齐学习通。

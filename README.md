@@ -21,9 +21,9 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.0) |
-| 🤖 安卓 | [**SuperstarCheckin-3.16.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.0-stable-android.apk) | debug 包，可直接安装 |
-| 🍎 iOS | [**SuperstarCheckin-3.16.0-stable-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.0-stable-ios.ipa) | 未签名，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期，到期重签 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.1) |
+| 🤖 安卓 | [**SuperstarCheckin-3.16.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.1-stable-android.apk) | debug 包，可直接安装 |
+| 🍎 iOS | [**SuperstarCheckin-3.16.1-stable-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.1-stable-ios.ipa) | 未签名，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期，到期重签 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 
@@ -411,7 +411,7 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 
 ### v3.15.2（2026-12-07，移动端重设计）
 
-当前最新正式版，发布页：[v3.15.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.0)。
+当前最新正式版，发布页：[v3.16.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.1)。
 
 - **移动端全部重设计**：首页 / 课程 / 扫码 / 我的四页重做——首页状态 Hero + 今日时间轴、课程页分组课程卡、扫码页扫码台、「我的」页 iOS 分组列表，深浅主题三档、底部弹层。
 - **安全模式只留一条常驻横幅**：点横幅可跳转到「我的」→ 诊断组查看详情，不再弹 transient Toast。

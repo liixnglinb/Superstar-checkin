@@ -1,7 +1,7 @@
 # iOS 未签名 IPA（workflow_dispatch 手动触发，AltStore 侧载）
 #
 # 正式版 v3.15.1 起：本工作流打出的 IPA 直接挂到正式版 Release 上
-# （见 publish-mobile-stable-3.16.0.yml），文件名用 -stable- 后缀。
+# （见 publish-mobile-stable-3.16.1.yml），文件名用 -stable- 后缀。
 # Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。
 # 本工作流打的是 DEBUG + CODE_SIGNING_ALLOWED=NO 的未签名包，
 # 需用 AltStore / Sideloadly 自签安装；免费 Apple ID 证书 7 天过期，
@@ -112,16 +112,16 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
-          rm -rf Payload SuperstarCheckin-3.16.0-stable-ios.ipa
+          rm -rf Payload SuperstarCheckin-3.16.1-stable-ios.ipa
           mkdir -p Payload
           cp -r "$APP" Payload/
-          zip -r SuperstarCheckin-3.16.0-stable-ios.ipa Payload
-          ls -la SuperstarCheckin-3.16.0-stable-ios.ipa
-          unzip -l SuperstarCheckin-3.16.0-stable-ios.ipa | head -20
+          zip -r SuperstarCheckin-3.16.1-stable-ios.ipa Payload
+          ls -la SuperstarCheckin-3.16.1-stable-ios.ipa
+          unzip -l SuperstarCheckin-3.16.1-stable-ios.ipa | head -20
 
       - name: 上传 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.16.0-stable-ios
-          path: mobile/SuperstarCheckin-3.16.0-stable-ios.ipa
+          name: SuperstarCheckin-3.16.1-stable-ios
+          path: mobile/SuperstarCheckin-3.16.1-stable-ios.ipa
           if-no-files-found: error

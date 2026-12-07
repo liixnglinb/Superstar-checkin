@@ -1,8 +1,9 @@
 /**
  * beta.3 打磨项回归测试（1 色值 / 2 底部导航药丸 / 4 空状态 SVG / 5 BootGuard 接线）。
  *
- * 2026-12-07 移动端重设计（Voyra 青绿工作台）后更新：Apple 蓝强调色已全部
- * 替换为青绿 token（DESIGN-SPEC.md §3）；药丸、空状态、BootGuard 的断言不变。
+ * 2026-12-07 移动端 v4.0 重构后更新：青绿 token 全部换成靛蓝设计系统
+ * （#4F46E5 / #6366F1），底部导航从 4 栏改 3 栏（签到 / 课程课表 / 我的）；
+ * 空状态、BootGuard 的断言不变。
  *
  * 办法：先跑 mobile/scripts/build-web.mjs 打出真实的 www/ 产物，
  * 再断言产物里确实含有打磨后的东西——不测“代码里有没有写”，测“发出去的
@@ -39,44 +40,38 @@ function buildWebOnce() {
 }
 
 let out
-test('beta.3 打磨：色值精确化（青绿品牌 #84d5be/#196454、警告 #fbbf24、危险 #f87171）', () => {
+test('beta.3 打磨：色值精确化（靛蓝品牌 #4F46E5/#6366F1、警告 #F59E0B、危险 #EF4444）', () => {
   out = buildWebOnce()
-  // 新色值必须在（深色品牌 #84d5be、浅色品牌 #196454、语义黄/红）
-  for (const c of ['#84d5be', '#196454', '#fbbf24', '#f87171']) {
+  // 新色值必须在（浅色主色 #4F46E5、深色主色 #6366F1、语义琥珀/红/翡翠/天蓝）
+  for (const c of ['#4f46e5', '#6366f1', '#f59e0b', '#ef4444', '#10b981', '#0ea5e9']) {
     assert.ok(out.css.toLowerCase().includes(c), `styles.css 缺少色值 ${c}`)
   }
-  // 主按钮必须用按钮 token（不是文字/激活色）
-  assert.ok(
-    out.css.includes('--brand-btn: #84d5be'),
-    '缺少 --brand-btn: #84d5be（深色档）',
-  )
-  assert.ok(
-    out.css.includes('.btn-primary { background: var(--brand-btn)'),
-    '主按钮没有用 --brand-btn',
-  )
-  // 旧色值必须一个不剩（Apple 蓝 #0a84ff/#007aff/#4da3ff、旧黄 #f5b83d、旧红 #ff5a5a）
-  for (const c of ['#0a84ff', '#007aff', '#4da3ff', '#f5b83d', '#ff5a5a']) {
+  // 深浅两档画布
+  assert.ok(out.css.includes('--bg-canvas: #F4F6FB'), '缺少浅色画布 --bg-canvas: #F4F6FB')
+  assert.ok(out.css.includes('--bg-canvas: #090B10'), '缺少深色画布 --bg-canvas: #090B10')
+  // 主按钮必须用主色渐变 token
+  assert.ok(out.css.includes('--accent-gradient'), '缺少 --accent-gradient 主色渐变')
+  assert.ok(out.css.includes('.btn-solid'), '缺少主按钮 .btn-solid')
+  // 旧色值必须一个不剩（青绿 #84d5be/#196454、Apple 蓝 #0a84ff/#007aff/#4da3ff、旧黄 #f5b83d、旧红 #ff5a5a）
+  for (const c of ['#84d5be', '#196454', '#0a84ff', '#007aff', '#4da3ff', '#f5b83d', '#ff5a5a']) {
     assert.ok(!out.css.toLowerCase().includes(c), `styles.css 还残留旧色值 ${c}`)
   }
 })
 
-test('beta.3 打磨：底部导航药丸指示器（MD3，64px 栏 + 56×28 药丸 + 填充图标 + 11px 标签）', () => {
-  assert.ok(out.css.includes('min-height: 64px'), 'Tab 栏不是 64px')
-  assert.ok(out.css.includes('.tab-pill'), '缺少 .tab-pill 药丸样式')
-  assert.ok(out.css.includes('width: 56px; height: 28px'), '药丸不是 56×28')
-  // 药丸背景改用青绿柔和色（重设计：--brand-soft，深色 #1d3a30）
+test('beta.3 打磨：底部导航药丸指示器（3 栏 + 52×30 药丸 + 11.5px 标签）', () => {
+  assert.ok(out.css.includes('.bottom-nav'), '缺少 .bottom-nav 底部导航')
+  assert.ok(out.css.includes('.nav-pill'), '缺少 .nav-pill 药丸样式')
+  assert.ok(out.css.includes('width: 52px') && out.css.includes('height: 30px'), '药丸不是 52×30')
+  // 药丸背景用主色柔和色（--accent-soft）
   assert.ok(
-    out.css.includes('.tab.active .tab-pill { background: var(--brand-soft)'),
-    '药丸背景没有用 --brand-soft',
+    out.css.includes('.nav-item.is-active .nav-pill {') && out.css.includes('background: var(--accent-soft)'),
+    '激活药丸背景没有用 --accent-soft',
   )
-  assert.ok(out.css.includes('--brand-soft: #1d3a30'), '缺少 --brand-soft: #1d3a30（深色档）')
-  assert.ok(out.css.includes('.tab-label { font-size: 11px'), '标签不是 11px')
-  // 每个 Tab 都有描边版 + 填充版两套图标
-  const pills = (out.html.match(/class="tab-pill"/g) || []).length
-  assert.equal(pills, 4, '应有 4 个 Tab 药丸')
-  assert.equal((out.html.match(/class="ico-o"/g) || []).length, 4, '应有 4 个描边图标')
-  assert.equal((out.html.match(/class="ico-f"/g) || []).length, 4, '应有 4 个填充图标')
-  assert.equal((out.html.match(/class="tab-label"/g) || []).length, 4, '应有 4 个 11px 标签')
+  assert.ok(out.css.includes('.nav-label {') && out.css.includes('font-size: 11.5px'), '标签不是 11.5px')
+  // 3 个导航项：签到 / 课程课表 / 我的
+  assert.equal((out.html.match(/class="nav-item/g) || []).length, 3, '应有 3 个导航项')
+  assert.equal((out.html.match(/class="nav-pill"/g) || []).length, 3, '应有 3 个导航药丸')
+  assert.equal((out.html.match(/class="nav-label"/g) || []).length, 3, '应有 3 个导航标签')
 })
 
 test('beta.3 打磨：空状态用 64px 线性 SVG，不再用 ✓/○ 字符', () => {
@@ -95,5 +90,5 @@ test('beta.3 打磨：BootGuard 接进启动流程（beginBoot / markRunning / �
   assert.ok(out.js.includes('安全模式'), 'bundle 里没有安全模式文案')
   assert.ok(out.js.includes('autoStartListeners'), '启动没有接 autoStartListeners（安全模式不自动起监听）')
   // 版本号跟随当前版本走（见 tests/mobile-beta4-boot.test.js 的版本断言）
-  assert.ok(out.js.includes('3.16.0'), 'APP_VERSION 不是 3.16.0')
+  assert.ok(out.js.includes('3.16.1'), 'APP_VERSION 不是 3.16.1')
 })
