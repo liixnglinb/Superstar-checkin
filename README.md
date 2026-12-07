@@ -21,15 +21,15 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.15.0) |
-| 🤖 安卓 | [**SuperstarCheckin-3.15.0-test-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.15.0-test-android.apk) | debug 包，可直接安装 |
-| 🍎 iOS | [**SuperstarCheckin-3.15.0-test-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.15.0-test-ios.ipa) | 未签名，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期，到期重签 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.15.1) |
+| 🤖 安卓 | [**SuperstarCheckin-3.15.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.15.1-stable-android.apk) | debug 包，可直接安装 |
+| 🍎 iOS | [**SuperstarCheckin-3.15.1-stable-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.15.1-stable-ios.ipa) | 未签名，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期，到期重签 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 
 ---
 
-## 🆕 v3.15.0 新特性（2026-12-06，当前最新正式版）
+## 🆕 v3.15.0 新特性（2026-12-06）
 
 - **📡 IM 实时检测回来了**：登录时拿到的加密 IM 密码在本地解密后换取环信（Easemob）token，直连 IM 收签到通知，不再只靠轮询等。⚠️ 这是新上的通道，**正在等真实课堂验证**（启动日志出现「IM 协议连接成功」、真实签到时出现「IM 收到签到」才算验过）；验证通过之前，建议把检测模式留在默认的「混合」。
 - **📷 手机二维码签到 + 多账号**：手机 App 里拍照或从相册上传二维码，签到前先看活动与账号列表，只签你选中的账号，每个账号单独出结果；手机上也能直接加账号，添加后立即生效，不用重启。官方 App 一台设备一次只能签一个人，**本软件一台电脑可以挂多个账号一起签**，各账号独立签到、独立统计。
@@ -409,9 +409,18 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.15.1（2026-12-07，安卓黑屏修复）
+
+当前最新正式版，发布页：[v3.15.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.15.1)。
+
+- **安卓黑屏修复**：App 打开只剩「启动中…」的问题修好了——看门狗移到启动第一行（8 秒出提示、30 秒判卡住给重试/安全模式），首屏不再等引擎建完；「我的」页显示版本水印与诊断日志。
+- **安装注意**：手机里旧包（beta.1，签名不同）须先卸载再装 v3.15.1；从这次起正式版签名固定（Android versionCode 5），以后可直接覆盖安装。
+- **移动端改名**：`SuperstarCheckin-3.15.1-stable-android.apk` / `SuperstarCheckin-3.15.1-stable-ios.ipa`。
+- 仍待真机验证：黑屏是否消失、真实课堂 IM、扫码拍照；iOS 仍是未签名 IPA，需自签安装。
+
 ### v3.15.0（2026-12-06，三端 + IM 实时检测）
 
-当前最新正式版，发布页：[v3.15.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.15.0)。
+发布页：[v3.15.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.15.0)。
 
 - **IM 实时检测恢复**：登录返回的加密 IM 密码本地解密后换取环信 token，直连 IM 收签到通知（此前超星关闭了旧的 `/webim/me` 接口）；新通道正在等真实课堂验证，验证前默认「混合」模式、轮询兜底。
 - **手机二维码签到 + 多账号**：手机拍照 / 相册上传二维码，签到前预览活动与账号列表，只签选中账号；手机上可直接添加账号，立即生效不用重启。
