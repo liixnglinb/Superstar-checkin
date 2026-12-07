@@ -151,7 +151,7 @@ Params: name, address, activeId, uid, clientip, latitude, longitude, fid, appTyp
    （注意：必须走 `a1-vip6.easemob.com`，同路径在 `a1-vip6.easecdn.com` 上返回 400）
 4. 使用 token + UID 连接环信 WebSocket（`im-api-vip6-v2.easecdn.com/ws`）
 5. 监听 `onTextMessage` 事件，解析 `ext.attachment.attachmentType === 15` 为活动消息
-6. 从 `att_chat_course.atype` 判断活动类型：`0` 可能是签到（需检查 URL），`2` 确认是签到
+6. 从 `att_chat_course.atype` 判断活动类型：`0` 可能是签到（需检查 URL），`2` 与 `74` 确认是签到（74 的依据见 `docs/IM-PROTOCOL.md` §5.1）
 
 > 旧路径（已废弃）：请求 `https://im.chaoxing.com/webim/me`，用 cheerio 提取
 > `#myToken` 的值。学习通已于 2026 年 7 月前后关闭 `im.chaoxing.com`

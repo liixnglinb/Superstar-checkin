@@ -833,7 +833,7 @@ async function main() {
   const cancelledAids = new Set<string>()
   let imListener: ImListener | null = null
   if (config.listener.mode === 'im' || config.listener.mode === 'hybrid') {
-    const { ImListener: ImListenerImpl } = await import('./listeners/im-listener')
+    const { ImListener: ImListenerImpl, isImCheckinActivity } = await import('./listeners/im-listener')
     imListener = new ImListenerImpl()
     imListener.onStatusChange = (connected) => {
       watchdog.imConnected = connected
@@ -850,14 +850,8 @@ async function main() {
         const courseId = Number(att.courseInfo.courseid)
         const classId = Number(att.courseInfo.classid)
 
-        // 判断是否为签到
-        const isCheckin = att.atype === 2 ||
-          (att.atype === 0 && (
-            att.pcUrl?.toLowerCase().includes('sign') ||
-            att.url?.toLowerCase().includes('sign') ||
-            att.logo?.toLowerCase().includes('qd3.png') ||
-            att.title?.includes('签到')
-          ))
+        // 判断是否为签到（atype 2 与 74 均为签到；规则见 listeners/im-listener.ts）
+        const isCheckin = isImCheckinActivity(att)
 
         if (isCheckin) {
           logger.info(`IM 收到签到: ${courseName} (aid: ${aid})`)

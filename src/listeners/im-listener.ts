@@ -58,6 +58,43 @@ export function detectPlatformDownPage(html: string): boolean {
 }
 
 /**
+ * 判断一条 IM 课程活动消息是否为签到（纯函数，可单元测试）。
+ *
+ * 判定规则（与 src/index.ts 的 onMessage 回调共用）：
+ * - `atype === 2`：签到；
+ * - `atype === 74`：签到。2026-12-08 反编译核对确认：官方 App 包的字符串表含
+ *   `atype` / `att_chat_course` / `atypeName`；同类开源项目
+ *   aquamarine5/ChaoxingSignFaker 的 parseIMSignActivityInfo（公开代码，
+ *   2026-12-08 以纯文本方式复核）把 atype 2 与 74 一并当作签到处理。
+ *   注意：官方 App 的 dex 经 Bangcle 加壳，代码段无法静态反编译，74 的
+ *   App 代码级确认仍待真实课堂出现 74 消息时最终验证（见 docs/IM-PROTOCOL.md §5.1）。
+ *   在此之前按 74 是签到来处理：漏签到的代价远大于误判（误判的活动仍会
+ *   进 processCheckin，由服务端 preSign 返回的类型决定实际行为）。
+ * - `atype === 0`：启发式——pcUrl / url 含 `sign`，或 logo 含 `qd3.png`，
+ *   或 title 含“签到”。
+ * 其余 atype 一律不是签到。
+ */
+export function isImCheckinActivity(att: {
+  atype: number
+  atypeName?: string
+  pcUrl?: string
+  url?: string
+  logo?: string
+  title?: string
+}): boolean {
+  if (att.atype === 2 || att.atype === 74) return true
+  if (att.atype === 0) {
+    return !!(
+      att.pcUrl?.toLowerCase().includes('sign') ||
+      att.url?.toLowerCase().includes('sign') ||
+      att.logo?.toLowerCase().includes('qd3.png') ||
+      att.title?.includes('签到')
+    )
+  }
+  return false
+}
+
+/**
  * 环信 IM 监听器
  *
  * Token 来源（2026-12-06 重构）：不再抓取已下线的 https://im.chaoxing.com/webim/me
