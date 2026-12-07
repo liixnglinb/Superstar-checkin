@@ -360,6 +360,9 @@ function renderStatus(): void {
   const st = engine.getStatus().booted ? data.getStatus() : engine.getStatus()
   const dot = $('#status-dot')
   const text = $('#status-text')
+  // 未添加账号：页头只留页面标题，状态行隐藏（状态与引导由首页卡片承担，不在页头重复）
+  const sub = document.querySelector('.appbar-sub') as HTMLElement | null
+  if (sub) sub.style.display = st.booted && st.accounts === 0 ? 'none' : ''
   if (!st.booted) {
     const prog = engine.getBootProgress()
     const active = prog.steps.find((s) => s.state === 'active')
@@ -717,6 +720,9 @@ function renderMine(): string {
   const notifyDesktop = (cfg as any)?.notify?.desktop
   const ring = (cfg as any)?.notify?.ringOnNewSignin
   const updateChannel = (APP_VERSION || '').includes('-') ? '测试版' : '稳定版'
+  // 安全模式状态行：原因只读已有诊断日志里的 safe-mode 条目（force= 标记手动/自动进入），不新增数据来源
+  const safeDiag = safeMode ? data.getDiagnostics().find((e: any) => e.event === 'safe-mode') : null
+  const safeReason = safeDiag?.detail?.includes('force=true') ? '手动进入' : safeDiag ? '连续启动失败后自动进入' : ''
   return `
   ${demoVariant ? `<div class="note-card">演示数据：账号与课程为演示内容，非真实账号数据。</div>` : ''}
   ${renderBootWarnings()}
@@ -785,6 +791,7 @@ function renderMine(): string {
   </div>
   <div class="group-title" id="group-diag">诊断</div>
   <div class="group">
+    ${safeMode ? `<div class="grow"><div class="grow-main"><div class="grow-t">安全模式</div><div class="grow-s">监听未自动启动${safeReason ? ` · ${safeReason}` : ''}</div></div></div>` : ''}
     <div class="grow">
       <div class="grow-main"><div class="grow-t">连接详情</div><div class="grow-s">IM ${st.imConnected ? '已连接' : st.imAvailable ? '未连接 · 未验证' : '不可用'} · 轮询${st.pollRunning ? '运行中' : '未运行'}</div>${accounts.length === 0 ? '' : st.lastFoundVia ? `<div class="grow-s">最近发现：${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}</div>` : `<div class="grow-s">最近发现：暂无</div>`}</div>
     </div>

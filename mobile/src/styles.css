@@ -192,6 +192,8 @@ main { flex: 1; display: flex; flex-direction: column; padding: 4px 16px 96px; a
 .card p b, .card p strong { color: var(--ink-primary); }
 .group { background: var(--bg-surface); border: none; border-radius: var(--r-md); margin-bottom: 24px; overflow: hidden; box-shadow: inset 0 1px 0 var(--card-hi); }
 .group-title { font-size: var(--text-2xs); font-weight: 600; letter-spacing: .2px; color: var(--ink-secondary); margin: 0 16px 8px; }
+/* 安全模式横幅跳「诊断」：页眉是 sticky 固定定位，跳转落点要留出页眉高度 + 间隙，标题不能被页眉盖住 */
+#group-diag { scroll-margin-top: 96px; }
 .group-foot { font-size: var(--text-xs); color: var(--ink-tertiary); line-height: 1.6; margin: 8px 4px 0; }
 .grow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; background: linear-gradient(var(--line-dim), var(--line-dim)) right bottom / calc(100% - 16px) 1px no-repeat; }
 .grow:last-child { background: none; }
