@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark light" />
+<script>
+  /* 主题预设：首屏前就定下深/浅色，避免闪烁。默认深色；'system' 跟随系统。 */
+  try {
+    var __t = localStorage.getItem('voyra-theme') || 'dark'
+    var __d = __t === 'light' ? 'light' : (__t === 'system' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+    document.documentElement.setAttribute('data-theme', __d)
+    var __m = document.querySelector('meta[name="color-scheme"]'); if (__m) __m.setAttribute('content', __d)
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark') }
+</script>
+<title>学习通自动签到</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <header class="appbar">
+    <div class="appbar-title" id="appbar-title"><div class="skel skel-appbar-title"></div></div>
+    <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">正在准备…</span></div>
+  </header>
+  <!-- 首屏骨架：JS 加载完成前就长这样，不是一片黑；按新首页结构（148px Hero + 两张小卡） -->
+  <main id="page">
+    <div class="skel-hero"><div class="skel skel-hero-title"></div><div class="skel skel-hero-sub"></div><div class="skel-hero-chips"><span class="skel skel-chip"></span><span class="skel skel-chip"></span><span class="skel skel-chip"></span></div></div>
+    <div class="skel skel-btn"></div>
+    <div class="card">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line"></div>
+      <div class="skel skel-line" style="width:70%"></div>
+    </div>
+    <div class="card">
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line"></div>
+      <div class="skel skel-line" style="width:85%"></div>
+    </div>
+    <div class="skel skel-line page-foot" style="width:45%"></div>
+  </main>
+  <nav class="tabbar">
+    <button data-tab="sign" class="tab active">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="#131316" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="tab-label">今天</span>
+    </button>
+    <button data-tab="courses" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10.5 5 8 4.5 5.5 5v13c2.5-.5 5 0 6.5 1.5 1.5-1.5 4-2 6.5-1.5V5c-2.5-.5-5 0-6.5 1.5z"/><path d="M12 6.5v13"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><path d="M12 6.5C10.5 5 8 4.5 5.5 5v13c2.5-.5 5 0 6.5 1.5 1.5-1.5 4-2 6.5-1.5V5c-2.5-.5-5 0-6.5 1.5z" fill="currentColor"/><path d="M12 6.5v13" fill="none" stroke="#131316" stroke-width="1.6"/></svg>
+      </span>
+      <span class="tab-label">课程</span>
+    </button>
+    <button data-tab="qr" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
+      </span>
+      <span class="tab-label">扫码</span>
+    </button>
+    <button data-tab="mine" class="tab">
+      <span class="tab-pill">
+        <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>
+        <svg class="ico-f" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5z" fill="currentColor"/></svg>
+      </span>
+      <span class="tab-label">我的</span>
+    </button>
+  </nav>
+</div>
+<div id="sheet-root"></div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

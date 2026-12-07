@@ -14,6 +14,7 @@ proxy: ""
 accounts:
   - username: 你的手机号或学号
     password: 你的密码
+    # alias: 本人   # 别名（选填）：控制台与手机上传页优先显示别名，不参与登录；也可在控制台「设置 → 账号管理」里直接改
   # - username: 第二个账号
   #   password: 第二个密码
 
@@ -21,6 +22,15 @@ accounts:
 listener:
   mode: im          # im = 环信IM实时监听 | poll = 定时轮询 | hybrid = 两者兼用
   pollInterval: 30000  # 轮询间隔（毫秒），仅 poll/hybrid 模式生效
+  # 上课时段（课表节次内）轮询自动加密为 间隔/3（下限 5 秒）、抖动/3，
+  # 因为 IM 通道目前被学习通服务端关闭，轮询是实际的签到检测主通道；
+  # 白天用 pollInterval，夜间用 pollInterval × nightMultiplier。
+  pollJitter: 15    # 轮询抖动（秒）：每次轮询在间隔上叠加 0~jitter 随机值，降低规律性
+  # smartPoll:
+  #   enabled: true
+  #   dayStart: 8     # 白天开始（小时）
+  #   dayEnd: 22      # 白天结束（小时）
+  #   nightMultiplier: 3  # 夜间间隔倍数
 
 # ---- 签到策略 ----
 checkin:
@@ -60,6 +70,7 @@ geo:
 
 # ---- 通知渠道（支持多个，可同时启用）----
 notify:
+  ringOnNewSignin: false  # 收到签到响铃：发现新签到任务时多发一条桌面通知（系统提示音即响铃），默认关闭；免打扰时段内不响
   channels:
     # PushPlus 微信通知
     - type: pushplus
@@ -116,6 +127,10 @@ notify:
       config:
         sendKey: ''
 
+# ---- 界面偏好（纯展示，不影响签到行为）----
+ui:
+  collapseSigninDetails: false  # 折叠签到信息：历史记录页的日历详情默认折叠，点「展开详情」再看
+
 # ---- OCR 二维码识别（可选）----
 ocr:
   provider: local    # local = 本地 jsQR 解码 | tencent = 腾讯云 OCR
@@ -142,6 +157,10 @@ web:
   port: 3456
   # 上传页 / 控制台 / API 统一使用该端口
   host: 127.0.0.1     # 默认只允许本机访问；改为 0.0.0.0 时请确保 token 保密
+  # 手机端二维码签到（/upload）：拍照或从相册选图 → 先识别确认活动与账号 → 点「确认签到」。
+  # 识别只解码不签到（POST /api/qr/decode，凭证 10 分钟有效），确认后凭凭证提交（POST /api/qr/sign）；
+  # 账号列表（GET /api/accounts）、现场加账号（POST /api/accounts/add，登录验证后热生效，无需重启）。
+  # 旧的 /upload/image（选中即给全部账号签）仍保留，供钉钉回调等通道复用。
   watchClipboard: false # 复制/截图含签到二维码的图片后自动识别（桌面壳 Electron 生效）
   hotkey: "Control+Alt+Q" # 全局热键：把剪贴板里的二维码图片直接送进签到（钉钉通道的备用入口）
                       # 设为 "" 即关闭；被其它软件占用时会启动日志提示换一个

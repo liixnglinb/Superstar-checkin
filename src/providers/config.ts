@@ -146,6 +146,19 @@ export function loadConfig(filePath?: string): AppConfig {
 }
 
 /**
+ * 返回一份内存默认配置（不读盘、不写盘）。
+ * 移动端读配置损坏时的冷启动兜底：配置文件损坏（YAML 解析失败等）时，
+ * 用这份空账号默认配置进首页并打横幅，而不是整段启动失败；旧 config.yaml
+ * 原样保留在盘上，用户可在「我的」页重新添加账号。
+ */
+export function defaultConfig(): AppConfig {
+  const config = deepMerge(DEFAULT_CONFIG, {}) as AppConfig
+  if (!config.accounts) config.accounts = []
+  normalizeQuiet(config)
+  return config
+}
+
+/**
  * 首次运行引导：无配置文件时生成一份。
  * 优先使用打包时内嵌的配置（含账号，开箱即用）；没有内嵌配置则用默认值生成空模板。
  */

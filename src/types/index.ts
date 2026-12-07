@@ -6,6 +6,11 @@ export interface Account {
   cookie?: string  // 浏览器预获取的 Cookie（跳过登录）
   uid?: number
   fid?: number
+  /**
+   * 别名（个性配置）：控制台与手机上传页优先显示别名，而不是真实姓名/手机号。
+   * 仅用于展示，不参与登录与签到；留空 = 用真实姓名。
+   */
+  alias?: string
 }
 
 export interface AccountMetaData {
@@ -27,6 +32,12 @@ export interface UserInfo {
   name: string
   schoolname: string
   phone: string
+  /**
+   * 学习通下发的 IM 加密口令（msg.accountInfo.imAccount.password，DES 密文十六进制串）。
+   * 用于向环信换取 IM access_token（见 providers/im-token.ts）；拿不到时 IM 通道不可用，
+   * 但不影响登录与签到本身。注意：这是服务端加密串，内存保存即可，绝不写日志。
+   */
+  imEncryptedPassword?: string
 }
 
 // ===================== 签到相关 =====================
@@ -166,6 +177,11 @@ export interface AppConfig {
     channels: NotifyChannel[]
     /** 桌面通知（软件自带弹窗）：默认开启，false 关闭 */
     desktop?: boolean
+    /**
+     * 收到签到响铃：发现新签到任务时额外发一条桌面通知（桌面通知自带系统提示音，即为响铃）。
+     * 默认 false（旧配置缺失时不响铃）；免打扰时段内同样不弹，与桌面通知共用同一静默规则。
+     */
+    ringOnNewSignin?: boolean
     /** 免打扰时段：期间不弹桌面通知（签到照常进行） */
     quiet?: {
       enabled: boolean
@@ -185,6 +201,13 @@ export interface AppConfig {
   }
   /** 课程备注：courseId -> 备注文本 */
   courseNotes?: Record<string, string>
+  /**
+   * 界面偏好（纯展示，不影响签到行为；旧配置缺失时全部按默认 false 处理）。
+   * collapseSigninDetails：历史记录页的日历详情默认折叠，点「展开详情」再看。
+   */
+  ui?: {
+    collapseSigninDetails?: boolean
+  }
   /** 每日课前预检查：每天固定时间检查 Cookie 有效性和网络连通性，有问题提前推送 */
   preCheck?: {
     enabled: boolean

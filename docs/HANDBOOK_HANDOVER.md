@@ -40,6 +40,19 @@ GitHub 的 `git push` 若失败，见 6.6 的代理说明。
 
 **① IM 通道不可用 —— 学习通服务端已关闭 `/webim/me`（平台侧，无法修复）**
 
+> **2026-12-06 更新（本节结论已部分推翻，见下）：** `/webim/me` 确实死了——但 IM 本身没死。
+> 同类开源项目 aquamarine5/ChaoxingSignFaker 在 issue #188（2026-07-25）中确认
+> `im.chaoxing.com` 已废弃，并改用环信直连：`userLogin4Uname.do` 取 DES 加密口令 →
+> 解密 → POST `https://a1-vip6.easemob.com/cx-dev/cxstudy/token` 换 `access_token` →
+> 连环信 WebSocket。2026-12-06 已在 `feat/im-easemob-token` 分支按此重构
+> （新文件 `src/providers/im-token.ts`，`im-listener.ts` 的 `fetchToken` 改走直连；
+> token 接口与 wss 网关用无账号探针验证在线，DES 解密用 OpenSSL 独立向量交叉验证通过）。
+> 旧结论「任何客户端改动都无效」不再成立；**仍需 Kai 用真实账号在 Windows 上启动一次，
+> 看日志是否出现「IM 协议连接成功」，才是端到端证据。** 在此之前，轮询仍是唯一
+> 已验证的检测通道，不要先拆轮询。
+>
+> 原 2026-09-19 排查记录（保留作证据链）：
+
 - 现象：启动日志 `未能获取 IM token（IM 通道暂不可用，已由轮询监听兜底）`。
 - 实测：带有效 Cookie 请求 `https://im.chaoxing.com/webim/me` → **HTTP 200 + 一张「信息提示 / 系统维护中，功能暂时无法使用」页**（1388 字节，无 `#myToken` 元素）；
   不带 Cookie → 302 跳 `passport2.chaoxing.com/wlogin`。**即鉴权是通过的，是服务端关掉了这条路由。**
@@ -332,7 +345,7 @@ npx electron-builder --win --x64
 
 ## 6. 签到主链路（改代码先看这节）
 
-1. **检测**：轮询（`listeners/poll-listener.ts`，间隔 + 抖动）是**当前唯一可用的检测通道**；IM 通道（`listeners/im-listener.ts`，环信 XMPP）因学习通关闭 `/webim/me` 而处于离线态（见 1.0①），恢复前 `hybrid` 模式实际等于 `poll`。两者最终都调 `src/index.ts` 里同一个 `processCheckin`，所以改处理逻辑只需改一处。
+1. **检测**：轮询（`listeners/poll-listener.ts`，间隔 + 抖动）是**当前唯一已验证的检测通道**；IM 通道（`listeners/im-listener.ts`，环信 XMPP）已于 2026-12-06 在 `feat/im-easemob-token` 分支改走环信 token 直连（不再依赖已下线的 `/webim/me`），但真实账号的端到端验证尚未完成——验证通过前 `hybrid` 模式实际仍等于 `poll`。两者最终都调 `src/index.ts` 里同一个 `processCheckin`，所以改处理逻辑只需改一处。
    - 轮询的输入是 `core/course.ts` 的 `getCourseList()`（提供 `courseId` + `classId`）与 `getCourseActivities()`（活动列表）。**这两个取错字段就会静默全量漏签**，改动时务必跑 `npm run test:live`。
    - `shouldPollActivity()` 是活动进入处理流程前的闸门：已结束的签到直接跳过（否则历史活动会被当成新签到批量触发）。
 2. **闸门**：`providers/sign-state.ts` —— `isProcessed` / `markProcessed` / `unmarkProcessed`；容量上限 `MAX_PROCESSED_AIDS = 5000`（超出按 FIFO 淘汰）；失败上限 `MAX_FAIL_RETRY = 3`（`recordFail` / `shouldRetryFail` / `clearFail`）。

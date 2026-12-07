@@ -1,21 +1,31 @@
 import jsdom from 'jsdom'
-import axios from 'axios'
-import cheerio from 'cheerio'
 import { logger } from '../utils/logger'
 import { EASEMOB } from '../constants'
 import type { ImMessage } from '../types'
-import { getProxyConfig } from '../providers/runtime-config'
+import { fetchEasemobToken } from '../providers/im-token'
 
 const { JSDOM } = jsdom
-const { window } = new JSDOM('<!doctype html><html><body></body></html>', {
-  url: 'https://im.chaoxing.com/webim/me',
-})
 
-Object.defineProperty(global, 'window', { value: window, writable: true, configurable: true })
-Object.defineProperty(global, 'navigator', { value: window.navigator, writable: true, configurable: true })
-Object.defineProperty(global, 'location', { value: window.location, writable: true, configurable: true })
-Object.defineProperty(global, 'document', { value: window.document, writable: true, configurable: true })
-Object.defineProperty(global, 'WebSocket', { value: window.WebSocket, writable: true, configurable: true })
+// 给环信 SDK 准备 window/document/navigator/WebSocket。
+//
+// 只有 Node（桌面端）才需要 jsdom 造一个假 window；浏览器（移动端 WebView）
+// 里这些全是真实存在的，直接用即可。
+//
+// 注意：绝不能在模块顶层引用裸 `global`——浏览器里没有 `global`，
+// 整个 bundle 会在加载时直接崩掉（2026-12-06 实测：安卓 App 只剩标题栏
+// “启动中…”、内容区全黑，因为 app.js 在求值阶段就抛错，boot() 从未执行）。
+// 一律用 globalThis，且只在 window 不存在时才补。
+if (typeof window === 'undefined') {
+  const { window: jsdomWindow } = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'https://im.chaoxing.com/webim/me',
+  })
+  const g = globalThis as any
+  Object.defineProperty(g, 'window', { value: jsdomWindow, writable: true, configurable: true })
+  Object.defineProperty(g, 'navigator', { value: jsdomWindow.navigator, writable: true, configurable: true })
+  Object.defineProperty(g, 'location', { value: jsdomWindow.location, writable: true, configurable: true })
+  Object.defineProperty(g, 'document', { value: jsdomWindow.document, writable: true, configurable: true })
+  Object.defineProperty(g, 'WebSocket', { value: jsdomWindow.WebSocket, writable: true, configurable: true })
+}
 
 // 学习通环信 SDK：文件较大且为外部资源，用 require 动态加载并容错。
 // 缺失时 IM 监听不可用，但进程仍可启动（轮询/上传页不受影响）。
@@ -35,7 +45,26 @@ type MessageHandler = (message: ImMessage, cookie: string) => void
 const PLATFORM_DOWN_RETRY_MS = 6 * 60 * 60 * 1000
 
 /**
+ * 识别学习通返回的「系统维护中」页（纯函数，可单元测试）。
+ *
+ * 旧路径遗留：2026-09-19 之前，/webim/me 返回 HTTP 200 + 一张「信息提示 /
+ * 系统维护中，功能暂时无法使用」页，而不是 4xx/5xx。2026-12-06 起 token
+ * 改走环信直连（见 fetchToken），不再请求 /webim/me；本函数仅保留作
+ * 回归测试与文档，不再位于热路径上。
+ */
+export function detectPlatformDownPage(html: string): boolean {
+  if (!html || typeof html !== 'string') return false
+  return html.includes('系统维护中') && html.includes('功能暂时无法使用')
+}
+
+/**
  * 环信 IM 监听器
+ *
+ * Token 来源（2026-12-06 重构）：不再抓取已下线的 https://im.chaoxing.com/webim/me
+ * （2026-07 前后学习通关闭该域名；2026-09-19 实测返回「系统维护中」页；
+ * 同类项目 aquamarine5/ChaoxingSignFaker issue #188 亦确认废弃并改用直连）。
+ * 新流程见 providers/im-token.ts：登录时从 userLogin4Uname.do 取 DES 加密口令 →
+ * 解密 → POST 环信 token 接口换 access_token → conn.open。WebSocket 与消息格式不变。
  *
  * 优化点（相对旧版）：
  * - 跟踪连接状态（isConnected），供看门狗判断是否需要告警；
@@ -46,6 +75,8 @@ const PLATFORM_DOWN_RETRY_MS = 6 * 60 * 60 * 1000
 export class ImListener {
   private cookie = ''
   private uid = 0
+  /** 取主账号 IM 加密口令的回调（启动时从 userLogin4Uname.do 拉取，内存保存）。 */
+  private getImPassword: (() => string | null | undefined) | null = null
   private handler: MessageHandler | null = null
   private connected = false
   private reconnectTimer: NodeJS.Timeout | null = null
@@ -55,6 +86,8 @@ export class ImListener {
   /** 平台侧是否明确未开放（如 /webim/me 返回「系统维护中」）。
    *  为 true 时所有重连路径（含环信握手失败触发的 onError）都走低频探测，不再高频重试。 */
   private platformDown = false
+  /** 平台侧确认未开放的起始时间（毫秒时间戳），供界面展示「IM 已离线 X 小时」 */
+  private platformDownSince: number | null = null
   private tokenRefreshMs: number
   /** 连接状态回调（看门狗用） */
   onStatusChange: ((connected: boolean) => void) | null = null
@@ -74,6 +107,22 @@ export class ImListener {
 
   isConnected(): boolean {
     return this.connected
+  }
+
+  /** 平台侧是否已确认未开放（/webim/me 返回维护页）。界面据此展示兜底提示 */
+  isPlatformDown(): boolean {
+    return this.platformDown
+  }
+
+  /** 平台侧确认未开放的起始时间（毫秒时间戳）；未下线时为 null */
+  getPlatformDownSince(): number | null {
+    return this.platformDownSince
+  }
+
+  /** 平台恢复：清掉下线标记与起始时间（onOpened 与重连成功处都会调） */
+  private clearPlatformDown() {
+    this.platformDown = false
+    this.platformDownSince = null
   }
 
   private setupWebIM() {
@@ -119,6 +168,7 @@ export class ImListener {
         this.connected = true
         this.reconnectAttempt = 0
         this.reconnectFailCount = 0
+        this.clearPlatformDown()
         logger.success('IM 协议连接成功')
         this.onStatusChange?.(true)
       },
@@ -160,17 +210,18 @@ export class ImListener {
     })
   }
 
-  async connect(cookie: string, uid: number): Promise<void> {
+  async connect(cookie: string, uid: number, getImPassword?: () => string | null | undefined): Promise<void> {
     this.cookie = cookie
     this.uid = uid
+    if (getImPassword) this.getImPassword = getImPassword
     try {
       await this.openWithFreshToken()
       this.startTokenRefresh()
     } catch (e: any) {
       this.reconnectFailCount++
       if (e?.retryAfterMs) {
-        // 平台侧未开放（系统维护中）：不是本机/账号问题，降为低频重试并且不当成错误刷屏
-        logger.warn(`IM 通道当前不可用（学习通服务端未开放）：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，签到检测由轮询承担`)
+        // IM 暂不可用（口令未拿到 / token 被拒）：不是本机/账号问题，降为低频重试并且不当成错误刷屏
+        logger.warn(`IM 通道当前不可用：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，签到检测由轮询承担`)
       } else {
         // 首次连接失败（Cookie 失效 / 网络抖动等）：记录日志并调度重连，不向调用方抛错
         logger.error(`IM 连接失败（hybrid/poll 模式由轮询兜底）: ${e.message}`)
@@ -212,7 +263,7 @@ export class ImListener {
           await this.openWithFreshToken()
           this.reconnectAttempt = 0
           this.reconnectFailCount = 0
-          this.platformDown = false
+          this.clearPlatformDown()
           logger.info('IM 通道已恢复，重新开始实时监听')
           this.startTokenRefresh()
         } catch (e: any) {
@@ -232,7 +283,7 @@ export class ImListener {
       try {
         logger.info(`IM 重连中（第 ${this.reconnectAttempt} 次）...`)
         await this.openWithFreshToken()
-        this.platformDown = false
+        this.clearPlatformDown()
         this.startTokenRefresh()
       } catch (e: any) {
         logger.error(`IM 重连失败: ${e.message}`)
@@ -257,38 +308,37 @@ export class ImListener {
     }, this.tokenRefreshMs)
   }
 
-  /** 仅拉取 token，不触发 conn.open。
-   *  注意：cheerio/axios 用顶部静态 import（esModuleInterop 正确处理 CJS 默认导出），
-   *  此前动态 import 在 CommonJS 编译下取 .default 为 undefined，会导致 token 解析崩溃。 */
+  /**
+   * 仅拉取 token，不触发 conn.open。
+   *
+   * 2026-12-06 起不再请求 /webim/me（该域名已下线）：改为用登录时从
+   * userLogin4Uname.do 拿到的 DES 加密口令，向环信 token 接口直连换取
+   * access_token（见 providers/im-token.ts）。口令拿不到时抛带 retryAfterMs
+   * 的错误，走 6 小时低频探测（重登后口令会重新拉取，重试时自动恢复）。
+   */
   private async fetchToken(): Promise<string> {
-    const res = await axios.get('https://im.chaoxing.com/webim/me', {
-      headers: {
-        Cookie: this.cookie,
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      },
-      responseType: 'text',
-      proxy: getProxyConfig(),
-    })
-
-    /**
-     * 平台侧未开放：学习通会返回 HTTP 200 + 一张「信息提示 / 系统维护中，功能暂时无法使用」页，
-     * 而不是 4xx/5xx。这种情况下页面里当然没有 #myToken，若按普通失败处理会被当成网络抖动
-     * 反复重连。此处显式识别，交由 scheduleReconnect 走低频探测。
-     *
-     * 实测（2026-09-19）：带有效 Cookie 请求 → 200 + 该维护页；不带 Cookie → 302 跳
-     * passport2 登录页。即鉴权是通过的，是服务端关闭了 /webim/me 这条路由。
-     */
-    if (typeof res.data === 'string' && res.data.includes('系统维护中')) {
+    const imPassword = this.getImPassword?.()
+    if (!imPassword) {
       this.platformDown = true
-      const err: any = new Error('学习通返回「系统维护中，功能暂时无法使用」')
+      if (this.platformDownSince === null) this.platformDownSince = Date.now()
+      const err: any = new Error('未拿到 IM 加密口令（需登录后从 userLogin4Uname.do 拉取），IM 暂不可用')
       err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
       throw err
     }
-
-    const $ = cheerio.load(res.data)
-    const token = $('#myToken').text()
-    if (!token) throw new Error('未能获取 IM token（IM 通道暂不可用，已由轮询监听兜底）')
-    return token
+    try {
+      const { accessToken } = await fetchEasemobToken(this.uid, imPassword)
+      return accessToken
+    } catch (e: any) {
+      // token 被拒/接口异常：同样降为低频探测，避免对着死口令高频刷请求
+      if (e?.message?.includes('被拒') || e?.message?.includes('解密失败')) {
+        this.platformDown = true
+        if (this.platformDownSince === null) this.platformDownSince = Date.now()
+        const err: any = new Error(e.message)
+        err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
+        throw err
+      }
+      throw e
+    }
   }
 
   dispose() {

@@ -1,0 +1,127 @@
+# iOS 未签名 IPA（workflow_dispatch 手动触发，AltStore 侧载）
+#
+# 正式版 v3.15.1 起：本工作流打出的 IPA 直接挂到正式版 Release 上
+# （见 publish-mobile-stable-3.15.2.yml），文件名用 -stable- 后缀。
+# Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。
+# 本工作流打的是 DEBUG + CODE_SIGNING_ALLOWED=NO 的未签名包，
+# 需用 AltStore / Sideloadly 自签安装；免费 Apple ID 证书 7 天过期，
+# 到期重签一次。有 Apple Developer 账号后可改为签名打包。
+# 2026-12-06：与 Android 工作流同批触发——setup-android 在 ubuntu-latest 上
+# 因 `sdkmanager tools` 包已下架而失败，已改为直接用 runner 自带的 SDK。
+name: Build iOS (unsigned)
+
+on:
+  workflow_dispatch:
+  # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
+  # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
+  push:
+    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4, release/v3.15.1, release/v3.15.2]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/build-ios.yml'
+      - 'src/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: 构建 iOS 包（未签名）
+    runs-on: macos-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装根依赖（引擎打包用，prod 即可）
+        run: npm ci --omit=dev
+
+      - name: 安装移动端依赖
+        working-directory: mobile
+        run: npm ci
+
+      - name: 打包 Web 产物（引擎 bundle + UI）
+        working-directory: mobile
+        run: |
+          npm run build:web
+          # D5 防呆：www 三件套必须齐全（build-web.mjs 里也有一道检查，这里再明着验一次）
+          test -f www/index.html
+          test -f www/styles.css
+          test -f www/app.js
+          test -s www/index.html
+          test -s www/styles.css
+          test -s www/app.js
+          ls -la www/
+
+      - name: 生成 iOS 原生工程（未提交进仓库，CI 现场生成）
+        working-directory: mobile
+        run: |
+          if [ ! -d ios ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      # D5：把版本号写进 Info.plist（cap add 生成的默认是 1.0 / 1）。
+      # versionName 从 mobile/src/version.ts 的 APP_VERSION 取，
+      # version（build 号）从 mobile/version.json 的 versionCode 取。
+      - name: 写入版本号（versionName + build 号）
+        working-directory: mobile
+        run: |
+          VERSION=$(grep -o "APP_VERSION = '[^']*'" src/version.ts | cut -d"'" -f2)
+          CODE=$(node -p "require('./version.json').versionCode")
+          test -n "$VERSION" || { echo "::error::读不到 APP_VERSION"; exit 1; }
+          test -n "$CODE" || { echo "::error::读不到 versionCode"; exit 1; }
+          PLIST=ios/App/App/Info.plist
+          test -f "$PLIST" || { echo "::error::找不到 $PLIST"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CODE" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $CODE" "$PLIST"
+          echo "iOS 版本: $VERSION (build $CODE)"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"
+
+      # 注意：必须加 -derivedDataPath，否则产物进
+      # ~/Library/Developer/Xcode/DerivedData/App-*/Build/Products/，
+      # 下一步按 ios/App/build/Debug-iphoneos/App.app 找不到（实测 2026-12-06）。
+      # 用 -derivedDataPath build 后，产物在 ios/App/build/Build/Products/Debug-iphoneos/。
+      - name: Xcode 构建（不签名）
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$(pwd)/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build
+
+      - name: 打包 IPA
+        working-directory: mobile
+        run: |
+          APP=ios/App/build/Build/Products/Debug-iphoneos/App.app
+          test -d "$APP"
+          ls -la "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          rm -rf Payload SuperstarCheckin-3.15.2-stable-ios.ipa
+          mkdir -p Payload
+          cp -r "$APP" Payload/
+          zip -r SuperstarCheckin-3.15.2-stable-ios.ipa Payload
+          ls -la SuperstarCheckin-3.15.2-stable-ios.ipa
+          unzip -l SuperstarCheckin-3.15.2-stable-ios.ipa | head -20
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperstarCheckin-3.15.2-stable-ios
+          path: mobile/SuperstarCheckin-3.15.2-stable-ios.ipa
+          if-no-files-found: error

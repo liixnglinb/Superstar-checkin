@@ -3,6 +3,81 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## v3.15.2（正式版，2026-12-07，未经真实账号验证）
+
+分支 release/v3.15.2（从 feat/mobile-redesign 切出，含 v3.15.1 的两个 CI 修复：build-release.yml 装移动端依赖、build-web.mjs 的 www.lock 目录锁）。**不再发测试版**：按 Kai 2026-12-07 新规矩，每次直接发正式版。本次内容是移动端重设计「Voyra 青绿工作台 · 轻 Expressive」：首页删模式单选（IM-only）、Hero + 今日时间轴 + 一个主按钮，课程页分组卡片，扫码页 240×240 扫码台，我的页 iOS 分组列表 + 主题三档 + 底部弹层；随后两轮质感打磨（卡片/画布分层、统一按压态、骨架屏 shimmer、圆角收敛 3 档、360px 裁切修复、空状态四态各有下一步、「我的」分 5 组、课程按天编辑、检查更新显示真实状态、安全模式只留常驻横幅 +「查看详情」跳转诊断组）。演示适配器（?demo=）只覆盖读数据的渲染入口、只读不写，Capacitor 包内默认关闭，不影响正式包。Android versionCode 递增到 6，签名仍是仓库里的固定 debug keystore，装了 v3.15.1 的手机可直接覆盖安装；iOS 仍是未签名 IPA，需 AltStore / Sideloadly 自签，免费证书 7 天过期。
+
+- 测试：全量 179 个，177 通过，2 个失败是已知的 Linux DPAPI 旧失败（与基线一致）；冷启动模拟走到首页并截图。
+
+## v3.15.1（正式版，2026-12-07，未经真实账号验证）
+
+分支 release/v3.15.1（从 feat/mobile-beta4 的 beta.4 代码切出）。**不再发测试版**：按 Kai 2026-12-07 新规矩，每次直接发正式版。内容与 v3.15.0-beta.4 相同——beta.4 的黑屏修复 D1–D5（看门狗前移、每步 5 秒超时、首屏与引擎解耦、卡住检测、版本水印 + 诊断日志、Android versionCode 递增到 5、签名固定为仓库里的 debug keystore）；移动端资产改名 `SuperstarCheckin-3.15.1-stable-android.apk` / `SuperstarCheckin-3.15.1-stable-ios.ipa`（不再用 `-test-` / `-beta.N-` 旧名）。安装注意：手机里旧包（beta.1 签名不同）须先卸载再装 v3.15.1；从这次起正式版签名固定，以后可直接覆盖安装。iOS 仍是未签名 IPA，需 AltStore / Sideloadly 自签，免费证书 7 天过期。
+
+- 测试：全量 173 个，171 通过，2 个失败是已知的 Linux DPAPI 旧失败（与基线一致）；冷启动模拟走到首页并截图。
+
+## v3.15.0-beta.3（移动端测试版，2026-12-06，未经真实账号验证）
+
+分支 feat/mobile-beta2（同 beta.2 的分支，继续打磨）。只改移动端视觉与启动健壮性；桌面行为不变。
+
+- **色值精确化（设计报告打磨项 1）**：强调色分两个 token——文字/激活态 #0a84ff（Apple 蓝）、主按钮底 #007aff（白字）；警告改 Apple 橙 #ff9f0a；危险改 Apple 红 #ff453a（之前是 #4da3ff / #f5b83d / #ff5a5a）。旧色值已全清。
+- **底部导航药丸指示器（打磨项 2，MD3）**：Tab 栏高 64px；激活项图标后加 56×28 药丸（rgba(10,132,255,.16)）；激活图标用填充版、标签 11px；四个 Tab 都有描边/填充两套 SVG 图标（签到/课程/扫码/我的）。
+- **空状态图标（打磨项 4）**：暂无签到记录、暂无课程改用 64px 线性 SVG 图标，不再用 ✓/○ 字符凑合。
+- **BootGuard 启动看门狗（打磨项 5，抄 FlClash）**：localStorage 存 boot 记录，首屏成功渲染后才标 running；连续 2 次死在 starting，第 3 次启动自动进安全模式——清 WebView 本地/会话存储 + Cache API、检测方式重置回混合（账号与 config.yaml 不动），首页弹安全模式提示、监听不自动启动（手动扫描确认）；核心状态最短保持 1500ms 防闪烁。
+- **没做的**：Tab 常驻保活、iOS 风格开关（往后放）；骨架屏动画保持 shimmer（不改脉冲）。
+- 测试：全量 164 个，162 通过，2 个失败是已知的 Linux DPAPI 旧失败（与基线一致）；移动端冒烟 10/10；`validate:ui` 与 `security:check:all`（135 个文件）通过；移动端 `tsc --noEmit` 通过。新增测试：`tests/boot-guard.test.js`（6 个用例）与 `tests/mobile-beta3-polish.test.js`（4 个用例，打真实产物断言）。
+
+## v3.15.0-beta.2（移动端测试版，2026-12-06，未经真实账号验证）
+
+分支 feat/mobile-beta2（基于 release/v3.15.0-test）。只改移动端 + 一个桌面也受益的 IM 监听修补；桌面行为不变。
+
+- **修好了安卓 App 打开黑屏只剩“启动中…”（Kai 真机截图复现）**：根因是 app.js 在浏览器加载阶段就崩掉，boot() 从未执行——两处：① `src/listeners/im-listener.ts` 模块顶层引用裸 `global`（浏览器里没有 global；Node 冒烟测不出来，因为 Node 自带 global）；② npm `util` 包模块顶层直接读 `process.env.NODE_DEBUG`（WebView 里没有 process）。修法：① jsdom 造假 window 只在 `typeof window === 'undefined'`（Node/桌面）时做，浏览器里直接用真实 window，且一律用 `globalThis`；② build-web.mjs 用 esbuild inject 给浏览器 bundle 补全局 `process`（mobile/src/shims/process-inject.ts）。复现方法：把 www/app.js 放进无 global、无 process 的 vm 沙箱里加载，修前在 im-listener 行抛错，修后正常加载并注册 DOMContentLoaded。新增回归测试 `tests/mobile-web-boot.test.js`（打包后沙箱加载断言）。
+- **启动流程重做，不再是死 splash**：首页先出骨架屏（FlClash 式卡片 + 闪烁占位），引擎后台分步初始化并显示真实进度（加载本地数据 → 检查登录状态 → 拉取课程列表 → 启动签到监听），网络步骤每步 20 秒超时、失败只标错不阻塞界面；通知权限不等弹窗结果；30 秒本地初始化未完成会明确报“启动超时”+ 重试按钮；window.onerror / unhandledrejection 兜底成可读错误卡（不再无声黑屏）。
+- **首页做成真正的首页**：状态 Hero 卡（监听运行中 / 未添加账号 / 监听未启动）+ 通道 chips（IM / 轮询 / 账号 / 课程 / 最近一次签到是哪个通道发现的）；检测方式改成带说明的单选行；空状态有图文（暂无签到记录 / 暂无课程）。视觉按调研规范统一：shadcn/zinc 深色中性底 + Apple 系统语义色 + MD3 字号/间距/圆角刻度，FlClash 蓝 #4da3ff 作强调色。
+- **检测通道（Kai 问能不能删轮询）**：不删。IM 未经真实账号验证通过前，轮询是唯一已验证通道；这次把 IM 设为首选（混合模式默认 IM 优先 + 轮询兜底），首页随时看得见当前生效通道（IM 已连接/未连接·未验证、轮询运行中、最近一次签到由哪个通道发现）。等 Kai 在真实课堂上看到“IM 协议连接成功”+“IM 收到签到”后，下一步再删轮询。
+- **每门课一个预设位置**：课程页每门课可设置/更换/删除预设位置（从常用位置选、本机 GPS 填、手动输经纬度），存进桌面已有的 `config.geo.locations`（`src/providers/course-locations.ts` 纯函数 + `tests/course-locations.test.js` 7 个用例）。优先级不变：教师发布坐标 > 地址地理编码 > 本预设 > 通配 '*' > 降级普通签到。设置预设会替换该课原有的全部配置坐标（含按星期分的）。
+- **位置签到与虚拟定位检测（实话）**：接口提交只发 `latitude/longitude/address`，没有精度、来源、海拔、传感器、mock 标志这些字段——“让上报位置看起来像真实 GPS 精度”在接口上没有对应字段可填，做不到；App 端的 mock 标志（Android `isMock()` 等）只有学习通 App 自己能读，接口提交既触发不了也伪造不了。能做的都做了：教师坐标周围 10 米内随机漂移（多人不撞点）、地址与坐标同源、漂移半径移动端限制 5–30 米（默认 10）、设置页写明风险。超星的判定是事后抽查式的，教师端会直接红屏公示“该用户使用虚拟定位签到”，签到当时显示成功不等于没被发现；不要关漂移、不要把半径设大、不要用云服务器 IP 提交。三角定位的多点试探（一次失败连发 5–7 个不同坐标）是高风险行为，本次未改其逻辑。
+- 测试：全量 154 个，152 通过，2 个失败是已知的 Linux DPAPI 旧失败（storage.test.js，与基线一致）；移动端冒烟 10/10；`validate:ui` 与 `security:check:all`（129 个文件）通过；移动端 `tsc --noEmit` 通过。
+
+## v3.15.0（测试预发布，2026-12-06，未经真实账号验证）
+
+- 测试预发布，仅供 Kai 在 Windows 上验证；不是正式版，不会触发正式用户的自动更新，latest 仍为 v3.14.0。
+- 包含以下三批此前未发布的改动：IM 改走环信 token 直连（/webim/me 已死，IM 直连已接）、手机端二维码签到 + 多账号热添加、Misaka 竞品功能对齐（坐标复制、地图选点、常用位置、连续扫码、收到签到响铃、折叠详情、账号别名）。
+- 桌面验证要点：启动日志是否出现「IM 协议连接成功」；真实课堂签到时是否出现「IM 收到签到」。在看到这两行之前，轮询仍是唯一已验证的检测通道，不要先拆轮询。
+
+## 未发布（Misaka 竞品功能对齐 · UI 缺口，分支 feat/im-easemob-token）
+
+- 对标御坂网络 Misaka 小程序的设置页/二维码签到页/课程列表，只对齐功能：本软件纯开源、无广告、无会员，广告条与会员付费墙绝不做；自动通过人机验证（需第三方打码服务）与绕过相同照片标红（本软件已移除拍照签到）不做。
+- 连续扫码：/upload 页新增开关（手机 localStorage 记忆，默认关闭），开启时本次全部签到成功后自动清空状态并尝试重新唤起相机；浏览器很可能拦截非手势的程序化唤起，因此无论成败都亮出醒目的「📷 继续扫下一张」按钮（点它必定是用户手势，一定能打开相机），该限制如实写在代码注释里，不假装一定能自动唤起。
+- 手机定位 + 坐标复制：/upload 页新增「📍 签到坐标」卡片，手机定位（navigator.geolocation）显示当前经纬度 + 复制坐标按钮；定位失败按原因给明确提示（未授权 / 无 GPS / 超时 / 浏览器不支持），不静默失败。坐标仅显示对照用，不参与签到提交。
+- 常用位置：新增 `src/providers/common-locations.ts`（dataDir/common-locations.json，结构 {id, name, lat, lon, address}，上限 50 条，损坏文件备份后从空列表开始）；接口 GET/POST/DELETE /api/locations，全部走 token 鉴权。/upload 页展示常用位置快捷选择（点一个填入坐标显示区）；控制台设置页新增「常用位置」管理卡片（新增/删除）。
+- 地图选点：控制台常用位置卡片内嵌免 Key 地图（Leaflet 1.9.4 + OpenStreetMap 瓦片，走 unpkg CDN，控制台页 CSP 已放行 unpkg.com；点地图取经纬度填入新增表单）；按需懒加载，无网/ CDN 不可达时明确提示且不阻塞手动输入经纬度。
+- 收到签到响铃：新增配置 `notify.ringOnNewSignin`（默认 false，config.example.yaml 有注释）；轮询 onActivity 与 IM onMessage 发现新签到任务时各加 1 行，开启时调 notifier.notify 发「🔔 发现新签到」桌面通知（系统提示音即为响铃，不引入音频文件）；控制台设置页加开关，走现有 /api/settings 保存。旧 config 缺失该字段时不响铃、不报错。
+- 折叠签到信息：新增配置 `ui.collapseSigninDetails`（默认 false）；开启后历史记录页的日历详情默认只显示汇总 +「展开详情」按钮，点开再看逐条；控制台设置页加开关。
+- 个性配置（别名）：账号支持 `config.accounts[].alias`，控制台账号区可逐个编辑保存（POST /api/accounts/alias，只改展示字段），总览与上传页账号列表优先显示别名；不碰密码与 Cookie 逻辑。别名与删除/设为主账号同款写法（直接读写 config.yaml），重启后生效。
+- 新增 `tests/misaka-ui-gap.test.js`（10 个用例）：常用位置增删/校验/损坏恢复/上限、接口鉴权与状态码、ring 与折叠配置默认 false 及保存、别名保存与下发、上传页连续扫码默认关闭与定位/复制/快捷选择入口。
+
+## 未发布（feat/im-easemob-token，IM 改走环信 token 直连）
+
+- 根因修正：`/webim/me` 之死不等于 IM 之死。同类开源项目 aquamarine5/ChaoxingSignFaker issue #188（2026-07-25）确认 `im.chaoxing.com` 已废弃，环信本身仍在用；新路径：登录时从 `userLogin4Uname.do` 取 `msg.accountInfo.imAccount.password`（DES 加密口令）→ DES/ECB/PKCS5Padding、密钥 `SL2(M/eD` 解密 → POST `https://a1-vip6.easemob.com/cx-dev/cxstudy/token` 换 `access_token` → 原有环信 WebSocket 连接，消息格式不变。`im-listener.ts` 的 `fetchToken` 改走该直连，启动时拉一次口令（仅内存保存，不落盘）；口令拿不到或 token 被拒时仍走 6 小时低频探测，签到检测由轮询兜底。
+- 实测（2026-12-06，无账号探针）：token 接口在线（POST 返回 200 + access_token；注意探针假 uid 在 Easemob 侧建了一个无个人信息的空账号，请勿复用）；同路径在 `a1-vip6.easecdn.com` 上返回 400，故 token 必须走 easemob.com；wss 网关 `im-api-vip6-v2.easecdn.com/ws` 可达；DES 解密用本机 OpenSSL 独立向量交叉验证通过（明文 TestPass → 密文 9c2035c18f0b0ebb83ac3cd53827a633）。真实账号端到端验证待 Kai 在 Windows 上用真实账号启动确认（看「IM 协议连接成功」日志）。
+- 新增 `src/providers/im-token.ts`（`decryptImPassword` / `fetchEasemobToken`，请求函数可注入做无账号自测）与 `tests/im-token.test.js`（6 个用例）；`getUserInfo` 增加 `imEncryptedPassword` 字段；新增依赖 `crypto-js`（仅用于这一处 DES 解密，纯 JS 实现，Node 24 内置 crypto 因 OpenSSL 3 默认关闭 legacy provider 做不了 DES-ECB）。
+- 旧的 `detectPlatformDownPage`（/webim/me 维护页识别）保留作回归检测，不再位于热路径；`docs/ARCHITECTURE.md` §2.3 与 `docs/HANDBOOK_HANDOVER.md` §1.0① 已同步更新，旧结论「无法修复」改为「/webim/me 已死，IM 直连已接」。
+
+## 未发布（feat/mobile-qr-multi-account，手机端二维码签到 + 多账号热添加）
+
+- 手机上传页（/upload）升级为两步流程：拍照（调用相机）或从相册选图 → 先识别（POST /api/qr/decode，只解码不签到，页面显示活动编号与将签到的账号）→ 点「确认签到」（POST /api/qr/sign）才提交；逐账号显示成功/失败，失败可换账号重试（凭证 10 分钟内有效）。
+- 手机端可现场添加他人账号（POST /api/accounts/add）：输手机号+密码登录验证一次，通过后加密落盘并热生效，无需重启；账号列表（GET /api/accounts）只返回展示字段，密码与 Cookie 永不下发；二维码签到可只勾选某一个账号（CheckinHandler.handleQrForAccounts，空列表 = 全部账号）。
+- enc 完整值不经过前端：识别后暂存服务端内存（PendingQrStore），只把一次性 qrToken 与掩码 encPreview 交给页面；全部签到成功后凭证失效。
+- 顺带修：saveConfig 在 DPAPI 不可用（非 Windows）时曾把密码写成 null（Linux 实测复现），现改为保留明文并告警（与 /api/config 的兜底一致）；/upload/image 的读图逻辑抽为 readUploadImage，与新识别接口共用。新增 `tests/mobile-qr.test.js`。
+
+## 未发布（fix/im-channel-fallback，IM 兜底：轮询转正）
+
+- 根因：学习通服务端关闭了 `/webim/me`（返回「系统维护中」页），IM 实时通道无法接通，不是本机或账号问题；签到检测改由轮询正式承担。
+- 上课时段轮询加密：落在课表节次内时轮询间隔由基础间隔/3（下限 5 秒）、抖动/3；白天基础间隔、夜间 ×3；排期每 5 分钟重算一次（此前每小时才算一次）。
+- 课表过滤收紧：已填满只查当前这一节的课；未填满但「今天」已填满时只查今天列出的课；其余情况不限制（宁可多查，不可漏查）。
+- IM 长期不通时不再悄悄失败：控制台顶栏显示「IM 未通 · 轮询兜底」，总览提示条与启动日志给出各时段最长延迟（上课约 25 秒、白天约 55 秒、夜间约 115 秒，按默认 30s 间隔计）；IM 恢复后仍按原有 6 小时探测自动接回，轮询与 IM 靠去重互不重复、不丢消息。
+- 维护页识别抽为纯函数 `detectPlatformDownPage`，并记录平台下线起始时间；`PollListener` 支持注入拉取函数做无账号自测。新增 `tests/poll-fallback.test.js`（15 个用例）。
+
 ## v3.14.0（2026-10-28，界面优化与签到可靠性）
 
 - 界面与应用图标更新为蓝灰配色，深色和浅色主题更加统一；优化侧栏与移动端导航。

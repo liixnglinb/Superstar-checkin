@@ -8,8 +8,21 @@ import { getProxyConfig, getProxy, setProxy } from '../providers/runtime-config'
 import { encryptPassword, isEncrypted } from '../utils/crypto'
 import { getConsolePage, ConsoleStatus } from './console-ui'
 import { writeFileAtomic } from '../utils/fs'
+import { PendingQrStore, maskEnc } from './mobile-qr'
+import { listCommonLocations, addCommonLocation, deleteCommonLocation } from '../providers/common-locations'
+import type { QrPayload } from '../utils/qr-decoder'
+import type { CheckinResult } from '../types'
 import { BadRequestError, boolFlag, intInRange, proxyUrl, requiredText, textField, timeOfDay } from '../utils/validate'
 import { isSuccessfulRecord } from '../utils/checkin-result'
+
+/** 上传图片读取失败（带 HTTP 状态）：413 超限 / 415 非图片 */
+class ImageUploadError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
 
 export interface DingTalkMessage {
   msgtype: string
@@ -108,6 +121,32 @@ export interface DingTalkServerOptions {
   getLogFile?: () => string
   /** 主账号 Cookie（网络诊断用） */
   getPrimaryCookie?: () => string
+  /**
+   * 手机端二维码「先识别、后确认」流程（feat/mobile-qr-multi-account）。
+   *
+   * listAccounts：返回账号摘要（用户名/姓名/学校/是否主账号/Cookie 状态）。
+   *   绝不含密码与 Cookie；手机上传页据此渲染「本次用哪个账号签」。
+   * addAccount：手机端新增他人账号——登录验证 + 落盘 + 运行时热生效，由宿主实现，
+   *   成功后无需重启；失败返回 ok=false 与原因（密码错误等），密码不回显、不记日志。
+   * decodeQr：只解码不签到（图片 → { aid, enc }），宿主接 decodeQrFromBuffer。
+   * signQrForAccounts：凭 aid/enc 给指定账号签到（空列表 = 全部账号），宿主接
+   *   CheckinHandler.handleQrForAccounts。
+   */
+  listAccounts?: () => AccountSummary[]
+  addAccount?: (username: string, password: string) => Promise<{ ok: boolean; message: string; account?: AccountSummary }>
+  decodeQr?: (buffer: Buffer) => Promise<QrPayload | null>
+  signQrForAccounts?: (aid: string, enc: string, usernames: string[]) => Promise<CheckinResult[]>
+}
+
+/** 账号摘要：手机端展示用。密码与 Cookie 永远不经过这个结构。 */
+export interface AccountSummary {
+  username: string
+  name: string
+  schoolname: string
+  /** 是否主账号（数组首位，负责课程轮询） */
+  primary: boolean
+  /** Cookie 状态：valid / invalid / unknown（未校验过） */
+  cookieState: string
 }
 
 /**
@@ -152,6 +191,12 @@ export class DingTalkServer {
   private scanNow?: () => Promise<{ ok: boolean; scanned: number; found: number; message: string }>
   private getLogFile?: () => string
   private getPrimaryCookie?: () => string
+  private listAccounts?: () => AccountSummary[]
+  private addAccount?: (username: string, password: string) => Promise<{ ok: boolean; message: string; account?: AccountSummary }>
+  private decodeQr?: (buffer: Buffer) => Promise<QrPayload | null>
+  private signQrForAccounts?: (aid: string, enc: string, usernames: string[]) => Promise<CheckinResult[]>
+  /** 手机端二维码待确认暂存（aid/enc 只放内存，见 mobile-qr.ts） */
+  private pendingQr = new PendingQrStore()
 
   constructor(
     private port: number,
@@ -180,6 +225,10 @@ export class DingTalkServer {
     this.scanNow = options.scanNow
     this.getLogFile = options.getLogFile
     this.getPrimaryCookie = options.getPrimaryCookie
+    this.listAccounts = options.listAccounts
+    this.addAccount = options.addAccount
+    this.decodeQr = options.decodeQr
+    this.signQrForAccounts = options.signQrForAccounts
   }
 
   /**
@@ -371,7 +420,7 @@ export class DingTalkServer {
       // 状态 API（控制台数据）
       if (req.method === 'GET' && routePath === '/api/status') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify(this.getStatus()))
+        res.end(JSON.stringify(this.enrichStatus(this.getStatus())))
         return
       }
 
@@ -457,6 +506,195 @@ export class DingTalkServer {
         return
       }
 
+      // 账号列表（手机端用）：只含展示字段，密码与 Cookie 绝不下发；别名优先于真实姓名显示
+      if (req.method === 'GET' && routePath === '/api/accounts') {
+        try {
+          if (!this.listAccounts) throw new Error('账号列表未接入')
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, accounts: this.withAlias(this.listAccounts()) }))
+        } catch (e: any) {
+          this.fail(res, e, '获取账号列表失败: ')
+        }
+        return
+      }
+
+      // 新增账号（手机端帮别人登录）：登录验证 + 落盘 + 运行时热生效，无需重启。
+      // 密码只进这一条请求：不记日志、不回显；5 次/分钟限流防撞库（token 鉴权之外的第二道）。
+      if (req.method === 'POST' && routePath === '/api/accounts/add') {
+        if (!this.allowRequest(req, 5, 60000)) {
+          res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '添加过于频繁，请稍后再试' }))
+          return
+        }
+        try {
+          if (!this.addAccount) throw new Error('添加账号未接入')
+          const body = await this.parseJsonBody(req)
+          const username = requiredText(body.username, '账号', 64)
+          const password = requiredText(body.password, '密码', 128, { trim: false })
+          const r = await this.addAccount(username, password)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify(r))
+        } catch (e: any) {
+          this.fail(res, e, '添加账号失败: ')
+        }
+        return
+      }
+
+      // 账号别名（个性配置）：只改展示用的 alias，不碰密码与 Cookie；空字符串 = 清除别名。
+      // 与删除/设为主账号同款写法：直接读写 config.yaml（见该处注释的既有限制）。
+      if (req.method === 'POST' && routePath === '/api/accounts/alias') {
+        try {
+          const body = await this.parseJsonBody(req)
+          const username = requiredText(body.username, '账号', 64)
+          const alias = String(body.alias ?? '').trim()
+          if (alias.length > 32) throw new BadRequestError('别名不能超过 32 个字符')
+          const existing = readConfigDoc()
+          const accounts = Array.isArray(existing.accounts) ? existing.accounts : []
+          const acc = accounts.find((a: any) => String(a.username) === username)
+          if (!acc) {
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '未找到该账号' }))
+            return
+          }
+          if (alias) acc.alias = alias
+          else delete acc.alias
+          existing.accounts = accounts
+          writeFileAtomic(CONFIG_FILE_PATH, YAML.stringify(existing))
+          logger.info(`账号别名已保存: ${username} → ${alias || '（已清除）'}`)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: true, message: alias ? `别名已保存为「${alias}」` : '别名已清除', alias }))
+        } catch (e: any) {
+          this.fail(res, e, '保存别名失败: ')
+        }
+        return
+      }
+
+      // 常用位置：对标 Misaka「常用信息配置 → 常用位置」，存 dataDir/common-locations.json。
+      // 全部走 token 鉴权（authorize 在路由分发前已统一拦截 /api/*）。
+      if (routePath === '/api/locations') {
+        try {
+          if (req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: true, locations: listCommonLocations(this.getDataDir()) }))
+            return
+          }
+          if (req.method === 'POST') {
+            const body = await this.parseJsonBody(req)
+            const r = addCommonLocation(this.getDataDir(), {
+              name: body.name,
+              lat: body.lat,
+              lon: body.lon,
+              address: body.address,
+            })
+            if (!r.ok) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: r.message }))
+              return
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: true, message: '常用位置已保存', location: r.location }))
+            return
+          }
+          if (req.method === 'DELETE') {
+            const id = new URL(req.url || '/', `http://localhost:${this.port}`).searchParams.get('id') || ''
+            if (!id) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: '缺少位置 id' }))
+              return
+            }
+            if (!deleteCommonLocation(this.getDataDir(), id)) {
+              res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, message: '未找到该常用位置' }))
+              return
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: true, message: '常用位置已删除' }))
+            return
+          }
+        } catch (e: any) {
+          this.fail(res, e, '常用位置操作失败: ')
+        }
+        return
+      }
+
+      // 二维码识别（手机端两步流程第 1 步）：只解码、不签到。
+      // 成功返回一次性 qrToken（10 分钟有效）+ 活动编号 aid；enc 完整值留在服务端内存，
+      // 前端只拿到掩码 encPreview，确认签到时凭 qrToken 取回。
+      if (req.method === 'POST' && routePath === '/api/qr/decode') {
+        if (!this.allowRequest(req, 10, 60000)) {
+          res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '识别过于频繁，请稍后再试' }))
+          return
+        }
+        try {
+          if (!this.decodeQr) throw new Error('二维码识别未接入')
+          const buffer = await this.readUploadImage(req)
+          const payload = await this.decodeQr(buffer)
+          if (!payload) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '未能识别二维码，请发送原图（不要截图压缩或转发压缩后的图）' }))
+            return
+          }
+          const qrToken = this.pendingQr.create(payload.aid || '', payload.enc)
+          logger.info(`手机端二维码已识别: aid=${payload.aid || '（无活动编号）'}，待确认签到`)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({
+            ok: true,
+            qrToken,
+            aid: payload.aid || '',
+            encPreview: maskEnc(payload.enc),
+            message: payload.aid ? '已识别二维码，请确认签到账号' : '已识别二维码（不含活动编号），提交后可能失败，可先试一次',
+          }))
+        } catch (e: any) {
+          if (e instanceof ImageUploadError) {
+            res.writeHead(e.status, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: e.message }))
+            return
+          }
+          this.fail(res, e, '识别二维码失败: ')
+        }
+        return
+      }
+
+      // 二维码确认签到（手机端两步流程第 2 步）：凭 qrToken + 选中的账号提交。
+      // 全部选中账号成功后凭证失效；有失败时保留凭证，可换账号重试或点重试（10 分钟内有效）。
+      if (req.method === 'POST' && routePath === '/api/qr/sign') {
+        if (!this.allowRequest(req, 10, 60000)) {
+          res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '提交过于频繁，请稍后再试' }))
+          return
+        }
+        try {
+          if (!this.signQrForAccounts) throw new Error('二维码签到未接入')
+          const body = await this.parseJsonBody(req)
+          const qrToken = requiredText(body.qrToken, '二维码凭证', 64)
+          const usernames = Array.isArray(body.usernames)
+            ? body.usernames.map((u: any) => String(u)).filter(Boolean).slice(0, 50)
+            : []
+          const pending = this.pendingQr.peek(qrToken)
+          if (!pending) {
+            res.writeHead(410, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, expired: true, message: '二维码凭证已过期（10 分钟），请重新拍照/上传' }))
+            return
+          }
+          const results = await this.signQrForAccounts(pending.aid, pending.enc, usernames)
+          const allSuccess = results.length > 0 && results.every(r => r.success)
+          if (allSuccess) this.pendingQr.remove(qrToken)
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({
+            ok: allSuccess,
+            allSuccess,
+            results: results.map(r => ({ account: r.account, accountName: r.accountName, success: r.success, message: r.message })),
+            message: results.length
+              ? results.map(r => `${r.accountName}: ${r.success ? '✅' : '❌'} ${r.message}`).join('\n')
+              : '没有可用账号，未能提交签到',
+          }))
+        } catch (e: any) {
+          this.fail(res, e, '二维码签到失败: ')
+        }
+        return
+      }
+
       // 运行设置（轮询间隔 / 桌面通知 / 免打扰时段 → 写 config.yaml → 重启生效）
       if (req.method === 'POST' && routePath === '/api/settings') {
         try {
@@ -470,6 +708,14 @@ export class DingTalkServer {
           }
           if (body.desktop !== undefined) {
             existing.notify = { ...(existing.notify || {}), desktop: boolFlag(body.desktop, "桌面通知") }
+          }
+          // 收到签到响铃：发现新签到任务时多发一条桌面通知（系统提示音即响铃），默认关闭
+          if (body.ringOnNewSignin !== undefined) {
+            existing.notify = { ...(existing.notify || {}), ringOnNewSignin: boolFlag(body.ringOnNewSignin, "收到签到响铃") }
+          }
+          // 历史记录详情默认折叠（纯界面偏好）
+          if (body.collapseSigninDetails !== undefined) {
+            existing.ui = { ...(existing.ui || {}), collapseSigninDetails: boolFlag(body.collapseSigninDetails, "折叠签到信息") }
           }
           if (body.quietEnabled !== undefined || body.quietStart !== undefined || body.quietEnd !== undefined) {
             existing.notify = {
@@ -1259,10 +1505,13 @@ export class DingTalkServer {
           'Content-Type': 'text/html; charset=utf-8',
           // 不给缓存：否则升级后浏览器仍拿旧界面（实测出现过改版后页面纹丝不动）
           'Cache-Control': 'no-store',
-          'Content-Security-Policy': `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${scriptNonce}'; connect-src 'self'`,
+          // unpkg.com：常用位置卡片的 Leaflet 地图（免 Key，OpenStreetMap 瓦片）走该 CDN；
+          // img-src 已放行 https:（瓦片域名 tile.openstreetmap.org 在内）。地图加载失败时
+          // 前端有明确提示且不阻塞手动输入经纬度，见 console-ui.ts 的地图懒加载。
+          'Content-Security-Policy': `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'nonce-${scriptNonce}' https://unpkg.com; connect-src 'self'`,
           'X-Frame-Options': 'DENY',
         })
-        res.end(getConsolePage(this.getStatus(), this.token || '', { scriptNonce }))
+        res.end(getConsolePage(this.enrichStatus(this.getStatus()), this.token || '', { scriptNonce }))
         return
       }
 
@@ -1323,42 +1572,16 @@ export class DingTalkServer {
         return
       }
 
-      // 二维码图片上传接口
+      // 二维码图片上传接口（旧流程：选中即识别并给全部账号签到；钉钉回调与 qrcode 目录共用 imageHandler）
       if (req.method === 'POST' && routePath.startsWith('/upload/image')) {
         if (!this.allowRequest(req, 10, 60000)) {
           res.writeHead(429, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: '上传过于频繁' }))
           return
         }
-        const contentLength = Number(req.headers['content-length'] || 0)
-        if (!Number.isFinite(contentLength) || contentLength <= 0 || contentLength > 15 * 1024 * 1024) {
-          res.writeHead(413, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ error: '图片必须小于 15MB' }))
-          return
-        }
 
         try {
-          const chunks: Buffer[] = []
-          let received = 0
-          await new Promise((resolve, reject) => {
-            req.on('data', (chunk: Buffer) => {
-              received += chunk.length
-              if (received > 15 * 1024 * 1024) {
-                req.destroy()
-                reject(new Error('图片超过 15MB 限制'))
-                return
-              }
-              chunks.push(chunk)
-            })
-            req.on('end', resolve)
-            req.on('error', reject)
-          })
-          const buffer = Buffer.concat(chunks)
-          if (!this.isSupportedImage(buffer)) {
-            res.writeHead(415, { 'Content-Type': 'application/json' })
-            res.end(JSON.stringify({ error: '仅支持 PNG、JPEG、BMP 或 WebP 图片' }))
-            return
-          }
+          const buffer = await this.readUploadImage(req)
 
           if (this.imageHandler && buffer.length > 0) {
             // 把处理结果回给上传页：此前一律返回"正在处理"，用户在手机上
@@ -1375,6 +1598,11 @@ export class DingTalkServer {
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ success: true, message: '图片已接收，正在处理...' }))
         } catch (e: any) {
+          if (e instanceof ImageUploadError) {
+            res.writeHead(e.status, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: e.message }))
+            return
+          }
           logger.error(`上传图片处理失败: ${e.message}`)
           res.writeHead(500)
           res.end(JSON.stringify({ error: e.message }))
@@ -1514,6 +1742,85 @@ export class DingTalkServer {
     res.end(JSON.stringify({ ok: false, message: `${prefix}${(e && e.message) || '未知错误'}` }))
   }
 
+  /**
+   * 常用位置的数据目录：与其它 dataDir 存储（签到时段/课表/历史）同源，
+   * 取自 config.yaml 的 storage.dataDir，缺失时默认 ./data。
+   * 这里直接读文件而不是走 index.ts 注入 —— index.ts 本次只允许改发现新签到的
+   * 两处回调，不新增初始化接线；读一份小 YAML 的开销可忽略。
+   */
+  private getDataDir(): string {
+    try {
+      const doc = readConfigDoc()
+      const dir = doc?.storage?.dataDir
+      return typeof dir === 'string' && dir.trim() ? dir : './data'
+    } catch {
+      return './data'
+    }
+  }
+
+  /**
+   * 给控制台状态补齐「只存在 config.yaml 里、不经过 index.ts 状态提供者」的字段：
+   * 收到签到响铃（notify.ringOnNewSignin）、折叠签到详情（ui.collapseSigninDetails）、
+   * 账号别名（accounts[].alias）。旧 config 缺失这些字段时一律按默认 false / 无别名处理，
+   * 控制台与 /api/status 共用，避免两处各写一份。
+   */
+  private enrichStatus(status: Record<string, any>): Record<string, any> {
+    const doc = readConfigDoc()
+    status.ringOnNewSignin = doc?.notify?.ringOnNewSignin === true
+    status.collapseSigninDetails = doc?.ui?.collapseSigninDetails === true
+    if (Array.isArray(status.accounts)) status.accounts = this.withAlias(status.accounts, doc)
+    return status
+  }
+
+  /** 把 config.yaml 里 accounts[].alias 合并进账号列表（仅展示用，不碰密码与 Cookie）。
+   * 无别名的账号不附加 alias 字段，保持旧接口的返回形状不变。 */
+  private withAlias(accounts: Array<Record<string, any>>, doc?: Record<string, any>): Array<Record<string, any>> {
+    const cfg = doc || readConfigDoc()
+    const aliasByUser = new Map<string, string>()
+    for (const a of Array.isArray(cfg?.accounts) ? cfg.accounts : []) {
+      if (a && typeof a.username === 'string' && typeof a.alias === 'string' && a.alias.trim()) {
+        aliasByUser.set(a.username, a.alias.trim())
+      }
+    }
+    return accounts.map(a => {
+      const alias = aliasByUser.get(String(a.username))
+      return alias ? { ...a, alias } : { ...a }
+    })
+  }
+
+  /**
+   * 读一张上传的图片（原始字节，非 multipart）。
+   * 15MB 上限 + 魔数校验；失败抛 ImageUploadError（带 HTTP 状态），调用方按状态回包。
+   * /upload/image（旧流程：选中即给全部账号签）与 /api/qr/decode（新流程：先识别后确认）共用，
+   * 此前是两份内联逻辑，行为漂移过一次（见 index.ts 启动期缓冲注释），现收敛到一处。
+   */
+  private async readUploadImage(req: http.IncomingMessage): Promise<Buffer> {
+    const contentLength = Number(req.headers['content-length'] || 0)
+    if (!Number.isFinite(contentLength) || contentLength <= 0 || contentLength > 15 * 1024 * 1024) {
+      throw new ImageUploadError(413, '图片必须小于 15MB')
+    }
+    const chunks: Buffer[] = []
+    let received = 0
+    await new Promise<void>((resolve, reject) => {
+      req.on('data', (chunk: Buffer) => {
+        received += chunk.length
+        if (received > 15 * 1024 * 1024) {
+          req.destroy()
+          reject(new ImageUploadError(413, '图片超过 15MB 限制'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      req.on('end', resolve)
+      req.on('error', reject)
+    })
+    const buffer = Buffer.concat(chunks)
+    if (!this.isSupportedImage(buffer)) {
+      throw new ImageUploadError(415, '仅支持 PNG、JPEG、BMP 或 WebP 图片')
+    }
+    return buffer
+  }
+
   private isSupportedImage(buffer: Buffer): boolean {
     if (buffer.length < 12) return false
     if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return true
@@ -1528,6 +1835,16 @@ export class DingTalkServer {
    * 设计（模块 9）：延续桌面控制台的蓝灰配色，并跟随手机系统深浅主题；
    *   · 不加 capture 属性 —— 二维码常常是群里分享的截图 / 相册原图，强制开摄像头会让人传不了；
    *   · 选中即上传（一步完成），状态直接回显成功或具体失败原因，不做「正在处理」静默遮蔽。
+   */
+  /**
+   * 手机端上传页面（二维码签到专用，自动携带 token）。
+   *
+   * 两步流程（feat/mobile-qr-multi-account）：
+   *   1. 拍照 / 从相册选图 → POST /api/qr/decode 只识别不签到，页面显示活动编号与将签到的账号；
+   *   2. 用户点「确认签到」→ POST /api/qr/sign 凭 qrToken 提交，逐账号显示结果，失败可换账号重试。
+   * 账号区：GET /api/accounts 拉列表（默认全选；只帮某个人签就只勾他），「添加账号」可现场输
+   * 他人手机号+密码登录一次（POST /api/accounts/add，热生效，无需重启）。
+   * 保留旧行为：/upload/image（选中即给全部账号签）仍在，供钉钉回调等通道复用，本页不再走它。
    */
   private getUploadPage(_type: 'qr' = 'qr', scriptNonce = ''): string {
     const token = this.token || ''
@@ -1557,6 +1874,9 @@ export class DingTalkServer {
   --status-err-bg: #FEF2F2;
   --status-err-ink: #991B1B;
   --status-err-line: #FECACA;
+  --status-warn-bg: #FFFBEB;
+  --status-warn-ink: #92400E;
+  --status-warn-line: #FDE68A;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -1579,6 +1899,9 @@ export class DingTalkServer {
     --status-err-bg: #271918;
     --status-err-ink: #FCA5A5;
     --status-err-line: #4A2C29;
+    --status-warn-bg: #241D12;
+    --status-warn-ink: #FCD34D;
+    --status-warn-line: #453512;
   }
 }
 * { box-sizing: border-box; }
@@ -1589,27 +1912,28 @@ body {
   color: var(--ink-primary);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
   -webkit-font-smoothing: antialiased;
 }
-.upload-card {
+.card {
   background: var(--bg-surface);
   border: 1px solid var(--line-dim);
   border-radius: 16px;
-  padding: 24px 20px;
+  padding: 20px;
   box-shadow: 0 4px 12px rgba(17,24,39,0.08);
-  text-align: center;
+  margin-bottom: 12px;
 }
+.card.center { text-align: center; }
 .app-icon { width: 44px; height: 44px; margin: 0 auto 12px; display: block; }
 h1 { font-size: 18px; margin: 0 0 6px; letter-spacing: -0.01em; }
-p.sub { font-size: 13px; color: var(--ink-secondary); margin: 0 0 20px; line-height: 1.6; }
-.file-btn {
+h2 { font-size: 15px; margin: 0 0 4px; }
+p.sub { font-size: 13px; color: var(--ink-secondary); margin: 0 0 16px; line-height: 1.6; }
+p.desc { font-size: 12px; color: var(--ink-tertiary); margin: 0 0 12px; line-height: 1.6; }
+.btn {
   display: block;
   width: 100%;
-  height: 48px;
-  line-height: 48px;
+  min-height: 48px;
+  line-height: 1.3;
+  padding: 12px 16px;
   background: var(--brand-600);
   color: var(--brand-on);
   font-size: 16px;
@@ -1619,82 +1943,443 @@ p.sub { font-size: 13px; color: var(--ink-secondary); margin: 0 0 20px; line-hei
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(53,91,125,0.22);
   transition: filter .15s ease, transform .12s ease;
+  margin-bottom: 10px;
 }
-.file-btn:active { transform: scale(.98); filter: brightness(.97); }
-.file-btn.disabled { opacity: .6; pointer-events: none; }
-#fileInput { display: none; }
+.btn:active { transform: scale(.98); filter: brightness(.97); }
+.btn.disabled { opacity: .6; pointer-events: none; }
+.btn.secondary {
+  background: var(--bg-surface-sub);
+  color: var(--ink-primary);
+  box-shadow: none;
+  border: 1px solid var(--line-dim);
+}
+.btn.ghost {
+  background: transparent;
+  color: var(--brand-600);
+  box-shadow: none;
+  border: 1px dashed var(--brand-500);
+  font-size: 14px;
+  min-height: 40px;
+}
+.btn.danger-outline {
+  background: transparent;
+  color: var(--status-err-ink);
+  box-shadow: none;
+  border: 1px solid var(--status-err-line);
+  font-size: 14px;
+  min-height: 40px;
+}
+input[type="file"] { display: none; }
+.text-input {
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  margin-bottom: 10px;
+  font-size: 16px;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-dim);
+  border-radius: 10px;
+  outline: none;
+}
+.text-input:focus { border-color: var(--brand-500); }
 .hint { font-size: 12px; color: var(--ink-tertiary); margin-top: 12px; line-height: 1.6; }
 .result-box {
   margin-top: 16px;
   padding: 12px 14px;
   border-radius: 10px;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.7;
   display: none;
   word-break: break-all;
   text-align: left;
+  white-space: pre-wrap;
 }
 .result-box.ok { background: var(--status-ok-bg); color: var(--status-ok-ink); border: 1px solid var(--status-ok-line); }
 .result-box.err { background: var(--status-err-bg); color: var(--status-err-ink); border: 1px solid var(--status-err-line); }
 .result-box.loading { background: var(--brand-50); color: var(--brand-700); border: 1px solid var(--brand-500); }
+.result-box.warn { background: var(--status-warn-bg); color: var(--status-warn-ink); border: 1px solid var(--status-warn-line); }
 .preview { max-width: 100%; max-height: 200px; border-radius: 10px; margin-top: 14px; display: none; }
+.acct-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line-dim);
+  font-size: 14px;
+  text-align: left;
+}
+.acct-row:last-child { border-bottom: none; }
+.acct-row input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--brand-600); }
+.acct-row .acct-name { flex: 1; min-width: 0; }
+.acct-row .acct-name b { display: block; font-size: 14px; }
+.acct-row .acct-name span { font-size: 12px; color: var(--ink-tertiary); }
+.chip {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-dim);
+  color: var(--ink-secondary);
+}
+.chip.ok { background: var(--status-ok-bg); color: var(--status-ok-ink); border-color: var(--status-ok-line); }
+.chip.warn { background: var(--status-warn-bg); color: var(--status-warn-ink); border-color: var(--status-warn-line); }
+.chip.primary { background: var(--brand-50); color: var(--brand-700); border-color: var(--brand-500); }
+.kv { font-size: 13px; color: var(--ink-secondary); line-height: 1.8; text-align: left; }
+.kv b { color: var(--ink-primary); }
+#addAccountForm { display: none; margin-top: 12px; }
+.scan-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-secondary); margin: 4px 0 0; text-align: left; cursor: pointer; line-height: 1.5; }
+.scan-toggle input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: var(--brand-600); }
+.loc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.loc-chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line-dim); background: var(--bg-surface-sub); color: var(--ink-primary); font-size: 13px; cursor: pointer; }
+.loc-chip:active { transform: scale(.97); }
+.loc-row { display: flex; gap: 8px; margin-top: 12px; }
+.loc-row .btn { margin-bottom: 0; }
+#continueScanBtn { display: none; margin-top: 12px; }
+#coordText { font-size: 15px; font-weight: 600; word-break: break-all; }
+#confirmBox { display: none; }
+#accountsEmpty { font-size: 13px; color: var(--ink-secondary); line-height: 1.6; }
 </style>
 </head>
 <body>
-  <div class="upload-card">
+  <div class="card">
+    <h2>签到账号</h2>
+    <p class="desc">默认给全部勾选的账号签到；只帮某个人签，就只勾他一个。现场加别人的号也可以，输手机号 + 密码登录一次即可。</p>
+    <div id="accountsBox"></div>
+    <div id="accountsEmpty" style="display:none">还没有账号，请先添加一个学习通账号。</div>
+    <button type="button" class="btn ghost" id="toggleAddBtn">＋ 添加账号</button>
+    <div id="addAccountForm">
+      <input type="tel" class="text-input" id="newUsername" placeholder="手机号（学习通账号）" autocomplete="off" inputmode="numeric">
+      <input type="password" class="text-input" id="newPassword" placeholder="密码（仅用于登录一次）" autocomplete="off">
+      <button type="button" class="btn" id="addAccountBtn">添加并登录</button>
+      <div class="hint">密码只发给本机服务做一次登录，加密存在电脑上，不回显、不记日志。添加后立即生效，不用重启软件。</div>
+    </div>
+    <div id="accountMsg" class="result-box"></div>
+  </div>
+
+  <div class="card center">
     <svg class="app-icon" viewBox="0 0 512 512" fill="none" aria-hidden="true">
       <rect width="512" height="512" rx="104" fill="#355B7D"/>
       <path d="M148 264l74 78 142-168" stroke="#FFFFFF" stroke-width="78" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
     <h1>提交二维码签到</h1>
-    <p class="sub">从相册选择群内同学分享的签到二维码截图，选中后自动识别并完成签到</p>
-    <label class="file-btn" id="pickBtn" for="fileInput">从手机相册选取</label>
+    <p class="sub">拍老师的二维码，或从相册选群里分享的截图；先识别确认，再点一下签到</p>
+    <label class="btn" id="cameraBtn" for="cameraInput">📷 拍照签到</label>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+    <label class="btn secondary" id="pickBtn" for="fileInput">🖼 从手机相册选取</label>
     <input type="file" id="fileInput" accept="image/*">
     <img id="preview" class="preview" alt="预览">
     <div id="resultBox" class="result-box"></div>
-    <div class="hint">支持 PNG / JPG / BMP · 本地纯 JS 解码，无需联网</div>
+    <div id="confirmBox">
+      <div class="kv" id="qrInfo"></div>
+      <button type="button" class="btn" id="confirmBtn">✅ 确认签到</button>
+      <button type="button" class="btn ghost" id="reselectBtn">重新选择图片</button>
+    </div>
+    <div class="hint">支持 PNG / JPG / BMP · 本地纯 JS 解码，无需联网 · 识别后 10 分钟内确认有效</div>
+    <label class="scan-toggle"><input type="checkbox" id="continuousScan"> 🔁 连续扫码：全部签到成功后自动准备下一张（循环扫码，直到全部完成）</label>
+    <button type="button" class="btn" id="continueScanBtn">📷 继续扫下一张</button>
+  </div>
+
+  <div class="card">
+    <h2>📍 签到坐标</h2>
+    <p class="desc">对照老师发布的签到位置用：从常用位置选一个，或点手机定位取当前坐标；只显示在手机上，不影响本次二维码签到提交。开源免费，无广告、无会员。</p>
+    <div class="kv">当前坐标：<b id="coordText">未设置</b></div>
+    <div class="loc-row">
+      <button type="button" class="btn secondary" id="geoBtn">📍 手机定位</button>
+      <button type="button" class="btn secondary" id="copyCoordBtn">📋 复制坐标</button>
+    </div>
+    <div id="coordMsg" class="result-box"></div>
+    <div class="loc-chips" id="locChips"></div>
+    <div class="hint">常用位置在电脑控制台「设置 → 常用位置」里添加；点一个即填入上方坐标。</div>
   </div>
 
   <script${scriptNonce ? ` nonce="${scriptNonce}"` : ''}>
-    var UPLOAD_TOKEN = ${JSON.stringify(token).replace(/<\//g, '<\\/')}
-    var UPLOAD_TYPE = 'qr'
-    var fileInput = document.getElementById('fileInput')
-    var pickBtn = document.getElementById('pickBtn')
-    var preview = document.getElementById('preview')
-    var resultBox = document.getElementById('resultBox')
+    var TOKEN = ${JSON.stringify(token).replace(/<\//g, '<\\/')}
+    function qs() { return TOKEN ? ('?token=' + encodeURIComponent(TOKEN)) : '' }
+    function api(path, opts) {
+      var url = path + (path.indexOf('?') >= 0 ? '&' : '?') + (TOKEN ? ('token=' + encodeURIComponent(TOKEN)) : '')
+      return fetch(url, opts)
+    }
+    function el(id) { return document.getElementById(id) }
+    var accountsBox = el('accountsBox')
+    var accountsEmpty = el('accountsEmpty')
+    var accountMsg = el('accountMsg')
+    var resultBox = el('resultBox')
+    var confirmBox = el('confirmBox')
+    var qrInfo = el('qrInfo')
+    var preview = el('preview')
+    var cameraInput = el('cameraInput')
+    var fileInput = el('fileInput')
+    var qrToken = null
+    var accounts = []
 
-    function setResult(kind, text) {
-      resultBox.style.display = 'block'
-      resultBox.className = 'result-box ' + kind
-      resultBox.textContent = text
+    // 签到坐标（仅显示用，不参与签到提交）：手机定位或常用位置填入
+    var coordText = el('coordText')
+    var coordMsg = el('coordMsg')
+    var currentCoord = null // {lat, lon} | null
+    function setCoord(lat, lon, source) {
+      currentCoord = { lat: lat, lon: lon }
+      coordText.textContent = lat.toFixed(6) + ',' + lon.toFixed(6) + (source ? '（' + source + '）' : '')
+      hideMsg(coordMsg)
     }
 
-    fileInput.addEventListener('change', function () {
-      var file = fileInput.files && fileInput.files[0]
-      if (!file) return
-      if (file.type.indexOf('image/') !== 0) { setResult('err', '❌ 请选择图片文件'); return }
+    // 连续扫码（对标 Misaka「连续扫码」）：开关记在手机 localStorage，默认关闭。
+    var CONT_KEY = 'cx-continuous-scan'
+    var continuousBox = el('continuousScan')
+    var continueBtn = el('continueScanBtn')
+    var continuousOn = false
+    try { continuousOn = localStorage.getItem(CONT_KEY) === '1' } catch (_) { continuousOn = false }
+    continuousBox.checked = continuousOn
+    continuousBox.addEventListener('change', function () {
+      continuousOn = continuousBox.checked
+      try { localStorage.setItem(CONT_KEY, continuousOn ? '1' : '0') } catch (_) { /* 隐私模式写失败也不阻塞签到 */ }
+    })
+    // 「继续扫下一张」：点它必定是用户手势，click(cameraInput) 能正常唤起相机。
+    // 全部成功后的自动唤起（见下方 allSuccess 分支）则不一定：fetch 回调已不在用户手势内，
+    // 多数手机浏览器会静默拦截程序化 click——所以自动唤起只是「试一下」，这个按钮才是可靠路径。
+    continueBtn.addEventListener('click', function () {
+      resetScanState()
+      continueBtn.style.display = 'none'
+      cameraInput.click()
+    })
 
+    function showMsg(box, kind, text) {
+      box.style.display = 'block'
+      box.className = 'result-box ' + kind
+      box.textContent = text
+    }
+    function hideMsg(box) { box.style.display = 'none'; box.textContent = '' }
+
+    function cookieChip(state) {
+      if (state === 'valid') return '<span class="chip ok">已登录</span>'
+      if (state === 'invalid') return '<span class="chip warn">登录失效</span>'
+      return '<span class="chip">待核验</span>'
+    }
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+      })
+    }
+
+    function renderAccounts() {
+      accountsBox.innerHTML = ''
+      accountsEmpty.style.display = accounts.length ? 'none' : 'block'
+      accounts.forEach(function (a) {
+        var row = document.createElement('label')
+        row.className = 'acct-row'
+        row.innerHTML =
+          '<input type="checkbox" data-username="' + esc(a.username) + '" checked>' +
+          '<span class="acct-name"><b>' + esc(a.alias || a.name || a.username) + '</b>' +
+          '<span>' + esc(a.username) + (a.schoolname ? ' · ' + esc(a.schoolname) : '') + '</span></span>' +
+          (a.primary ? '<span class="chip primary">主账号</span>' : '') +
+          cookieChip(a.cookieState)
+        accountsBox.appendChild(row)
+      })
+    }
+
+    function loadAccounts() {
+      return api('/api/accounts').then(function (r) { return r.json() }).then(function (d) {
+        if (d && d.ok && Array.isArray(d.accounts)) {
+          accounts = d.accounts
+          renderAccounts()
+        } else {
+          showMsg(accountMsg, 'err', '❌ 账号列表加载失败：' + ((d && d.message) || '未知错误'))
+        }
+      }).catch(function (e) {
+        showMsg(accountMsg, 'err', '❌ 账号列表加载失败：' + e.message)
+      })
+    }
+
+    function selectedUsernames() {
+      var list = []
+      var boxes = accountsBox.querySelectorAll('input[type="checkbox"]:checked')
+      for (var i = 0; i < boxes.length; i++) list.push(boxes[i].getAttribute('data-username'))
+      return list
+    }
+
+    el('toggleAddBtn').addEventListener('click', function () {
+      var form = el('addAccountForm')
+      var open = form.style.display === 'block'
+      form.style.display = open ? 'none' : 'block'
+      this.textContent = open ? '＋ 添加账号' : '收起添加'
+    })
+
+    el('addAccountBtn').addEventListener('click', function () {
+      var u = el('newUsername').value.trim()
+      var p = el('newPassword').value
+      if (!u || !p) { showMsg(accountMsg, 'err', '❌ 请填写手机号和密码'); return }
+      var btn = this
+      btn.classList.add('disabled')
+      showMsg(accountMsg, 'loading', '正在登录验证…')
+      api('/api/accounts/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, password: p }),
+      }).then(function (r) { return r.json() }).then(function (d) {
+        btn.classList.remove('disabled')
+        el('newPassword').value = ''
+        if (d && d.ok) {
+          showMsg(accountMsg, 'ok', '✅ ' + (d.message || '账号已添加'))
+          // 手机定位（对标 Misaka「手机定位」）：只读当前经纬度显示出来，不上传、不参与签到提交。
+    el('geoBtn').addEventListener('click', function () {
+      if (!('geolocation' in navigator)) { showMsg(coordMsg, 'err', '❌ 当前浏览器不支持定位，请换系统浏览器打开本页'); return }
+      showMsg(coordMsg, 'loading', '正在定位…（请允许浏览器获取位置）')
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        setCoord(pos.coords.latitude, pos.coords.longitude, '手机定位')
+        showMsg(coordMsg, 'ok', '✅ 已取到当前坐标')
+      }, function (err) {
+        var reason = err && err.code === 1 ? '未获得定位权限：请在浏览器设置里允许本页使用位置信息后重试'
+          : err && err.code === 2 ? '无法获取位置：无 GPS 信号或定位服务不可用，请到开阔处重试'
+          : err && err.code === 3 ? '定位超时：请检查定位服务是否开启后重试'
+          : '定位失败：' + (err && err.message ? err.message : '未知错误')
+        showMsg(coordMsg, 'err', '❌ ' + reason)
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
+    })
+
+    el('copyCoordBtn').addEventListener('click', function () {
+      if (!currentCoord) { showMsg(coordMsg, 'err', '❌ 还没有坐标：先点「📍 手机定位」或选一个常用位置'); return }
+      var text = currentCoord.lat.toFixed(6) + ',' + currentCoord.lon.toFixed(6)
+      function done() { showMsg(coordMsg, 'ok', '✅ 坐标已复制：' + text) }
+      function fallback() {
+        var ta = document.createElement('textarea')
+        ta.value = text
+        document.body.appendChild(ta)
+        ta.select()
+        try { document.execCommand('copy'); done() } catch (_) { showMsg(coordMsg, 'err', '❌ 复制失败，请手动长按上方坐标复制') }
+        document.body.removeChild(ta)
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback)
+      } else fallback()
+    })
+
+    // 常用位置快捷选择：点一个填入坐标显示区；拉不到不阻塞签到
+    function loadLocChips() {
+      api('/api/locations').then(function (r) { return r.json() }).then(function (d) {
+        var box = el('locChips')
+        if (!d || !d.ok || !Array.isArray(d.locations)) return
+        box.innerHTML = ''
+        d.locations.forEach(function (loc) {
+          var b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'loc-chip'
+          b.textContent = '📍 ' + loc.name
+          b.addEventListener('click', function () { setCoord(loc.lat, loc.lon, loc.name) })
+          box.appendChild(b)
+        })
+        if (!d.locations.length) box.innerHTML = '<span class="hint">暂无常用位置，去电脑控制台「设置 → 常用位置」添加。</span>'
+      }).catch(function () { /* 常用位置拉不到不阻塞签到，只是不显示快捷选择 */ })
+    }
+
+    loadAccounts()
+    loadLocChips()
+        } else {
+          showMsg(accountMsg, 'err', '❌ ' + ((d && d.message) || '添加失败'))
+        }
+      }).catch(function (e) {
+        btn.classList.remove('disabled')
+        showMsg(accountMsg, 'err', '❌ 网络请求异常：' + e.message)
+      })
+    })
+
+    function handleFile(file) {
+      if (!file) return
+      if (file.type.indexOf('image/') !== 0) { showMsg(resultBox, 'err', '❌ 请选择图片文件'); return }
       if (window.URL && window.URL.createObjectURL) {
         preview.src = window.URL.createObjectURL(file)
         preview.style.display = 'block'
       }
-      pickBtn.classList.add('disabled')
-      setResult('loading', '正在上传并识别解码…')
-
-      var qs = UPLOAD_TOKEN ? ('?token=' + encodeURIComponent(UPLOAD_TOKEN)) : ''
-      // 直接以原始字节上传（服务端按图片魔数校验），不使用 multipart 表单
-      fetch('/upload/image' + qs, { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } })
+      hideMsg(resultBox)
+      confirmBox.style.display = 'none'
+      qrToken = null
+      showMsg(resultBox, 'loading', '正在上传并识别二维码…')
+      fetch('/api/qr/decode' + qs(), { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } })
         .then(function (r) { return r.json() })
         .then(function (data) {
-          pickBtn.classList.remove('disabled')
-          if (data.success) { setResult('ok', '✅ ' + (data.message || '签到成功！')) }
-          else { setResult('err', '❌ ' + (data.error || data.message || '未能在图中检测到有效签到码，请传原图')) }
+          if (data && data.ok) {
+            qrToken = data.qrToken
+            qrInfo.innerHTML =
+              '活动编号：<b>' + esc(data.aid || '（未识别到，提交后可能失败）') + '</b><br>' +
+              '签到凭证：<b>' + esc(data.encPreview || '') + '</b><br>' +
+              '将为上方勾选的账号签到（默认全部）。确认无误后点下方按钮。'
+            confirmBox.style.display = 'block'
+            showMsg(resultBox, 'ok', '✅ ' + (data.message || '已识别二维码'))
+          } else {
+            showMsg(resultBox, 'err', '❌ ' + ((data && data.message) || '未能识别二维码'))
+          }
         })
         .catch(function (err) {
-          pickBtn.classList.remove('disabled')
-          setResult('err', '❌ 网络请求异常：' + err.message)
+          showMsg(resultBox, 'err', '❌ 网络请求异常：' + err.message)
         })
+    }
+
+    cameraInput.addEventListener('change', function () { handleFile(cameraInput.files && cameraInput.files[0]) })
+    fileInput.addEventListener('change', function () { handleFile(fileInput.files && fileInput.files[0]) })
+
+    function resetScanState() {
+      cameraInput.value = ''
+      fileInput.value = ''
+      preview.style.display = 'none'
+      confirmBox.style.display = 'none'
+      hideMsg(resultBox)
+      qrToken = null
+    }
+
+    el('reselectBtn').addEventListener('click', resetScanState)
+
+    el('confirmBtn').addEventListener('click', function () {
+      if (!qrToken) { showMsg(resultBox, 'err', '❌ 请先拍照或选择二维码图片'); return }
+      var users = selectedUsernames()
+      if (!users.length) { showMsg(resultBox, 'err', '❌ 请至少勾选一个签到账号'); return }
+      var btn = this
+      btn.classList.add('disabled')
+      showMsg(resultBox, 'loading', '正在为 ' + users.length + ' 个账号签到…')
+      api('/api/qr/sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qrToken: qrToken, usernames: users }),
+      }).then(function (r) { return r.json() }).then(function (d) {
+        btn.classList.remove('disabled')
+        if (!d) { showMsg(resultBox, 'err', '❌ 服务端无响应'); return }
+        if (d.expired) {
+          qrToken = null
+          confirmBox.style.display = 'none'
+          showMsg(resultBox, 'err', '❌ ' + (d.message || '二维码凭证已过期，请重新拍照/上传'))
+          return
+        }
+        var lines = (d.results || []).map(function (r) {
+          return (r.success ? '✅ ' : '❌ ') + (r.accountName || r.account) + '：' + r.message
+        }).join('\\n')
+        if (d.allSuccess) {
+          var okText = '✅ 全部签到成功\\n' + lines
+          if (continuousOn) {
+            // 连续扫码：清空状态准备下一张，再「尝试」自动唤起相机。
+            // 注意：这里已是 fetch 回调、不在用户手势内，浏览器很可能静默拦截 click；
+            // 因此无论唤起成败，都亮出「📷 继续扫下一张」按钮，点它（用户手势）一定能打开相机。
+            qrToken = null
+            confirmBox.style.display = 'none'
+            preview.style.display = 'none'
+            cameraInput.value = ''
+            fileInput.value = ''
+            continueBtn.style.display = 'block'
+            showMsg(resultBox, 'ok', okText + '\\n🔁 连续扫码已开启：已清空，可继续扫下一张')
+            try { cameraInput.click() } catch (_) { /* 被拦截就走按钮，不报错 */ }
+          } else {
+            qrToken = null
+            confirmBox.style.display = 'none'
+            showMsg(resultBox, 'ok', okText)
+          }
+        } else {
+          showMsg(resultBox, 'err', '❌ 部分或全部账号签到失败（凭证 10 分钟内有效，可换账号点「确认签到」重试）\\n' + (lines || d.message || ''))
+        }
+      }).catch(function (e) {
+        btn.classList.remove('disabled')
+        showMsg(resultBox, 'err', '❌ 网络请求异常：' + e.message)
+      })
     })
+
+    loadAccounts()
   </script>
 </body>
 </html>`
@@ -1711,3 +2396,4 @@ p.sub { font-size: 13px; color: var(--ink-secondary); margin: 0 0 20px; line-hei
     this.server?.close()
   }
 }
+

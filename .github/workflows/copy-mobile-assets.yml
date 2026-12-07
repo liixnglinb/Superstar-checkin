@@ -1,0 +1,40 @@
+name: Copy Mobile Assets to v3.15.0
+
+# 把 v3.15.0-beta.1 预发布上的安卓 APK / iOS IPA 挂到正式版 v3.15.0 上。
+# 为什么不用 API 直接传文件：上传 Release 资产要走 uploads.github.com，
+# 本机的 GitHub 凭据只被授权给 api.github.com，在 Actions 里用 GITHUB_TOKEN 传才行。
+# 触发方式：推送本文件即运行（只认本文件路径的变更）。
+# 只上传两个移动端资产，不改动 v3.15.0 的名称、正文和 prerelease 状态；绝不碰 beta 版。
+
+on:
+  push:
+    branches: [release/v3.15.0-test]
+    paths:
+      - '.github/workflows/copy-mobile-assets.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  copy-mobile:
+    name: 复制安卓 / iOS 包到正式版
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载 beta 预发布上的移动端资产
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist-mobile
+          gh release download v3.15.0-beta.1 --repo liixnglinb/Superstar-checkin --pattern 'SuperstarCheckin-3.15.0-test-android.apk' --pattern 'SuperstarCheckin-3.15.0-test-ios.ipa' --dir dist-mobile
+          ls -lh dist-mobile/
+          test -f dist-mobile/SuperstarCheckin-3.15.0-test-android.apk
+          test -f dist-mobile/SuperstarCheckin-3.15.0-test-ios.ipa
+
+      - name: 上传到正式版 v3.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v3.15.0 dist-mobile/SuperstarCheckin-3.15.0-test-android.apk dist-mobile/SuperstarCheckin-3.15.0-test-ios.ipa --repo liixnglinb/Superstar-checkin --clobber
