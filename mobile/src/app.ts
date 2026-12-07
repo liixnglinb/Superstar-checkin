@@ -51,6 +51,8 @@ const VIA_LABEL: Record<string, string> = {
 
 let tab: Tab = 'sign'
 let qrToken: string | null = null
+/** 扫码进行中（点「开始扫描」后、识别完成前）：扫码页据此区分「相机未开启」与「正在扫描」 */
+let qrScanning = false
 let qrAid = ''
 let qrEncMasked = ''
 let qrImageUrl = ''
@@ -169,6 +171,137 @@ function courseColor(id: string): string {
   return COURSE_COLORS[h % COURSE_COLORS.length]
 }
 
+// —— 演示数据（Web 预览专用）：?demo=full / empty / fail / noclass ——
+// 只在 URL 带 demo 参数时生效（Capacitor 包内无 query，默认关闭）；
+// 只覆盖“读数据”的渲染入口（data.*），真实引擎与绑定逻辑一律不动。
+// 演示内容在界面上标「演示数据」，不得用于真实签到。
+type DemoVariant = 'full' | 'empty' | 'fail' | 'noclass'
+let demoVariant: DemoVariant | null = null
+try {
+  if (typeof location !== 'undefined') {
+    const v = new URLSearchParams(location.search).get('demo')
+    if (v === '1' || v === 'full') demoVariant = 'full'
+    else if (v === 'empty' || v === 'fail' || v === 'noclass') demoVariant = v
+  }
+} catch {
+  demoVariant = null
+}
+
+const DEMO_COURSES = [
+  { courseId: 'demo-math', classId: 'C101', courseName: '高等数学', teacherName: '王老师', imageUrl: '', isRetired: false },
+  { courseId: 'demo-eng', classId: 'C102', courseName: '大学英语', teacherName: '李老师', imageUrl: '', isRetired: false },
+  { courseId: 'demo-linalg', classId: 'C103', courseName: '线性代数', teacherName: '张老师', imageUrl: '', isRetired: false },
+  { courseId: 'demo-phys', classId: 'C104', courseName: '大学物理', teacherName: '刘老师', imageUrl: '', isRetired: false },
+]
+function demoDayStart(): number {
+  const n = new Date()
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime()
+}
+function demoEmptyTt(): Record<string, (string | null)[]> {
+  const t: Record<string, (string | null)[]> = {}
+  for (const d of WEEKDAYS) t[String(d)] = SLOTS.map(() => null)
+  return t
+}
+const DEMO_TT_FULL: Record<string, (string | null)[]> = {
+  '1': ['demo-math', 'demo-eng', null, null, 'demo-linalg', 'demo-phys', null, null],
+  '2': ['demo-eng', 'demo-math', 'demo-phys', null, null, null, null, null],
+  '3': ['demo-linalg', 'demo-eng', 'demo-math', null, null, null, null, null],
+  '4': ['demo-phys', 'demo-linalg', null, null, 'demo-eng', null, null, null],
+  '5': ['demo-math', 'demo-phys', null, null, null, null, null, null],
+}
+const DEMO_TT_NOCLASS: Record<string, (string | null)[]> = {
+  ...DEMO_TT_FULL,
+  '1': SLOTS.map(() => null),
+}
+/** 演示用只读引擎：实现渲染函数用到的读接口，写操作一律不提供（演示页不点保存/扫描）。 */
+function makeDemoEngine(variant: DemoVariant): any {
+  const dayStart = demoDayStart()
+  const hasCourses = variant === 'full' || variant === 'noclass'
+  const courses = hasCourses ? DEMO_COURSES : []
+  const tt = variant === 'full' ? DEMO_TT_FULL : variant === 'noclass' ? DEMO_TT_NOCLASS : demoEmptyTt()
+  const filled = Object.values(tt).flat().filter(Boolean).length
+  const failed = variant === 'fail'
+  const scanAt = dayStart + 7 * 60 * 60000 + 36 * 60000
+  // 当天无课（noclass）：今天没有课，自然也没有今日签到记录与最近发现
+  const hasHistory = variant === 'full'
+  return {
+    getStatus: () => ({
+      booted: true,
+      mode: 'im',
+      imConnected: true,
+      imAvailable: true,
+      pollRunning: false,
+      accounts: 1,
+      courses: courses.length,
+      lastScanAt: hasHistory ? scanAt : null,
+      lastScanError: failed ? '拉取课程失败：网络超时（演示）' : null,
+      hasPendingQr: false,
+      lastFoundVia: hasHistory ? 'im' : null,
+      lastFoundAt: hasHistory ? scanAt : null,
+    }),
+    getHistory: () =>
+      hasHistory
+        ? [
+            { courseName: '高等数学', success: true, accountName: '演示账号', account: '13800000000', message: 'IM 推送发现签到，已自动提交', timestamp: scanAt },
+            { courseName: '大学英语', success: true, accountName: '演示账号', account: '13800000000', message: 'IM 推送发现签到，已自动提交', timestamp: dayStart + 8 * 60 * 60000 + 47 * 60000 },
+          ]
+        : [],
+    getLogs: () =>
+      hasHistory
+        ? [
+            { at: dayStart + 7 * 60 * 60000 + 30 * 60000, text: '引擎已启动（IM 推送）' },
+            { at: scanAt, text: '发现签到：高等数学' },
+            { at: scanAt, text: '高等数学 签到成功' },
+            { at: dayStart + 8 * 60 * 60000 + 47 * 60000, text: '大学英语 签到成功' },
+          ]
+        : [{ at: dayStart + 7 * 60 * 60000 + 30 * 60000, text: '引擎已启动（IM 推送）' }],
+    getTimetableStatusInfo: () => ({ total: 40, filled, complete: filled >= 40, emptySlots: [] }),
+    getTimetableInfo: () => tt,
+    getCourses: () => courses,
+    getCourseLocation: (id: string | number) => {
+      const m: Record<string, { lat: number; lon: number; address: string }> = {
+        'demo-math': { lat: 28.123, lon: 112.456, address: '教学楼A-302' },
+        'demo-eng': { lat: 28.124, lon: 112.457, address: '教学楼B-201' },
+        'demo-linalg': { lat: 28.125, lon: 112.458, address: '教学楼C-105' },
+      }
+      return m[String(id)] || null
+    },
+    getConfig: () => ({
+      accounts: [{ username: '13800000000', name: '演示账号', schoolname: '演示大学' }],
+      watchCourses: [],
+      listener: { pollInterval: 30000 },
+      geo: { locationRadius: 10 },
+      checkin: { antiDetect: { gpsDrift: false } },
+      notify: { channels: [], desktop: true, ringOnNewSignin: false },
+    }),
+    getWindowSummaryInfo: () => ({
+      'demo-math': { text: '07:30–08:45 · 周一/周二/周五', known: true, samples: 3 },
+      'demo-eng': { text: '08:45–10:00 · 周一/周二', known: true, samples: 2 },
+      'demo-linalg': { text: '14:00–15:45 · 周一/周三', known: true, samples: 2 },
+      'demo-phys': { text: '15:45–17:30 · 周一/周四', known: true, samples: 1 },
+    }),
+    getCommonLocations: () => [
+      { id: 'demo-loc-1', name: '教学楼 A-302', address: '演示大学教学楼A', lat: 28.123, lon: 112.456 },
+      { id: 'demo-loc-2', name: '图书馆', address: '演示大学图书馆', lat: 28.13, lon: 112.46 },
+    ],
+    getDiagnostics: () => [{ event: 'demo', at: Date.now(), detail: '演示数据' }],
+    getDiagnosticsText: () => '演示数据：诊断日志为演示内容\n[demo] 演示账号 · 4 门课 · IM 已连接',
+    getBootWarnings: () => [],
+    getBootProgress: () => ({
+      steps: [
+        { label: '加载本地快照', state: 'done' },
+        { label: '读配置', state: 'done' },
+        { label: '建引擎', state: 'done' },
+      ],
+      done: true,
+      error: null,
+      warnings: [],
+    }),
+  }
+}
+/** 渲染层读数入口：演示模式走演示数据，否则走真实引擎。绑定与写操作永远走 engine。 */
+const data: any = demoVariant ? makeDemoEngine(demoVariant) : engine
+
 const $ = (sel: string) => document.querySelector(sel) as HTMLElement
 const page = () => $('#page') as HTMLElement
 
@@ -192,7 +325,7 @@ function esc(s: string): string {
 
 /** 启动期降级提示横幅（超时/失败但继续启动时留下的说明，首页和「我的」页都展示） */
 function renderBootWarnings(): string {
-  const warnings = engine.getBootWarnings()
+  const warnings = data.getBootWarnings()
   if (!warnings.length) return ''
   return warnings.map((w) => `<div class="warn-box">${esc(w)}</div>`).join('')
 }
@@ -222,8 +355,9 @@ function fmtBuildMeta(): string {
 }
 
 // —— 状态栏 ——
+// 启动完成前读真实引擎（演示数据只在启动完成后接管渲染），启动完成后读 data。
 function renderStatus(): void {
-  const st = engine.getStatus()
+  const st = engine.getStatus().booted ? data.getStatus() : engine.getStatus()
   const dot = $('#status-dot')
   const text = $('#status-text')
   if (!st.booted) {
@@ -287,14 +421,31 @@ function renderFatal(): string {
   </div>`
 }
 
+// —— 首页空状态（四态分开，文案与下一步不混用） ——
+// 未配置：没账号；未导入：有账号没课程；加载失败：拉课程报错；当天无课：今天没排课。
+function homeEmptyState(st: any): string {
+  if (st.accounts === 0) {
+    return `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">还没添加账号</div><div class="s">添加账号并填好课表后，这里会显示今天的课。</div><button class="btn btn-primary btn-block js-goto" data-goto="mine">去添加账号</button></div>`
+  }
+  const courses = data.getCourses()
+  if (courses.length === 0 && st.lastScanError) {
+    return `<div class="empty">${ICON_EMPTY_OFFLINE}<div class="t">加载失败</div><div class="s">${esc(st.lastScanError)}<br/>检查网络后重试，或去学习通 App 里手动签到。</div><button class="btn btn-primary btn-block" id="btn-refresh-courses">重试</button></div>`
+  }
+  if (courses.length === 0) {
+    return `<div class="empty">${ICON_EMPTY_COURSES}<div class="t">课表未导入</div><div class="s">账号已添加，但还没有课程。先刷新课程列表，再去「课程」页填课表。</div><button class="btn btn-primary btn-block" id="btn-refresh-courses">刷新课程列表</button><button class="btn btn-ghost btn-block js-goto" data-goto="courses">去「课程」页填课表</button></div>`
+  }
+  return `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">今天没课</div><div class="s">好好休息，明天见。</div><button class="btn btn-ghost btn-block" data-goto-day="tomorrow">看看明天的课</button></div>`
+}
+
 // —— 签到页（首页） ——
 // 重设计：检测方式单选已删（Kai 精简决定：IM-only；底层 setMode/startPoll 不动）。
 // 首页只回答三件事：下一节课、什么时候要行动、签到记录有没有对上。
+// 连接细节（IM/轮询/最近发现）不在首页展开，移到「我的」→ 诊断。
 function renderSign(): string {
-  const st = engine.getStatus()
-  const history = engine.getHistory().slice(0, 10)
-  const logs = engine.getLogs().slice(0, 30)
-  const ttStatus = engine.getTimetableStatusInfo()
+  const st = data.getStatus()
+  const history = data.getHistory().slice(0, 10)
+  const logs = data.getLogs().slice(0, 30)
+  const ttStatus = data.getTimetableStatusInfo()
   const running = st.imConnected || st.pollRunning
   const heroState =
     st.accounts === 0
@@ -302,16 +453,16 @@ function renderSign(): string {
       : running
         ? { cls: '', bar: 'var(--ok)', title: '监听运行中', sub: '有新签到会立刻处理。App 切到后台后系统会挂起定时器，首版只保证前台可靠。' }
         : { cls: 'warn', bar: 'var(--warn)', title: '监听未启动', sub: 'IM 和轮询都没跑起来：检查账号登录状态，或点下面“立即扫描”手动试一次。' }
-  // —— 今日时间轴：课表 + 课程 + 今日已记录 ——
+  // —— 今日时间轴：课表 + 课程 + 今日已记录（提前算：Hero 倒计时与 chip 都要用） ——
   const now = new Date()
   const nowMin = now.getHours() * 60 + now.getMinutes()
   const wd = now.getDay()
-  const tt = engine.getTimetableInfo()
-  const courses = engine.getCourses()
-  const byId = new Map(courses.map((c) => [String(c.courseId), c]))
+  const tt = data.getTimetableInfo()
+  const courses = data.getCourses()
+  const byId = new Map<string, any>(courses.map((c: any) => [String(c.courseId), c]))
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const recordedToday = new Set(
-    engine
+    data
       .getHistory()
       .filter((h) => h.success && h.courseName && h.timestamp && h.timestamp >= dayStart)
       .map((h) => h.courseName as string),
@@ -332,7 +483,7 @@ function renderSign(): string {
         ? `<button class="btn btn-primary btn-hero" id="btn-hero-action" data-goto="qr">去处理待签二维码</button>`
         : `<button class="btn btn-primary btn-hero" id="btn-scan" ${busy ? 'disabled' : ''}>立即扫描全部课程</button>`
   return `
-  ${safeMode ? `<div class="warn-box"><b>安全模式：</b>连续两次启动失败，已清理可疑缓存并把检测方式重置为「混合」${fsBackupKey ? `；旧数据已备份（${esc(fsBackupKey)}），未删除账号` : '；账号与配置已保留，未删除'}。监听没有自动启动，请检查没问题后点“立即扫描”手动试一次；确认正常后，下次启动会自动恢复。</div>` : ''}
+  ${safeMode ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="chev">${ICON_CHEV_16}</span></button>` : ''}
   ${renderBootWarnings()}
   ${st.hasPendingQr ? `<div class="warn-box"><b>有二维码签到待处理</b>，请到「扫码」页拍照。</div>` : ''}
   <div class="hero" style="--hero-bar:${heroState.bar}">
@@ -340,22 +491,22 @@ function renderSign(): string {
     <div class="hero-sub">${heroState.sub}</div>
     ${next ? `<div class="hero-count"><span data-countdown="${nextTarget}">--:--</span><small>后开始 · ${esc(next.course?.courseName || next.courseId)} ${next.slot.startText}</small></div>` : ''}
     <div class="chips">
-      <span class="chip ${st.imConnected ? 'ok' : 'warn'}"><span class="cdot"></span>IM ${st.imConnected ? '已连接' : st.imAvailable ? '未连接 · 未验证' : '不可用'}</span>
-      <span class="chip ${st.pollRunning ? 'ok' : ''}"><span class="cdot"></span>轮询 ${st.pollRunning ? '运行中' : '未运行'}</span>
+      ${demoVariant ? `<span class="chip chip-demo">演示数据</span>` : ''}
       <span class="chip">${st.accounts} 个账号</span>
       <span class="chip">${st.courses} 门课</span>
-      <span class="chip ${st.lastFoundVia ? 'accent' : 'chip-dim'}">最近发现：${st.lastFoundVia ? `${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}` : '暂无'}</span>
+      <span class="chip">已签 ${recordedToday.size} 门</span>
     </div>
   </div>
   ${heroAction}
   <div class="card">
     <h3>今日时间轴</h3>
-    ${st.accounts > 0 && !ttStatus.complete ? `<div class="info-box">课表还没填满（${ttStatus.filled}/${ttStatus.total} 格）：时间轴只显示已填的课，去「我的」页补全课表。</div>` : ''}
+    ${st.accounts > 0 && !ttStatus.complete && todayItems.length ? `<div class="info-box">课表还没填满（${ttStatus.filled}/${ttStatus.total} 格）：时间轴只显示已填的课，去「课程」页补全课表。</div>` : ''}
     ${todayItems.length
       ? `<div class="tl">${todayItems
           .map((it) => {
             const isNow = nowMin >= it.slot.startMin && nowMin < it.slot.endMin
             const isSoon = !isNow && it.slot.startMin > nowMin && it.slot.startMin - nowMin <= 30
+            const isNext = !!next && it.courseId === next.courseId && it.slot.index === next.slot.index
             const name = it.course?.courseName || it.courseId
             const recorded = recordedToday.has(name)
             const pill = recorded
@@ -364,20 +515,23 @@ function renderSign(): string {
                 ? `<span class="pill pill-brand">进行中</span>`
                 : isSoon
                   ? `<span class="pill pill-warn">即将开始</span>`
-                  : `<span class="pill">待签</span>`
-            const preset = engine.getCourseLocation(it.courseId)
-            return `<div class="tl-row ${isNow ? 'now' : ''}">
+                  : isNext
+                    ? `<span class="pill pill-brand">下一节</span>`
+                    : `<span class="pill">待签</span>`
+            const preset = data.getCourseLocation(it.courseId)
+            return `<div class="tl-row ${isNow ? 'now' : ''}" data-course-detail="${esc(it.courseId)}">
               <div class="tl-time">${it.slot.startText}<br/><span style="color:var(--ink-tertiary);font-weight:400;font-size:12px">${it.slot.endText}</span></div>
               <div class="tl-bar" style="--course-c:${courseColor(it.courseId)}"></div>
               <div class="tl-body">
                 <div class="tl-name">${esc(name)}</div>
                 <div class="tl-sub">${esc(it.course?.teacherName || '')}${preset ? ` · ${esc(preset.address || '已设预设位置')}` : ''}</div>
               </div>
+              ${isNext && !isNow && !recorded ? `<span class="tl-next" title="下一节"></span>` : ''}
               ${pill}
             </div>`
           })
           .join('')}</div>`
-      : `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">今天没课</div><div class="s">${st.accounts === 0 ? '添加账号并填好课表后，这里会显示今天的课。' : '课表里今天没有安排；去「我的」页检查课表是否填好。'}</div></div>`}
+      : homeEmptyState(st)}
     <div class="card-foot">上次扫描：${st.lastScanAt ? fmtTime(st.lastScanAt) : '—'}${st.lastScanError ? ` · 扫描异常：${esc(st.lastScanError)}` : ''}</div>
   </div>
   <div class="card">
@@ -403,11 +557,14 @@ function renderSign(): string {
 // —— 课程页 ——
 // 重设计：按天分组的课程卡（色条 + 图标 + 时间/位置/状态），点卡片开详情弹层；
 // 预设位置编辑表单搬进弹层，卡片只留「设置位置」入口。监听开关改成 iOS 尺寸开关。
+// 课表编辑也在这里，按天编辑（「我的」页的 5 天网格已搬走，手机上没法填）。
 function renderCourses(): string {
-  const courses = engine.getCourses()
-  const cfg = engine.getConfig()
-  const windows = engine.getWindowSummaryInfo()
-  const tt = engine.getTimetableInfo()
+  const courses = data.getCourses()
+  const cfg = data.getConfig()
+  const windows = data.getWindowSummaryInfo()
+  const tt = data.getTimetableInfo()
+  const ttStatus = data.getTimetableStatusInfo()
+  const st = data.getStatus()
   const watch = new Set(cfg?.watchCourses || [])
   const dayIds = ((tt[String(courseDay)] || []) as (string | null)[]).filter(Boolean) as string[]
   const inTimetable = new Set<string>()
@@ -418,9 +575,15 @@ function renderCourses(): string {
     .map((id) => courses.find((c) => String(c.courseId) === String(id)))
     .filter((c): c is NonNullable<typeof c> => !!c)
   const unassigned = courses.filter((c) => !inTimetable.has(String(c.courseId)))
+  // 日期标题：选中这天是本周的哪一天，「今天」标在标题旁，不塞进星期按钮里
+  const todayWd = new Date().getDay()
+  const monday = new Date()
+  monday.setDate(monday.getDate() - ((todayWd + 6) % 7))
+  const dayDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + (courseDay - 1))
+  const dateLabel = `${dayDate.getMonth() + 1}月${dayDate.getDate()}日 ${WEEKDAY_NAMES[courseDay]}${courseDay === todayWd ? ' · 今天' : ''}`
   const card = (c: (typeof courses)[number], slotIdx: number) => {
     const w = (windows as any)[String(c.courseId)]
-    const preset = engine.getCourseLocation(c.courseId)
+    const preset = data.getCourseLocation(c.courseId)
     const timeText = slotIdx >= 0 ? `${SLOTS[slotIdx].startText}–${SLOTS[slotIdx].endText}` : w?.text || '时间未知'
     const watched = watch.size === 0 || watch.has(c.courseId)
     return `
@@ -434,16 +597,47 @@ function renderCourses(): string {
         <input type="checkbox" data-watch="${esc(c.courseId)}" ${watched ? 'checked' : ''} aria-label="监听${esc(c.courseName)}" />
       </div>
       <div class="course-foot">
-        <span class="loc">${ICON_PIN} ${preset ? esc(preset.address || '已设位置') : '未设置预设位置'}</span>
+        <span class="loc">${ICON_PIN} ${preset ? esc(preset.address || '已设预设位置') : '未设置预设位置'}</span>
         <button class="btn btn-ghost" data-preset-edit="${esc(c.courseId)}" data-preset-name="${esc(c.courseName)}">${preset ? '更换位置' : '设置位置'}</button>
       </div>
     </div>`
   }
+  // 课程页空状态（与首页四态同一口径）
+  const coursesEmpty =
+    st.accounts === 0
+      ? `<div class="card"><div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">还没添加账号</div><div class="s">添加账号后，点「刷新课程列表」拉取课程，再到下方填课表。</div><button class="btn btn-primary btn-block js-goto" data-goto="mine">去添加账号</button></div></div>`
+      : courses.length === 0 && st.lastScanError
+        ? `<div class="card"><div class="empty">${ICON_EMPTY_OFFLINE}<div class="t">加载失败</div><div class="s">${esc(st.lastScanError)}<br/>检查网络后重试。</div><button class="btn btn-primary btn-block" id="btn-refresh-courses">重试</button></div></div>`
+        : courses.length === 0
+          ? `<div class="card"><div class="empty">${ICON_EMPTY_COURSES}<div class="t">课表未导入</div><div class="s">点「刷新课程列表」拉取课程；拉到课程后，在下方按天填课表。</div><button class="btn btn-primary btn-block" id="btn-refresh-courses">刷新课程列表</button></div></div>`
+          : `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">${WEEKDAY_NAMES[courseDay]}没排课</div><div class="s">课表里这天没有安排；在下方按天编辑，给这天排课。</div><button class="btn btn-ghost btn-block" data-goto-day="tomorrow">看看明天的课</button></div>`
+  // 按天编辑课表：只改选中这天的 8 节课，其他几天不动（保存时从现有一份课表出发，只覆盖这天）
+  const editor =
+    courses.length > 0
+      ? `
+  <div class="group-title">编辑课表 · ${WEEKDAY_NAMES[courseDay]}</div>
+  <div class="group">
+    <div style="padding:12px 16px 16px">
+      <p class="note" style="margin-top:0">按天编辑：只改${WEEKDAY_NAMES[courseDay]}的 8 节课，其他几天不动。已填 ${ttStatus.filled}/${ttStatus.total} 格；未填满的课表不会保存（填一半比没填更危险）。</p>
+      ${SLOTS.map((s) => {
+        const cur = (tt[String(courseDay)] || [])[s.index] || ''
+        return `<div class="tt-day-row"><div class="tt-day-slot">${s.label}<br/>${s.startText}–${s.endText}</div><select data-tt="${courseDay}:${s.index}">
+          <option value="">—</option>
+          ${courses.map((c) => `<option value="${esc(c.courseId)}" ${String(cur) === String(c.courseId) ? 'selected' : ''}>${esc(c.courseName)}</option>`).join('')}
+        </select></div>`
+      }).join('')}
+      <button class="btn btn-ghost btn-block" id="btn-tt-save">保存课表</button>
+      <button class="btn btn-ghost btn-block" id="btn-tt-autofill">按签到观测自动填充剩余空格</button>
+    </div>
+  </div>`
+      : ''
   return `
+  <div class="courses-date">${esc(dateLabel)}</div>
   <div class="week-chips">
-    ${WEEKDAYS.map((d) => `<button class="wchip ${courseDay === d ? 'on' : ''}" data-course-day="${d}">${WEEKDAY_NAMES[d]}${new Date().getDay() === d ? ' · 今天' : ''}</button>`).join('')}
+    ${WEEKDAYS.map((d) => `<button class="wchip ${courseDay === d ? 'on' : ''}" data-course-day="${d}">${WEEKDAY_NAMES[d]}</button>`).join('')}
   </div>
-  <div class="note-card">点卡片看详情、设预设位置；开关 = 是否监听这门课。每门课可以提前设一个预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。</div>
+  ${demoVariant ? `<div class="note-card">演示数据：以下课程与课表为演示内容，非真实账号数据。</div>` : ''}
+  ${dayCourses.length || unassigned.length ? `<div class="note-card">点卡片看详情、设预设位置；开关 = 是否监听这门课。每门课可以提前设一个预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。</div>` : ''}
   ${dayCourses.length
     ? dayCourses
         .map((c) => {
@@ -451,30 +645,38 @@ function renderCourses(): string {
           return card(c, slotIdx)
         })
         .join('')
-    : courses.length
-      ? `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">${WEEKDAY_NAMES[courseDay]}没排课</div><div class="s">课表里这天没有安排；去「我的」页检查课表是否填好。</div></div>`
-      : `<div class="card"><div class="empty">${ICON_EMPTY_COURSES}<div class="t">暂无课程</div><div class="s">请先在「我的」添加账号，<br/>然后点「刷新课程列表」。</div></div><button class="btn btn-ghost btn-block" id="btn-refresh-courses">刷新课程列表</button></div>`}
+    : coursesEmpty}
   ${unassigned.length && dayCourses.length ? `<div class="note-card">未排进课表的课（${unassigned.length} 门）：</div>${unassigned.map((c) => card(c, -1)).join('')}` : ''}
+  ${editor}
   ${courses.length ? `<button class="btn btn-ghost btn-block page-foot" id="btn-refresh-courses">刷新课程列表</button>` : ''}`
 }
 
 // —— 扫码页 ——
 // 重设计：240×240 扫码台（四角框 + 扫描线），拍照/相册两个入口，识别后出结果卡。
 // 注意：引擎只有拍照解码，没有实时摄像头流——扫码台是取景框视觉，识别仍走拍照。
+// 待机分两态：「相机未开启」（默认，扫描线停住）与「正在扫描」（点开始扫描后，识别完成前）。
 function renderQr(): string {
-  const cfg = engine.getConfig()
+  const cfg = data.getConfig()
   const accounts = cfg?.accounts || []
-  const status = qrToken ? { cls: 'ok', text: '已识别，请确认账号后点「确认签到」' } : '点下方开始扫描：对准教室里的学习通签到码'
+  // 演示模式下扫码页固定展示「正在扫描」态（真实态是相机未开启，见无演示截图）
+  const scanning = qrScanning || demoVariant === 'full'
+  const frameCls = qrToken ? 'done' : scanning ? 'scanning' : 'idle'
+  const status = qrToken
+    ? { cls: 'ok', text: '已识别，请确认账号后点「确认签到」' }
+    : scanning
+      ? { cls: '', text: '正在扫描…请把取景框对准签到码' }
+      : { cls: '', text: '相机未开启：点下方「开始扫描」拍照识别' }
   return `
+  ${demoVariant ? `<div class="note-card">演示数据：当前扫描状态为演示内容。</div>` : ''}
   <div class="scan-stage">
-    <div class="scan-frame ${qrToken ? 'done' : ''}">
+    <div class="scan-frame ${frameCls}">
       <span class="scan-corner tl"></span><span class="scan-corner tr"></span><span class="scan-corner bl"></span><span class="scan-corner br"></span>
       ${qrImageUrl
         ? `<img class="qr-preview" src="${qrImageUrl}" style="margin:0;width:100%;height:100%;object-fit:cover;border-radius:22px" />`
-        : `<div class="scan-center">${ICON_SCAN}<div class="t">对准签到码</div></div><div class="scan-line"></div>`}
+        : `<div class="scan-center">${ICON_SCAN}<div class="t">${qrToken ? '' : scanning ? '正在扫描…' : '相机未开启'}</div><div class="t2">${scanning ? '正在识别，请稍候' : '点下方开始扫描'}</div></div>${scanning ? '<div class="scan-line"></div>' : ''}`}
     </div>
-    <div class="scan-status ${qrToken ? 'ok' : ''}">${status}</div>
-    <button class="btn btn-primary btn-block" id="btn-qr-camera">拍照扫码</button>
+    <div class="scan-status ${status.cls}">${status.text}</div>
+    <button class="btn btn-primary btn-block" id="btn-qr-camera" ${scanning && !qrToken ? 'disabled' : ''}>${scanning && !qrToken ? '正在扫描…' : '开始扫描'}</button>
     <button class="btn btn-ghost btn-block" id="btn-qr-album">从相册选择</button>
   </div>
   ${qrToken ? `
@@ -488,24 +690,28 @@ function renderQr(): string {
     <button class="btn btn-primary btn-block" id="btn-qr-confirm">确认签到</button>
     <div class="note-card">二维码会话只放内存，10 分钟过期；二维码只用于本次签到，不上传、不保存原图。</div>
   </div>` : ''}
-  <div class="note-card page-foot">位置签到、手势签到不在扫码页处理：位置签到由检测到活动后自动按教师坐标 + 漂移提交（活动没带坐标时用该课的预设位置）；手势/拍照签到请在学习通 App 里手动完成。</div>
+  <div class="note-card page-foot">位置签到、手势签到不在扫码页处理：位置签到由检测到活动后自动处理（活动没带坐标时用该课的预设位置）；手势/拍照签到请在官方学习通 App 里手动完成。考勤操作请以官方学习通 App 为准。</div>
   <div id="qr-result"></div>`
 }
 
 // —— 我的页 ——
-// 重设计：iOS 风格分组列表（账号 / 常用位置 / 课表 / 设置 / 外观 / 关于）。
-// 添加账号表单搬进底部弹层；通知/响铃开关本分支引擎没有，不造假开关——
-// 设置组保留原有的轮询间隔、漂移半径、GPS 漂移（样式翻新，行为不变）。
-// 检查更新、分享入口是其他分支的新功能，本次不做。
+// 重设计：iOS 风格分组列表（账号 / 提醒与外观 / 常用位置 / 关于与更新 / 诊断）。
+// 添加账号表单搬进底部弹层；课表编辑已搬到「课程」页按天编辑，不在这里。
+// 提醒/响铃：移动端通知只按系统权限实际发送，配置里的桌面通知/响铃开关移动端未接线——
+// 本页只显示配置值、不造假开关（缺的接口见后端缺口清单）。
+// 定位绕检相关设置与说明（漂移半径、GPS 漂移、位置签到报送说明）已从界面移除，后端不动。
+// 检查更新功能在 feat/app-updates 分支，未合入本分支——本页只显示真实状态（版本/渠道/未检查过）。
 function renderMine(): string {
-  const cfg = engine.getConfig()
+  const cfg = data.getConfig()
+  const st = data.getStatus()
   const accounts = cfg?.accounts || []
-  const locs = engine.getCommonLocations()
-  const tt = engine.getTimetableInfo()
-  const ttStatus = engine.getTimetableStatusInfo()
-  const courses = engine.getCourses()
+  const locs = data.getCommonLocations()
   const first = accounts[0]
+  const notifyDesktop = (cfg as any)?.notify?.desktop
+  const ring = (cfg as any)?.notify?.ringOnNewSignin
+  const updateChannel = (APP_VERSION || '').includes('-') ? '测试版' : '稳定版'
   return `
+  ${demoVariant ? `<div class="note-card">演示数据：账号与课程为演示内容，非真实账号数据。</div>` : ''}
   ${renderBootWarnings()}
   <div class="card">
     <div class="row">
@@ -526,6 +732,23 @@ function renderMine(): string {
       </div>`).join('') || '<div class="grow"><div class="grow-main"><div class="grow-t">尚未添加账号</div><div class="grow-s">点下方添加第一个账号</div></div></div>'}
     <button class="grow" id="btn-open-add-account"><div class="grow-main"><div class="grow-t" style="color:var(--brand)">添加账号</div></div><span class="chev">${ICON_CHEV_16}</span></button>
   </div>
+  <div class="group-title">提醒与外观</div>
+  <div class="group">
+    <div class="grow">
+      <div class="grow-main"><div class="grow-t">提醒通知</div><div class="grow-s">${notifyDesktop === false ? '已关闭（配置）' : '已开启（配置）'} · 移动端按系统通知权限实际发送</div></div>
+    </div>
+    <div class="grow">
+      <div class="grow-main"><div class="grow-t">签到响铃</div><div class="grow-s">${ring ? '已开启（配置）' : '已关闭（配置）'} · 只在桌面端生效，移动端暂未接线</div></div>
+    </div>
+    <div style="padding:12px 16px 16px">
+      <div class="seg-ctl" id="theme-seg">
+        <button data-theme-val="dark" class="${themeMode === 'dark' ? 'on' : ''}">深色</button>
+        <button data-theme-val="light" class="${themeMode === 'light' ? 'on' : ''}">浅色</button>
+        <button data-theme-val="system" class="${themeMode === 'system' ? 'on' : ''}">跟随系统</button>
+      </div>
+      <div style="font-size:12px;color:var(--ink-tertiary);line-height:1.6;margin-top:8px">提醒开关与响铃的移动端接线需要后端接口，本版本只显示配置值、不造假开关。</div>
+    </div>
+  </div>
   <div class="group-title">常用位置</div>
   <div class="group">
     ${locs.map((l) => `
@@ -544,63 +767,32 @@ function renderMine(): string {
       <button class="btn btn-primary btn-block" id="btn-add-loc">添加常用位置</button>
     </div>
   </div>
-  <div class="group-title">课表</div>
-  <div class="group">
-    <div style="padding:12px 16px 16px">
-      <p class="note" style="margin-top:0">已填 ${ttStatus.filled}/${ttStatus.total} 格${ttStatus.complete ? '（已填满）' : `，还差 ${ttStatus.total - ttStatus.filled} 格；未填满的课表不会保存（填一半比没填更危险）`}</p>
-      <div class="tt-grid">
-        <div class="h"></div>${WEEKDAYS.map((d) => `<div class="h">${WEEKDAY_NAMES[d]}</div>`).join('')}
-        ${SLOTS.map((s) => `
-          <div class="tt-slot">${s.label}<br/>${s.startText}</div>
-          ${WEEKDAYS.map((d) => {
-            const cur = (tt[String(d)] || [])[s.index] || ''
-            return `<select data-tt="${d}:${s.index}">
-              <option value="">—</option>
-              ${courses.map((c) => `<option value="${esc(c.courseId)}" ${String(cur) === String(c.courseId) ? 'selected' : ''}>${esc(c.courseName)}</option>`).join('')}
-            </select>`
-          }).join('')}
-        `).join('')}
-      </div>
-      <button class="btn btn-ghost btn-block" id="btn-tt-save">保存课表</button>
-      <button class="btn btn-ghost btn-block" id="btn-tt-autofill">按签到观测自动填充剩余空格</button>
-    </div>
-  </div>
-  <div class="group-title">设置</div>
-  <div class="group">
-    <div style="padding:12px 16px 16px">
-      <label>轮询间隔（秒，默认 30）</label>
-      <input id="set-poll" type="number" min="10" value="${Math.round(((cfg?.listener as any)?.pollInterval || 30000) / 1000)}" />
-      <label>位置签到漂移半径（米，5–30，默认 10）</label>
-      <input id="set-radius" type="number" min="5" max="30" value="${(cfg?.geo as any)?.locationRadius || 10}" />
-      <div class="row" style="margin-top:12px"><span style="font-size:14px">位置签到 GPS 漂移（防检测）</span><input type="checkbox" id="set-drift" ${(cfg?.checkin as any)?.antiDetect?.gpsDrift ? 'checked' : ''} /></div>
-      <button class="btn btn-ghost btn-block" id="btn-save-settings">保存设置（重启监听生效）</button>
-    </div>
-  </div>
-  <div class="note-card">位置签到怎么报上去：优先用教师发布的坐标，在它周围 10 米内随机取一个点提交（漂移），多人签到不会撞在同一个点上；活动没带坐标时用该课的预设位置。实话：超星的虚拟定位判定是事后抽查式的，教师端会直接标红提示，签到当时显示成功不等于没被发现；不要关漂移、不要把半径设得过大、不要用云服务器 IP 提交。移动端不支持代理：config 里的代理设置会被忽略。</div>
-  <div class="group-title">外观</div>
-  <div class="group">
-    <div style="padding:12px 16px">
-      <div class="seg-ctl" id="theme-seg">
-        <button data-theme-val="dark" class="${themeMode === 'dark' ? 'on' : ''}">深色</button>
-        <button data-theme-val="light" class="${themeMode === 'light' ? 'on' : ''}">浅色</button>
-        <button data-theme-val="system" class="${themeMode === 'system' ? 'on' : ''}">跟随系统</button>
-      </div>
-    </div>
-  </div>
-  <div class="group-title">关于</div>
+  <div class="group-title">关于与更新</div>
   <div class="group">
     <div class="grow">
       <div class="grow-main"><div class="grow-t">版本</div><div class="grow-s">${esc(buildMeta?.version || APP_VERSION)}</div>${buildMeta?.builtAt ? `<div class="grow-s ver-line">构建于 ${esc(buildMeta.builtAt.replace('T', ' ').slice(0, 19))}${buildMeta.appJsHash ? ` · app.js ${esc(buildMeta.appJsHash)}` : ''}</div>` : ''}</div>
       <button class="btn-text" id="btn-copy-version">复制</button>
     </div>
-    <div class="grow">
-      <div class="grow-main"><div class="grow-t">诊断信息</div><div class="grow-s">${engine.getDiagnostics().length} 条 · 启动排查用，不含账号密码</div></div>
-      <button class="btn-text" id="btn-copy-diag">复制诊断信息</button>
-    </div>
+    <button class="grow" id="btn-check-update"><div class="grow-main"><div class="grow-t">检查更新</div><div class="grow-s">当前 ${esc(APP_VERSION)} · ${updateChannel}</div><div class="grow-s">上次检查：未检查过 · 检查更新功能未包含在本版本中</div></div><span class="chev">${ICON_CHEV_16}</span></button>
     <button class="grow" id="btn-open-repo"><div class="grow-main"><div class="grow-t">开源地址</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div><span class="chev">${ICON_CHEV_16}</span></button>
   </div>
+  <div class="group-title" id="group-diag">诊断</div>
   <div class="group">
-    <details style="padding:12px 16px"><summary style="font-size:14px">查看诊断原文</summary><pre id="diag-text" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:10px 0 0">${esc(engine.getDiagnosticsText())}</pre></details>
+    <div class="grow">
+      <div class="grow-main"><div class="grow-t">连接详情</div><div class="grow-s">IM ${st.imConnected ? '已连接' : st.imAvailable ? '未连接 · 未验证' : '不可用'} · 轮询${st.pollRunning ? '运行中' : '未运行'}</div>${st.lastFoundVia ? `<div class="grow-s">最近发现：${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}</div>` : `<div class="grow-s">最近发现：暂无</div>`}</div>
+    </div>
+    <div style="padding:12px 16px 0">
+      <label>轮询间隔（秒，默认 30）</label>
+      <input id="set-poll" type="number" min="10" value="${Math.round(((cfg?.listener as any)?.pollInterval || 30000) / 1000)}" />
+      <button class="btn btn-ghost btn-block" id="btn-save-settings">保存设置（重启监听生效）</button>
+    </div>
+    <div class="grow">
+      <div class="grow-main"><div class="grow-t">诊断信息</div><div class="grow-s">${data.getDiagnostics().length} 条 · 启动排查用，不含账号密码</div></div>
+      <button class="btn-text" id="btn-copy-diag">复制诊断信息</button>
+    </div>
+    <div style="padding:12px 16px 16px">
+      <details><summary style="font-size:14px">查看诊断原文</summary><pre id="diag-text" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:10px 0 0">${esc(data.getDiagnosticsText())}</pre></details>
+    </div>
   </div>
   <div class="note-card page-foot">学习通自动签到 ${APP_VERSION} · 纯开源，无广告、无会员、无付费墙。签到引擎与桌面版共用同一份代码；检测不到签到时请先确认：账号 Cookie 有效、课程在监听列表。</div>`
 }
@@ -695,9 +887,9 @@ function sheetHtml(s: SheetState): string {
     </div>`
   }
   // 课程详情
-  const course = engine.getCourses().find((c) => String(c.courseId) === String(s.courseId))
-  const preset = engine.getCourseLocation(s.courseId)
-  const w = (engine.getWindowSummaryInfo() as any)[String(s.courseId)]
+  const course = data.getCourses().find((c) => String(c.courseId) === String(s.courseId))
+  const preset = data.getCourseLocation(s.courseId)
+  const w = (data.getWindowSummaryInfo() as any)[String(s.courseId)]
   const name = course?.courseName || s.courseName || s.courseId
   if (s.edit) {
     return `
@@ -709,7 +901,7 @@ function sheetHtml(s: SheetState): string {
       <label>从常用位置选</label>
       <select id="preset-loc-select">
         <option value="">手动输入…</option>
-        ${engine.getCommonLocations().map((l) => `<option value="${esc(l.id)}">${esc(l.name)}（${l.lat}, ${l.lon}）</option>`).join('')}
+        ${data.getCommonLocations().map((l) => `<option value="${esc(l.id)}">${esc(l.name)}（${l.lat}, ${l.lon}）</option>`).join('')}
       </select>
       <div class="row">
         <div style="flex:1"><label>纬度</label><input id="preset-lat" placeholder="lat" inputmode="decimal" value="${preset ? preset.lat : ''}" /></div>
@@ -730,6 +922,7 @@ function sheetHtml(s: SheetState): string {
   <div class="sheet" role="dialog" aria-modal="true">
     <div class="sheet-handle"></div>
     <div class="sheet-title"><span style="display:inline-block;width:4px;height:20px;border-radius:2px;background:${courseColor(s.courseId)}"></span>${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
+    ${demoVariant ? `<div class="note-card">演示数据：本课程为演示内容。</div>` : ''}
     <div class="kv"><span>教师</span><span>${esc(course?.teacherName || '—')}</span></div>
     <div class="kv"><span>课程编号</span><span>${esc(course?.courseId || s.courseId)} / ${esc(course?.classId || '')}</span></div>
     <div class="kv"><span>签到观测</span><span>${esc(w?.text || '暂无观测')}</span></div>
@@ -982,6 +1175,38 @@ function bindPage(): void {
       }
     })
   }
+  // 空状态里的跨页跳转按钮（.js-goto，与首页主按钮 data-goto 语义一致）
+  page().querySelectorAll('.js-goto').forEach((b) => {
+    b.addEventListener('click', () => {
+      const g = (b as HTMLElement).getAttribute('data-goto')
+      if (g === 'mine' || g === 'qr' || g === 'courses' || g === 'sign') {
+        tab = g as Tab
+        document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset['tab'] === g))
+        render()
+      }
+    })
+  })
+  // 空状态「看看明天的课」：切到课程页并选中明天（周六/日顺延到周一）
+  page().querySelectorAll('[data-goto-day]').forEach((b) => {
+    b.addEventListener('click', () => {
+      let d = new Date().getDay() + 1
+      if (d > 5 || d < 1) d = 1
+      courseDay = d
+      tab = 'courses'
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset['tab'] === 'courses'))
+      render()
+    })
+  })
+  // 安全模式短提示：点一下去「我的」→ 诊断，看完整说明
+  const safeDiag = $('#btn-safe-diag')
+  if (safeDiag) {
+    safeDiag.addEventListener('click', () => {
+      tab = 'mine'
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', (x as HTMLElement).dataset['tab'] === 'mine'))
+      render()
+      document.getElementById('group-diag')?.scrollIntoView({ block: 'start' })
+    })
+  }
   // 立即扫描
   const scanBtn = $('#btn-scan')
   if (scanBtn) {
@@ -1031,7 +1256,7 @@ function bindPage(): void {
   page().querySelectorAll('[data-course-detail]').forEach((card) => {
     card.addEventListener('click', () => {
       const id = (card as HTMLElement).getAttribute('data-course-detail')!
-      const name = card.querySelector('.course-name')?.textContent || id
+      const name = card.querySelector('.course-name')?.textContent || card.querySelector('.tl-name')?.textContent || id
       openSheet({ kind: 'course', courseId: id, courseName: name, edit: false })
     })
   })
@@ -1163,8 +1388,9 @@ function bindPage(): void {
   const ttSave = $('#btn-tt-save')
   if (ttSave) {
     ttSave.addEventListener('click', () => {
+      const cur = engine.getTimetableInfo()
       const input: Record<string, (string | null)[]> = {}
-      for (const d of WEEKDAYS) input[String(d)] = SLOTS.map(() => null)
+      for (const d of WEEKDAYS) input[String(d)] = [...(cur[String(d)] || SLOTS.map(() => null))]
       page().querySelectorAll('[data-tt]').forEach((sel) => {
         const [d, s] = (sel as HTMLElement).dataset['tt']!.split(':')
         const v = (sel as HTMLSelectElement).value || null
@@ -1194,12 +1420,16 @@ function bindPage(): void {
       if (!cfg) return
       const sec = parseInt(($('#set-poll') as HTMLInputElement).value, 10)
       if (!Number.isNaN(sec) && sec >= 10) (cfg.listener as any).pollInterval = sec * 1000
-      const radius = parseInt(($('#set-radius') as HTMLInputElement).value, 10)
-      if (!Number.isNaN(radius)) {
-        const v = engine.setLocationRadius(radius)
-        ;($('#set-radius') as HTMLInputElement).value = String(v)
+      const radiusEl = $('#set-radius') as HTMLInputElement | null
+      if (radiusEl) {
+        const radius = parseInt(radiusEl.value, 10)
+        if (!Number.isNaN(radius)) {
+          const v = engine.setLocationRadius(radius)
+          radiusEl.value = String(v)
+        }
       }
-      ;(cfg.checkin as any).antiDetect.gpsDrift = ($('#set-drift') as HTMLInputElement).checked
+      const driftEl = $('#set-drift') as HTMLInputElement | null
+      if (driftEl && (cfg.checkin as any)?.antiDetect) (cfg.checkin as any).antiDetect.gpsDrift = driftEl.checked
       engine.saveConfig()
       await engine.setMode(engine.getStatus().mode)
       toast('设置已保存')
@@ -1214,6 +1444,13 @@ function bindPage(): void {
       render()
     })
   })
+  // 我的：关于与更新（检查更新行：本分支未包含该功能，只显示真实状态）
+  const checkUpd = $('#btn-check-update')
+  if (checkUpd) {
+    checkUpd.addEventListener('click', () => {
+      toast(`检查更新未包含在本版本中（在 feat/app-updates 分支）；当前版本 ${APP_VERSION}`)
+    })
+  }
   // 我的：关于（复制版本水印 / 打开开源地址）
   const copyVer = $('#btn-copy-version')
   if (copyVer) {
@@ -1240,6 +1477,9 @@ function bindPage(): void {
 }
 
 async function pickQr(source: CameraSource): Promise<void> {
+  // 点「开始扫描」后、识别完成前，扫码页显示「正在扫描」态
+  qrScanning = true
+  render()
   try {
     const photo = await Camera.getPhoto({
       quality: 85,
@@ -1248,7 +1488,9 @@ async function pickQr(source: CameraSource): Promise<void> {
       source,
     })
     if (!photo.base64String) {
+      qrScanning = false
       toast('未拿到图片')
+      render()
       return
     }
     const bin = atob(photo.base64String)
@@ -1261,9 +1503,14 @@ async function pickQr(source: CameraSource): Promise<void> {
     qrEncMasked = prev.encMasked
     const cfg = engine.getConfig()
     qrSelected = new Set((cfg?.accounts || []).map((a) => a.username))
+    qrScanning = false
     render()
   } catch (e: any) {
-    if (String(e?.message || '').includes('cancel')) return
+    qrScanning = false
+    if (String(e?.message || '').includes('cancel')) {
+      render()
+      return
+    }
     toast(`识别失败：${e.message}`)
     render()
   }
