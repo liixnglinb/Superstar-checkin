@@ -1,5 +1,7 @@
 # iOS 未签名 IPA（workflow_dispatch 手动触发，AltStore 侧载）
 #
+# 2026-12-07 起：iOS 不再随正式版发布（未签名 IPA 必须自签才能安装），
+# 本工作流原样保留备用，发版流程不再触发它。
 # 正式版 v3.15.1 起：本工作流打出的 IPA 直接挂到正式版 Release 上
 # （见 publish-mobile-stable-3.16.1.yml），文件名用 -stable- 后缀。
 # Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。

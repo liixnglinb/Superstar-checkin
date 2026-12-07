@@ -3,7 +3,7 @@
 <div align="center">
 
 [![Release](https://custom-icon-badges.demolab.com/github/v/release/liixnglinb/Superstar-checkin?style=flat-square&logo=tag&label=%E6%9C%80%E6%96%B0%E7%89%88&labelColor=0d1117&color=2da44e)](https://github.com/liixnglinb/Superstar-checkin/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android%20%7C%20iOS-2da44e?style=flat-square)](https://github.com/liixnglinb/Superstar-checkin/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-2da44e?style=flat-square)](https://github.com/liixnglinb/Superstar-checkin/releases)
 [![License](https://custom-icon-badges.demolab.com/github/license/liixnglinb/Superstar-checkin?style=flat-square&logo=law&labelColor=0d1117&color=8250df)](LICENSE)
 [![Stars](https://custom-icon-badges.demolab.com/github/stars/liixnglinb/Superstar-checkin?style=flat-square&logo=star&labelColor=0d1117&color=f4a340)](https://github.com/liixnglinb/Superstar-checkin/stargazers)
 [![Last Commit](https://custom-icon-badges.demolab.com/github/last-commit/liixnglinb/Superstar-checkin?style=flat-square&logo=git&labelColor=0d1117&color=5898ff)](https://github.com/liixnglinb/Superstar-checkin/commits)
@@ -11,21 +11,22 @@
 </div>
 
 
-> 一款面向学生的学习通（超星）自动签到软件，覆盖 **Windows 桌面、安卓、iOS 三端**，同一套签到引擎。安装后常驻系统托盘（桌面版）或在手机上运行，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置 **IM 实时检测**、智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
+> 一款面向学生的学习通（超星）自动签到软件，覆盖 **Windows 桌面与安卓**，同一套签到引擎。安装后常驻系统托盘（桌面版）或在手机上运行，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置 **IM 实时检测**、智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
 >
 > **纯开源 · 无广告 · 无会员** —— 全部功能免费，不接任何广告与付费项。
 
 ---
 
-## 📱 三端下载
+## 📱 下载
 
 | 端 | 下载 | 说明 |
 |---|---|---|
 | 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.1) |
 | 🤖 安卓 | [**SuperstarCheckin-3.16.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.1-stable-android.apk) | debug 包，可直接安装 |
-| 🍎 iOS | [**SuperstarCheckin-3.16.1-stable-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.1-stable-ios.ipa) | 未签名，需 AltStore / Sideloadly 自签安装，免费 Apple ID 证书 7 天过期，到期重签 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
+>
+> 🍎 iOS 版自 v3.16.1 起不再随正式版发布（未签名 IPA 必须自签才能安装，免费 Apple ID 证书 7 天过期）；历史 IPA 仍保留在各版本的 Release 页。
 
 ---
 
@@ -36,13 +37,13 @@
 - **🧰 Misaka 同款功能**：常用位置（最多 50 个，控制台与手机端都能管理）、连续扫码（扫完一张直接扫下一张）、新签到提示音、每账号别名、坐标显示与一键复制、手机定位 + 地图选点、签到详情可折叠。
 - **🔀 检测模式 App 内可切换**：混合 / 只 IM / 只轮询 / 按课表签到，四种模式随时换，不锁死。
 
-> ⚠️ 移动端实话：三个版本都没经过真实账号验证；手机版目前只保证前台可靠，切到后台后定时器会被系统挂起（后台常驻是后续版本的事）；移动端暂不支持代理；iOS 上架应用商店需要 Apple Developer 账号。
+> ⚠️ 移动端实话：Windows 与安卓都没经过真实账号验证；手机版目前只保证前台可靠，切到后台后定时器会被系统挂起（后台常驻是后续版本的事）；移动端暂不支持代理；iOS 版不再随正式版发布（历史 IPA 见 Releases）。
 
 ---
 
 ## 🌏 English
 
-**ChaoXing Auto Sign** is a Chaoxing (超星学习通) auto sign-in app for Windows, Android and iOS (Electron + TypeScript on desktop, Capacitor on mobile, one shared sign-in engine).
+**ChaoXing Auto Sign** is a Chaoxing (超星学习通) auto sign-in app for Windows and Android (Electron + TypeScript on desktop, Capacitor on mobile, one shared sign-in engine).
 
 - **3 sign-in types**: general (fully automatic), location (auto position within a 10 m radius), QR code (drag & drop the image)
 - **Anti-risk-control**: human-like random delays, smart day/night polling intervals, confirm-before-sign countdown
@@ -57,7 +58,7 @@
 
 ## ✨ 软件亮点
 
-- **三端覆盖**：Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓 / iOS 原生 App（Capacitor）共用同一套签到引擎
+- **双端覆盖**：Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓原生 App（Capacitor）共用同一套签到引擎
 - **三种签到覆盖**：普通签到全自动、位置签到自动定位、二维码签到拖图即签
 - **智能防风控**：模拟人类延迟签到、白天/夜间智能轮询间隔、签到前确认可取消
 - **多账号共用**：支持多个学习通账号同时监控，各自独立统计签到数据；官方 App 一台设备一次只能签一个人，本软件一台电脑可挂多个账号一起签
@@ -71,7 +72,7 @@
 
 ### 方式一：下载安装包（推荐）
 
-从上方「三端下载」表或 [GitHub Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载最新版 `SuperstarCheckin-Setup-*.exe`，双击安装即可（安卓 / iOS 见上方「三端下载」表）。
+从上方「下载」表或 [GitHub Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载最新版 `SuperstarCheckin-Setup-*.exe`，双击安装即可（安卓见上方「下载」表）。
 
 - 安装到当前用户目录，无需管理员权限
 - 安装完成自动启动，桌面和开始菜单自动创建快捷方式
@@ -124,9 +125,9 @@ npx electron-builder --win nsis --x64
 - 检测到**拍照签到** → 推送提醒，需在学习通 APP 中手动完成（本人到场拍摄，已停止自动支持）
 - 检测到**手势签到** → 推送提醒，需在学习通 APP 中手动完成（轨迹类无法自动完成）
 
-### 手机版（安卓 / iOS）
+### 手机版（安卓）
 
-1. 按上方「三端下载」装好 App，登录学习通账号
+1. 按上方「下载」表装好 App，登录学习通账号
 2. 拉取课程列表，确认要监听的课程
 3. 有签到时按提示完成；二维码签到点「扫码」拍照或从相册上传
 
@@ -223,14 +224,14 @@ npx electron-builder --win nsis --x64
 
 > ⚠️ **数据不出局域网**：手机只是"遥控器"，签到引擎始终运行在你的电脑上，账号凭据不会上传到任何服务器。
 >
-> 📱 独立的**手机版 App** 已随 v3.15.0 发布（见上方「三端下载」），与桌面版共用同一套签到引擎；上面说的局域网控制台仍可继续用。
+> 📱 独立的**手机版 App** 已随 v3.15.0 发布（见上方「下载」表），与桌面版共用同一套签到引擎；上面说的局域网控制台仍可继续用。
 
 ### 界面设计系统
 
 桌面端与手机上传页共用同一套 Design Tokens（源码：`src/server/voyra-ui.ts`，本软件唯一 UI 数值来源），
 所有颜色、字号、间距、圆角、阴影均可一处调整、全局生效。
 
-**气质定位：青绿工作台（Tactile Desk，四层表面 + 品牌青绿 + 克制动效的专业控制台）**，三端（Windows 桌面 / Android / iOS）共用同一套设计语言。深色为默认档（近黑带一点青的画布，卡片靠 1px 发丝线 + 极轻阴影分层），浅色为对等档而非深色反转；品牌青绿（深色档 #80CEB9 / 浅色档 #196454）只用于导航激活、主按钮与关键点缀。
+**气质定位：青绿工作台（Tactile Desk，四层表面 + 品牌青绿 + 克制动效的专业控制台）**，桌面端用这套语言；移动端自 v3.16.1 起换成靛蓝设计系统（3 Tab 导航），不再与桌面端共用。深色为默认档（近黑带一点青的画布，卡片靠 1px 发丝线 + 极轻阴影分层），浅色为对等档而非深色反转；品牌青绿（深色档 #80CEB9 / 浅色档 #196454）只用于导航激活、主按钮与关键点缀。
 **安静运作**：正常运行时主色收敛在中性灰阶之间，辅以低饱和品牌橙，不用跳跃色彩打扰；
 **异常显眼**：一旦发生异常（登录失效、课表未填满、连续扫描失败），用精准语义色（红/黄）在核心视线第一落点给出明确提示与一键修复入口。
 
@@ -384,7 +385,7 @@ npm run security:check # 扫描暂存文件的敏感信息（同时由 pre-commi
 
 发布流程：改 `package.json` 版本 → 写 `docs/releases/vX.Y.Z.md` → 提交并打 tag 推送 →
 GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → electron-builder →
-发布 4 个 Windows 资产（带版本号的 exe、固定名 exe、`.blockmap`、`latest.yml`）；安卓 APK 与 iOS IPA 由另一工作流从测试版复制挂载，最新版共 6 个资产。
+发布 4 个 Windows 资产（带版本号的 exe、固定名 exe、`.blockmap`、`latest.yml`）；安卓 APK 由另一工作流挂载；iOS IPA 自 v3.16.1 起不再随正式版发布（历史版本仍保留）。
 自动更新只认 tag 与资产名，因此四者缺一即视为发布失败。
 
 ---
