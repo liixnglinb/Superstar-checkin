@@ -13,7 +13,7 @@ on:
   # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
   # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
   push:
-    branches: [release/v3.15.0-test, feat/mobile-beta2]
+    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4]
     paths:
       - 'mobile/**'
       - '.github/workflows/build-ios.yml'
@@ -46,7 +46,13 @@ jobs:
         working-directory: mobile
         run: |
           npm run build:web
+          # D5 防呆：www 三件套必须齐全（build-web.mjs 里也有一道检查，这里再明着验一次）
+          test -f www/index.html
+          test -f www/styles.css
           test -f www/app.js
+          test -s www/index.html
+          test -s www/styles.css
+          test -s www/app.js
           ls -la www/
 
       - name: 生成 iOS 原生工程（未提交进仓库，CI 现场生成）
@@ -56,6 +62,26 @@ jobs:
             npx cap add ios
           fi
           npx cap sync ios
+
+      # D5：把版本号写进 Info.plist（cap add 生成的默认是 1.0 / 1）。
+      # versionName 从 mobile/src/version.ts 的 APP_VERSION 取，
+      # version（build 号）从 mobile/version.json 的 versionCode 取。
+      - name: 写入版本号（versionName + build 号）
+        working-directory: mobile
+        run: |
+          VERSION=$(grep -o "APP_VERSION = '[^']*'" src/version.ts | cut -d"'" -f2)
+          CODE=$(node -p "require('./version.json').versionCode")
+          test -n "$VERSION" || { echo "::error::读不到 APP_VERSION"; exit 1; }
+          test -n "$CODE" || { echo "::error::读不到 versionCode"; exit 1; }
+          PLIST=ios/App/App/Info.plist
+          test -f "$PLIST" || { echo "::error::找不到 $PLIST"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CODE" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $CODE" "$PLIST"
+          echo "iOS 版本: $VERSION (build $CODE)"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"
 
       # 注意：必须加 -derivedDataPath，否则产物进
       # ~/Library/Developer/Xcode/DerivedData/App-*/Build/Products/，
@@ -82,16 +108,18 @@ jobs:
           test -d "$APP"
           ls -la "$APP"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
-          rm -rf Payload SuperstarCheckin-3.15.0-beta.3-ios.ipa
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          rm -rf Payload SuperstarCheckin-3.15.0-beta.4-ios.ipa
           mkdir -p Payload
           cp -r "$APP" Payload/
-          zip -r SuperstarCheckin-3.15.0-beta.3-ios.ipa Payload
-          ls -la SuperstarCheckin-3.15.0-beta.3-ios.ipa
-          unzip -l SuperstarCheckin-3.15.0-beta.3-ios.ipa | head -20
+          zip -r SuperstarCheckin-3.15.0-beta.4-ios.ipa Payload
+          ls -la SuperstarCheckin-3.15.0-beta.4-ios.ipa
+          unzip -l SuperstarCheckin-3.15.0-beta.4-ios.ipa | head -20
 
       - name: 上传 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.15.0-beta.3-ios
-          path: mobile/SuperstarCheckin-3.15.0-beta.3-ios.ipa
+          name: SuperstarCheckin-3.15.0-beta.4-ios
+          path: mobile/SuperstarCheckin-3.15.0-beta.4-ios.ipa
           if-no-files-found: error

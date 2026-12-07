@@ -10,6 +10,12 @@
  * “启动中…”。本文件加了 window.onerror 兜底：任何启动期异常都会变成
  * 一张可读的错误卡 + 重试按钮，不再无声黑屏。回归测试见
  * tests/mobile-web-boot.test.js。
+ *
+ * beta.4（黑屏修复 D1–D5）：看门狗与错误兜底移到 boot() 第一行；8 秒
+ * 只打横幅、30 秒才判卡住（记一次 stuck 死亡，错误卡给“重试启动 /
+ * 进入安全模式”两个按钮）；markRunning 提前到本地段完成 + 首次 render()
+ * 成功；安全模式清理时旧快照改名备份不删除；「我的」页加版本水印与
+ * 诊断信息复制入口。
  */
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import * as engine from './engine'
@@ -18,7 +24,12 @@ import {
   beginBoot,
   markRunning,
   remainingHold,
+  recordStuckDeath,
+  heartbeat,
+  BOOT_KEY,
 } from './boot-guard'
+import { backupFsSnapshot } from './mobile-fs'
+import { APP_VERSION } from './version'
 import {
   SLOTS,
   WEEKDAYS,
@@ -29,7 +40,7 @@ import { getObservations } from '../../src/providers/signin-window'
 
 type Tab = 'sign' | 'courses' | 'qr' | 'mine'
 
-const APP_VERSION = '3.15.0-beta.3'
+/** 版本号唯一来源见 mobile/src/version.ts（build-meta.json / Android versionName 也读它） */
 
 const VIA_LABEL: Record<string, string> = {
   im: 'IM 推送',
@@ -49,6 +60,12 @@ let busy = false
 let fatalError: string | null = null
 /** 安全模式（BootGuard）：连续 2 次死在 starting 后触发，已清可疑缓存 */
 let safeMode = false
+/** 安全模式清理时旧快照的备份键名（null = 本次没有可备份的快照） */
+let fsBackupKey: string | null = null
+/** 8 秒看门狗：本地初始化还没完成，只打横幅、不打断启动 */
+let slowBoot = false
+/** 打包时注入的构建信息（build-meta.json）：版本 + 构建时间 + app.js 哈希 */
+let buildMeta: { version?: string; builtAt?: string; appJsHash?: string; bundleBytes?: number } | null = null
 
 /** 空状态图标：64px 线性 SVG（不许用 ✓/○ 字符凑合） */
 const ICON_EMPTY_HISTORY =
@@ -77,6 +94,37 @@ function toast(msg: string): void {
 
 function esc(s: string): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+}
+
+/** 启动期降级提示横幅（超时/失败但继续启动时留下的说明，首页和「我的」页都展示） */
+function renderBootWarnings(): string {
+  const warnings = engine.getBootWarnings()
+  if (!warnings.length) return ''
+  return warnings.map((w) => `<div class="warn-box">${esc(w)}</div>`).join('')
+}
+
+/** 读打包时注入的构建信息（build-meta.json，供「我的」页版本水印用）。读不到就用默认版本，不阻塞。 */
+async function loadBuildMeta(): Promise<void> {
+  if (typeof fetch !== 'function') return
+  try {
+    const res = await fetch('build-meta.json', { cache: 'no-store' })
+    if (!res.ok) return
+    const meta = await res.json()
+    if (meta && typeof meta === 'object') {
+      buildMeta = meta
+      render()
+    }
+  } catch {
+    /* 没有 build-meta.json（开发/旧包）：只显示版本号，不报错 */
+  }
+}
+
+function fmtBuildMeta(): string {
+  if (!buildMeta) return `版本 ${APP_VERSION}`
+  const parts = [`版本 ${buildMeta.version || APP_VERSION}`]
+  if (buildMeta.builtAt) parts.push(`构建于 ${buildMeta.builtAt.replace('T', ' ').slice(0, 19)}`)
+  if (buildMeta.appJsHash) parts.push(`app.js ${buildMeta.appJsHash}`)
+  return parts.join(' · ')
 }
 
 // —— 状态栏 ——
@@ -111,6 +159,8 @@ function renderBoot(): string {
   const prog = engine.getBootProgress()
   const icon: Record<string, string> = { done: '✓', error: '!', active: '', pending: '' }
   return `
+  ${slowBoot ? `<div class="warn-box">启动缓慢，仍在尝试…（已超过 8 秒）本地数据好了就能用；如果一直卡在这里，点下面「重试启动」，或等 30 秒看门狗给结论。</div>` : ''}
+  ${renderBootWarnings()}
   <div class="card">
     <h3>正在启动</h3>
     ${prog.steps.map((s) => `
@@ -131,8 +181,9 @@ function renderFatal(): string {
   <div class="card">
     <h3>启动失败</h3>
     <div class="danger-box">${esc(fatalError || '未知错误')}</div>
-    <p>这不是“一直启动中”：App 明确知道自己卡住了。常见原因：系统 WebView 太旧、存储被清理后首次初始化异常。点下面重试，或重启 App 再试一次。</p>
+    <p>这不是“一直启动中”：App 明确知道自己卡住了。常见原因：系统 WebView 太旧、存储被清理后首次初始化异常。点下面重试，或进安全模式（清理可疑缓存、旧数据会先备份，不删除账号）。</p>
     <button class="btn btn-primary btn-block" id="btn-boot-retry">重试启动</button>
+    <button class="btn btn-block" id="btn-boot-safe">进入安全模式</button>
   </div>`
 }
 
@@ -150,7 +201,8 @@ function renderSign(): string {
       ? { cls: '', title: '监听运行中', sub: '有新签到会立刻处理并通知你。App 切到后台后系统会挂起定时器，首版只保证前台可靠。' }
       : { cls: 'warn', title: '监听未启动', sub: 'IM 和轮询都没跑起来：检查账号登录状态，或点下面“立即扫描”手动试一次。' }
   return `
-  ${safeMode ? `<div class="warn-box">安全模式：连续两次启动失败，已清理可疑缓存并把检测方式重置为「混合」（账号与配置已保留）。监听没有自动启动，请检查没问题后点“立即扫描”手动试一次；确认正常后，下次启动会自动恢复。</div>` : ''}
+  ${safeMode ? `<div class="warn-box">安全模式：连续两次启动失败，已清理可疑缓存并把检测方式重置为「混合」${fsBackupKey ? `；旧数据已备份（${esc(fsBackupKey)}），未删除账号` : '；账号与配置已保留，未删除'}。监听没有自动启动，请检查没问题后点“立即扫描”手动试一次；确认正常后，下次启动会自动恢复。</div>` : ''}
+  ${renderBootWarnings()}
   ${st.mode === 'im' ? `<div class="warn-box">仅 IM 推送模式：环信直连刚恢复、未经真实账号验证。若收不到签到，请切回「混合」或「仅轮询」。</div>` : ''}
   ${st.hasPendingQr ? `<div class="warn-box">有二维码签到待处理，请到「扫码」页拍照。</div>` : ''}
   <div class="hero">
@@ -286,6 +338,7 @@ function renderMine(): string {
   const ttStatus = engine.getTimetableStatusInfo()
   const courses = engine.getCourses()
   return `
+  ${renderBootWarnings()}
   <div class="card">
     <h3>账号</h3>
     ${accounts.map((a) => `
@@ -351,7 +404,15 @@ function renderMine(): string {
   <div class="card">
     <h3>关于</h3>
     <p>学习通自动签到 ${APP_VERSION} · 纯开源，无广告、无会员、无付费墙。</p>
+    <p>${esc(fmtBuildMeta())}</p>
     <p>签到引擎与桌面版共用同一份代码；检测不到签到时请先确认：账号 Cookie 有效、课程在监听列表、检测模式正确。</p>
+  </div>
+  <div class="card">
+    <h3>诊断信息</h3>
+    <p>启动步骤耗时和看门狗事件存在本机（最多 50 条），发给开发者排查启动问题时用，不含账号密码。</p>
+    <div class="kv"><span>诊断记录</span><span>${engine.getDiagnostics().length} 条</span></div>
+    <button class="btn btn-block" id="btn-copy-diag">复制诊断信息</button>
+    <details style="margin-top:8px"><summary>查看诊断原文</summary><pre id="diag-text" style="white-space:pre-wrap;word-break:break-all;font-size:12px">${esc(engine.getDiagnosticsText())}</pre></details>
   </div>`
 }
 
@@ -376,6 +437,47 @@ function bindPage(): void {
   // 启动重试（骨架页 / 错误卡）
   const retryBtn = $('#btn-boot-retry')
   if (retryBtn) retryBtn.addEventListener('click', () => location.reload())
+  // 错误卡：进入安全模式（下次启动强制安全模式：清可疑缓存、旧快照先备份）
+  const safeBtn = $('#btn-boot-safe')
+  if (safeBtn) {
+    safeBtn.addEventListener('click', () => {
+      try {
+        localStorage.setItem('bootguard-force-safe', '1')
+      } catch {
+        /* 存储不可用：退化成普通重试 */
+      }
+      location.reload()
+    })
+  }
+  // 我的：复制诊断信息（剪贴板不可用时退化为选中原文手动复制）
+  const copyDiagBtn = $('#btn-copy-diag')
+  if (copyDiagBtn) {
+    copyDiagBtn.addEventListener('click', async () => {
+      const text = engine.getDiagnosticsText()
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text)
+          toast('诊断信息已复制')
+          return
+        }
+        throw new Error('clipboard unavailable')
+      } catch {
+        const pre = $('#diag-text') as HTMLElement | null
+        if (pre) {
+          const range = document.createRange()
+          range.selectNodeContents(pre)
+          const sel = window.getSelection()
+          if (sel) {
+            sel.removeAllRanges()
+            sel.addRange(range)
+          }
+          toast('已选中诊断原文，长按复制')
+        } else {
+          toast('复制失败：请展开“查看诊断原文”手动复制')
+        }
+      }
+    })
+  }
   // 检测模式切换
   page().querySelectorAll('[data-mode]').forEach((b) => {
     b.addEventListener('click', async () => {
@@ -698,38 +800,8 @@ async function pickQr(source: CameraSource): Promise<void> {
 
 async function boot(): Promise<void> {
   const bootStartedAt = Date.now()
-  // BootGuard：启动开始先记一条 starting；连续 2 次死在 starting，
-  // 本次自动进安全模式（清可疑缓存、重置检测方式），而不是无限重试黑屏
-  let guard: { safeMode: boolean; deaths: number }
-  try {
-    guard = beginBoot(localStorage, bootStartedAt)
-  } catch {
-    guard = { safeMode: false, deaths: 0 }
-  }
-  if (guard.safeMode) {
-    safeMode = true
-    // 清可疑缓存：WebView 本地/会话存储 + Cache API；检测方式重置回混合。
-    // 账号与 config.yaml 不动——那是用户数据，绝不能因为启动失败就删掉。
-    try { localStorage.clear() } catch { /* 存储不可用就跳过 */ }
-    try { sessionStorage.clear() } catch { /* ignore */ }
-    try {
-      if (typeof caches !== 'undefined') {
-        const keys = await caches.keys()
-        await Promise.all(keys.map((k) => caches.delete(k)))
-      }
-    } catch { /* ignore */ }
-    try { await Preferences.remove({ key: engine.MODE_KEY }) } catch { /* ignore */ }
-    // 清完后重新记一条 starting（计数已清零，正常起步）
-    try { beginBoot(localStorage, Date.now()) } catch { /* ignore */ }
-  }
-  document.querySelectorAll('.tab').forEach((b) => {
-    b.addEventListener('click', () => {
-      tab = (b as HTMLElement).dataset['tab'] as Tab
-      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b))
-      render()
-    })
-  })
-  engine.onEngineChange(() => render())
+
+  // —— D1：看门狗与错误兜底是 boot() 的第一行，在任何 await 之前 ——
   // 兜底：启动期任何未捕获异常都变成可读的错误卡，不再无声黑屏
   window.addEventListener('error', (ev) => {
     if (engine.getStatus().booted) return
@@ -741,13 +813,92 @@ async function boot(): Promise<void> {
     fatalError = `启动异常：${String((ev as any).reason?.message || (ev as any).reason || '未知错误')}`
     render()
   })
-  // 看门狗：30 秒本地初始化还没完成，明确告诉用户而不是一直转
+  // 8 秒看门狗：只打横幅、不打断（启动慢≠启动死）
   setTimeout(() => {
     if (!engine.getStatus().booted && !fatalError) {
-      fatalError = '启动超时（30 秒）：本地初始化没有完成，请点“重试启动”，或重启 App 再试。'
+      slowBoot = true
+      try { engine.recordDiag('watchdog-slow', '8s 未完成本地初始化') } catch { /* ignore */ }
+      render()
+    }
+  }, 8000)
+  // 30 秒看门狗：判定卡住——记一次 stuck 死亡，显示错误卡 + 两个按钮
+  setTimeout(() => {
+    if (!engine.getStatus().booted && !fatalError) {
+      try { recordStuckDeath(localStorage, Date.now()) } catch { /* ignore */ }
+      try { engine.recordDiag('watchdog-fatal', '30s 未完成本地初始化') } catch { /* ignore */ }
+      fatalError = '启动超时（30 秒）：本地初始化没有完成。请点“重试启动”，或进“安全模式”清理可疑缓存再试（旧数据会先备份，不删除账号）。'
       render()
     }
   }, 30000)
+  // 启动中心跳：每 30 秒刷新一次，慢但活着的启动不被误判成卡住死亡
+  const hbTimer = setInterval(() => {
+    try { heartbeat(localStorage, Date.now()) } catch { /* ignore */ }
+  }, 30000)
+
+  // BootGuard：启动开始先记一条 starting；连续 2 次死在 starting，
+  // 本次自动进安全模式（清可疑缓存、重置检测方式），而不是无限重试黑屏
+  let guard: { safeMode: boolean; deaths: number }
+  try {
+    guard = beginBoot(localStorage, bootStartedAt)
+  } catch {
+    guard = { safeMode: false, deaths: 0 }
+  }
+  // 错误卡上的“进入安全模式”按钮：强制本次安全模式（下次启动恢复正常判断）
+  let forceSafe = false
+  try {
+    forceSafe = localStorage.getItem('bootguard-force-safe') === '1'
+    if (forceSafe) localStorage.removeItem('bootguard-force-safe')
+  } catch {
+    forceSafe = false
+  }
+  if (guard.safeMode || forceSafe) {
+    safeMode = true
+    // 清可疑缓存：WebView 会话存储 + Cache API + 检测方式重置回混合；
+    // localStorage 只清杂项，保留 BootGuard 记录和启动诊断日志。
+    // 账号与 config.yaml 不动——那是用户数据，绝不能因为启动失败就删掉。
+    // 旧 fs 快照改名备份（mobile-fs-v1.bak.<时间戳>），本次用默认配置冷启动。
+    try {
+      const keep = new Set([BOOT_KEY, engine.DIAG_KEY])
+      const keys: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k) keys.push(k)
+      }
+      for (const k of keys) if (!keep.has(k)) localStorage.removeItem(k)
+    } catch { /* 存储不可用就跳过 */ }
+    try { sessionStorage.clear() } catch { /* ignore */ }
+    try {
+      await engine.withTimeout(
+        (async () => {
+          if (typeof caches !== 'undefined') {
+            const keys = await caches.keys()
+            await Promise.all(keys.map((k) => caches.delete(k)))
+          }
+        })(),
+        5000,
+        '清理缓存',
+      )
+    } catch { /* ignore */ }
+    try {
+      fsBackupKey = await engine.withTimeout(backupFsSnapshot(), 5000, '备份旧快照')
+    } catch {
+      fsBackupKey = null
+    }
+    try { await engine.withTimeout(Preferences.remove({ key: engine.MODE_KEY }), 5000, '重置检测方式') } catch { /* ignore */ }
+    try { engine.recordDiag('safe-mode', `force=${forceSafe} fsBackup=${fsBackupKey || 'none'}`) } catch { /* ignore */ }
+    // 注意：上面只清了杂项、没动 BootGuard 记录，所以不用像以前那样
+    // 清完再 beginBoot 一次——beginBoot 记的 starting 还在。
+  }
+  document.querySelectorAll('.tab').forEach((b) => {
+    b.addEventListener('click', () => {
+      tab = (b as HTMLElement).dataset['tab'] as Tab
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b))
+      render()
+    })
+  })
+  engine.onEngineChange(() => render())
+  // 构建信息后台读，不阻塞启动（「我的」页版本水印用）
+  void loadBuildMeta()
   // 先渲染骨架屏 + 进度，再后台启动引擎
   render()
   try {
@@ -755,16 +906,25 @@ async function boot(): Promise<void> {
   } catch (e: any) {
     fatalError = e.message || '启动失败'
   }
+  // D3：booted 判定点 = 本地段完成 + 首次 render() 成功；markRunning 同步提前，
+  // 不再等网络段、也不再等 1500ms 防闪烁等待。
+  if (!fatalError && engine.getStatus().booted) {
+    try {
+      render()
+      try { markRunning(localStorage, Date.now()) } catch { /* ignore */ }
+      try { engine.recordDiag('first-render', `${Date.now() - bootStartedAt}ms`) } catch { /* ignore */ }
+    } catch (e: any) {
+      fatalError = `首屏渲染失败：${e.message || '未知错误'}，请点“重试启动”。`
+      render()
+    }
+  }
+  clearInterval(hbTimer)
   // 核心状态最短保持 1500ms，防启动闪烁
   const wait = remainingHold(bootStartedAt, Date.now())
   if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   render()
-  // 首屏成功渲染后才标 running：这次启动算活下来了
-  if (!fatalError && engine.getStatus().booted) {
-    try { markRunning(localStorage, Date.now()) } catch { /* ignore */ }
-  }
   if (safeMode && !fatalError) {
-    toast('安全模式：已清理可疑缓存，监听未自动启动，请手动扫描一次')
+    toast('安全模式：已清理可疑缓存，旧数据已备份、账号未删；监听未自动启动，请手动扫描一次')
   }
 }
 

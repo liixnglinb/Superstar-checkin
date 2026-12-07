@@ -62,6 +62,23 @@ console.log('  typeof localStorage:', typeof (globalThis as any).localStorage)
 console.log('[smoke] 1. 密码加密后端往返')
 await bootEngine()
 check('引擎启动完成', getStatus().booted)
+// beta.4：网络段是后台 fire-and-forget——等它跑完，再断言启动步骤状态
+const { getBootProgress } = await import('./engine')
+const deadline = Date.now() + 10000
+let prog = getBootProgress()
+while (Date.now() < deadline) {
+  prog = getBootProgress()
+  const listeners = prog.steps.find((s) => s.id === 'listeners')
+  if (listeners && listeners.state !== 'pending' && listeners.state !== 'active') break
+  await new Promise((r) => setTimeout(r, 200))
+}
+console.log('[smoke] 启动步骤:', JSON.stringify(prog.steps.map((s) => `${s.id}:${s.state}`)))
+for (const id of ['local-fs', 'local-crypto', 'local-config', 'local-engine']) {
+  const s = prog.steps.find((x) => x.id === id)
+  check(`本地子步 ${id} 完成`, !!s && s.state === 'done', s ? `${s.state} ${s.detail || ''}` : '缺失')
+}
+const cookies = prog.steps.find((s) => s.id === 'cookies')
+check('无账号时登录检查跳过', !!cookies && cookies.state === 'done' && (cookies.detail || '').includes('未添加账号'), cookies ? `${cookies.state} ${cookies.detail || ''}` : '缺失')
 const enc = encryptPassword('test-password-123')
 console.log('[smoke-debug] enc =', JSON.stringify(enc)?.slice(0, 30))
 check('加密产出 MOB-AES: 前缀', !!enc && enc.startsWith('MOB-AES:'), String(enc || '').slice(0, 20))

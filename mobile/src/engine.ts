@@ -23,9 +23,10 @@ import { Geolocation } from '@capacitor/geolocation'
 import { initMobileFs } from './mobile-fs'
 import { registerMobileCrypto } from './secure-store'
 import { writeFileSync } from './shims/fs'
+import { APP_VERSION } from './version'
 
 import { logger } from '../../src/utils/logger'
-import { loadConfig } from '../../src/providers/config'
+import { loadConfig, defaultConfig } from '../../src/providers/config'
 import { initStorage } from '../../src/providers/storage'
 import { AccountManager } from '../../src/providers/account-manager'
 import { CheckinHandler } from '../../src/handlers/checkin-handler'
@@ -110,7 +111,12 @@ export interface EngineStatus {
   lastFoundAt: number | null
 }
 
-/** 启动步骤（首页骨架屏 + 进度展示用）。网络步骤失败不阻塞界面，只记 error。 */
+/**
+ * 启动步骤（首页骨架屏 + 进度展示用）。网络步骤失败不阻塞界面，只记 error。
+ * beta.4：本地段拆成 4 个子步（快照 / 加密后端 / 读配置 / 建引擎），
+ * 每步 active → done | error（带原因），超时标 error 并降级继续；
+ * 只有“读配置抛错且无默认配置可用”和“建引擎抛错”才算启动失败。
+ */
 export interface BootStepState {
   id: string
   label: string
@@ -119,15 +125,30 @@ export interface BootStepState {
 }
 
 const bootSteps: BootStepState[] = [
-  { id: 'local', label: '加载本地数据', state: 'pending' },
+  { id: 'local-fs', label: '加载本地快照', state: 'pending' },
+  { id: 'local-crypto', label: '初始化加密后端', state: 'pending' },
+  { id: 'local-config', label: '读取配置', state: 'pending' },
+  { id: 'local-engine', label: '创建签到引擎', state: 'pending' },
   { id: 'cookies', label: '检查登录状态', state: 'pending' },
   { id: 'courses', label: '拉取课程列表', state: 'pending' },
   { id: 'listeners', label: '启动签到监听', state: 'pending' },
 ]
 let bootError: string | null = null
+/** 启动期降级提示（超时/失败但继续启动时记在这里，首页顶部横幅展示） */
+const bootWarnings: string[] = []
 
-export function getBootProgress(): { steps: BootStepState[]; done: boolean; error: string | null } {
-  return { steps: bootSteps.map((s) => ({ ...s })), done: booted, error: bootError }
+export function getBootProgress(): { steps: BootStepState[]; done: boolean; error: string | null; warnings: string[] } {
+  return { steps: bootSteps.map((s) => ({ ...s })), done: booted, error: bootError, warnings: [...bootWarnings] }
+}
+
+export function getBootWarnings(): string[] {
+  return [...bootWarnings]
+}
+
+function pushBootWarning(msg: string): void {
+  bootWarnings.push(msg)
+  pushLog(`启动提示：${msg}`)
+  emit()
 }
 
 function setBootStep(id: string, state: BootStepState['state'], detail?: string): void {
@@ -138,8 +159,8 @@ function setBootStep(id: string, state: BootStepState['state'], detail?: string)
   emit()
 }
 
-/** 带超时的等待：网络步骤卡住时不让启动流程无限等下去 */
-async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+/** 带超时的等待：本地/网络步骤卡住时不让启动流程无限等下去（beta.4：也供 app.ts 安全模式清理用） */
+export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: any
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${label}超时（${Math.round(ms / 1000)} 秒）`)), ms)
@@ -175,6 +196,66 @@ function pushLog(text: string): void {
 }
 export function getLogs(): LogEntry[] {
   return [...logs].reverse()
+}
+
+// —— 启动诊断环形日志（beta.4，D5）——
+/** 诊断记录存 localStorage 的键；上限 50 条，旧的先出队 */
+export const DIAG_KEY = 'bootdiag-v1'
+export const DIAG_MAX_ENTRIES = 50
+
+export interface DiagEntry {
+  at: number
+  event: string
+  detail?: string
+}
+
+/** 记一条启动诊断（启动步骤耗时、看门狗事件等）。任何存储异常都静默忽略，绝不影响启动。 */
+export function recordDiag(event: string, detail?: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    let list: DiagEntry[] = []
+    try {
+      const raw = localStorage.getItem(DIAG_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) list = parsed.filter((e) => e && typeof e.at === 'number' && typeof e.event === 'string')
+      }
+    } catch {
+      list = []
+    }
+    list.push({ at: Date.now(), event, detail })
+    if (list.length > DIAG_MAX_ENTRIES) list = list.slice(list.length - DIAG_MAX_ENTRIES)
+    localStorage.setItem(DIAG_KEY, JSON.stringify(list))
+  } catch {
+    /* 存储满了 / 被禁：诊断静默失效，不影响启动本身 */
+  }
+}
+
+export function getDiagnostics(): DiagEntry[] {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    const raw = localStorage.getItem(DIAG_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+/** 诊断导出文本（「我的」页“复制诊断信息”用）：版本 + 启动步骤状态 + 环形日志 */
+export function getDiagnosticsText(): string {
+  const prog = getBootProgress()
+  const lines: string[] = [
+    `版本：${APP_VERSION}`,
+    `启动完成：${prog.done ? '是' : '否'}${prog.error ? `（${prog.error}）` : ''}`,
+    '启动步骤：',
+    ...prog.steps.map((s) => `  ${s.id} ${s.state}${s.detail ? `（${s.detail}）` : ''}`),
+    ...(prog.warnings.length ? ['启动提示：', ...prog.warnings.map((w) => `  ${w}`)] : []),
+    '诊断日志：',
+    ...getDiagnostics().map((e) => `  ${new Date(e.at).toISOString()} ${e.event}${e.detail ? ` ${e.detail}` : ''}`),
+  ]
+  return lines.join('\n')
 }
 
 let config: AppConfig | null = null
@@ -534,9 +615,17 @@ function startTimetable(): void {
   pushLog('课表定时触发已启动（每 30s 检查时段）')
 }
 
-export async function setMode(next: DetectionMode): Promise<void> {
+/**
+ * 切换检测模式并重启监听器。
+ * persist=false 时不写 Preferences：启动期先按默认模式起监听、后台读到
+ * 已存模式再切换——那两次是内部调用，写盘会把默认模式覆盖掉用户已存的模式。
+ * UI 手动切换用默认 persist=true。
+ */
+export async function setMode(next: DetectionMode, opts?: { persist?: boolean }): Promise<void> {
   mode = next
-  await Preferences.set({ key: MODE_KEY, value: next })
+  if (opts?.persist !== false) {
+    await Preferences.set({ key: MODE_KEY, value: next })
+  }
   stopListeners()
   imConnected = false
   if (!accountManager) return
@@ -726,40 +815,111 @@ export function removeCommonLocation(id: string): void {
 /**
  * 引擎启动（App 入口调用一次）。
  *
- * 启动分两段，界面绝不等网络：
- *  1. 本地段（同步/快）：fs 镜像、加密后端、读配置、建引擎——做完就置 booted，
- *     首页立刻可渲染、账号可添加；这段失败才算启动失败。
- *  2. 网络段（后台、每步 20 秒超时）：检查登录、拉课程、起监听——哪步失败
- *     只在进度里标错并记日志，界面照常能用，用户随时点“重试”。
+ * beta.4（黑屏修复 D1–D3）：
+ *  1. 本地段（同步/快）：拆成 4 个子步——fs 快照 / 加密后端 / 读配置 /
+ *     建引擎，每步包 5 秒超时；超时标 error 并降级继续，不整段抛错。
+ *     只有“读配置抛错且无默认配置可用”和“建引擎抛错”才算启动失败。
+ *     本地段做完就置 booted，首页立刻可渲染。
+ *  2. 网络段（后台 fire-and-forget，不阻塞 bootEngine 返回）：检查登录、
+ *     拉课程、起监听——哪步失败只在进度里标错并记日志，界面照常能用。
+ *  3. 检测模式读 Preferences 不在关键路径上：先按默认 hybrid 起监听，
+ *     后台读到已存模式不同再切换（setMode 会重启监听器）。
  * 通知权限不阻塞启动（不等弹窗结果）。
  */
 export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promise<void> {
   if (booted) return
-  setBootStep('local', 'active')
-  try {
-    await initMobileFs()
-    await registerMobileCrypto()
-    logger.configure('info')
+  const t0 = Date.now()
 
+  // —— 本地段子步 1：fs 快照（5 秒超时；超时 → 内存模式 + 横幅，继续）——
+  setBootStep('local-fs', 'active')
+  try {
+    const r = await withTimeout(initMobileFs({ timeoutMs: 5000 }), 5000, '加载本地快照')
+    recordDiag('local-fs', `${Date.now() - t0}ms loaded=${r.loaded} files=${r.files}${r.timedOut ? ' timedOut' : ''}`)
+    if (!r.loaded) {
+      setBootStep('local-fs', 'error', r.timedOut ? '读取超时，已用内存模式启动（旧数据未动）' : r.reason || '仅内存模式')
+      pushBootWarning(r.timedOut ? '本地快照读取超时，已用内存模式启动；旧数据还在，下次启动会再读一次' : `本地数据仅内存模式：${r.reason || 'Preferences 不可用'}`)
+    } else {
+      setBootStep('local-fs', 'done', r.files ? `已载入 ${r.files} 个文件` : '首次启动')
+    }
+  } catch (e: any) {
+    recordDiag('local-fs', `error ${Date.now() - t0}ms ${e.message}`)
+    setBootStep('local-fs', 'error', `${e.message}（已用内存模式继续）`)
+    pushBootWarning(`本地快照加载失败（${e.message}），已用内存模式启动`)
+  }
+
+  // —— 本地段子步 2：加密后端（5 秒超时；超时 → 密码暂不可用 + 横幅，继续）——
+  const tCrypto = Date.now()
+  setBootStep('local-crypto', 'active')
+  let cryptoReady = false
+  try {
+    await withTimeout(registerMobileCrypto(), 5000, '初始化加密后端')
+    cryptoReady = true
+    recordDiag('local-crypto', `${Date.now() - tCrypto}ms ok`)
+    setBootStep('local-crypto', 'done')
+  } catch (e: any) {
+    recordDiag('local-crypto', `error ${Date.now() - tCrypto}ms ${e.message}`)
+    setBootStep('local-crypto', 'error', `${e.message}（密码暂不可用）`)
+    pushBootWarning('加密后端未就绪：已保存账号的密码暂时解不开，登录会失败；点「重试启动」再试一次')
+  }
+
+  // —— 本地段子步 3：读配置（损坏 → 内存默认配置 + 横幅；无默认可用才致命）——
+  const tCfg = Date.now()
+  setBootStep('local-config', 'active')
+  let configFromFallback = false
+  try {
     config = loadConfig(CONFIG_FILE)
+    recordDiag('local-config', `${Date.now() - tCfg}ms ok accounts=${config.accounts?.length || 0}`)
+    setBootStep('local-config', 'done', `${config.accounts?.length || 0} 个账号`)
+  } catch (e: any) {
+    recordDiag('local-config', `error ${Date.now() - tCfg}ms ${e.message}`)
+    pushLog(`读配置失败（${e.message}），尝试内存默认配置`)
+    try {
+      config = defaultConfig()
+      configFromFallback = true
+      setBootStep('local-config', 'error', `配置文件损坏，已用默认配置启动：${e.message}`)
+      pushBootWarning('配置文件损坏，已用默认配置冷启动；旧配置文件未动，账号需要重新添加（密码以「我的」页为准）')
+    } catch (e2: any) {
+      const msg = `本地初始化失败：读配置失败且无默认配置可用（${e.message} / ${e2.message}）`
+      setBootStep('local-config', 'error', msg)
+      bootError = msg
+      pushLog(msg)
+      recordDiag('local-config', `fatal ${Date.now() - tCfg}ms`)
+      throw new Error(msg)
+    }
+  }
+  if (!cryptoReady && (config?.accounts?.length || 0) > 0) {
+    pushBootWarning('加密后端未就绪，已保存的账号密码解不开：本次启动不自动登录，点「重试启动」可恢复')
+  }
+  if (configFromFallback) {
+    // 损坏配置不回写：loadConfig 的默认配置只放内存，旧 config.yaml 原样保留
+    pushLog('注意：本次用内存默认配置启动，未覆盖损坏的 config.yaml')
+  }
+
+  // —— 本地段子步 4：建引擎（内存存储 + AccountManager + CheckinHandler）——
+  const tEng = Date.now()
+  setBootStep('local-engine', 'active')
+  try {
+    logger.configure('info')
     initStorage(DATA_DIR)
     initSignState(DATA_DIR)
     initTimetable(DATA_DIR)
     initWindowStore(DATA_DIR)
     initLocationStore(DATA_DIR)
 
-    accountManager = new AccountManager(config.accounts)
-    handler = new CheckinHandler(config, accountManager)
+    accountManager = new AccountManager(config!.accounts)
+    handler = new CheckinHandler(config!, accountManager)
+    recordDiag('local-engine', `${Date.now() - tEng}ms ok`)
+    setBootStep('local-engine', 'done')
   } catch (e: any) {
-    const msg = `本地初始化失败：${e.message}`
-    setBootStep('local', 'error', msg)
+    const msg = `本地初始化失败：创建签到引擎失败（${e.message}）`
+    recordDiag('local-engine', `fatal ${Date.now() - tEng}ms ${e.message}`)
+    setBootStep('local-engine', 'error', msg)
     bootError = msg
     pushLog(msg)
     throw new Error(msg)
   }
-  setBootStep('local', 'done')
 
-  // 通知权限：不等结果，不阻塞启动
+  // 本地段完成：首屏判定点。通知权限不等结果，不阻塞启动。
   LocalNotifications.requestPermissions()
     .then(() => {
       notifGranted = true
@@ -768,50 +928,84 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
       notifGranted = false
     })
 
-  const { value } = await Preferences.get({ key: MODE_KEY })
-  if (value === 'im' || value === 'poll' || value === 'timetable' || value === 'hybrid') {
-    mode = value
-  }
-
   booted = true
+  recordDiag('booted', `${Date.now() - t0}ms mode=${mode}`)
   pushLog(`引擎已启动（${MODE_LABEL[mode]}）`)
   emit()
 
-  if (config.accounts.length) {
-    setBootStep('cookies', 'active')
-    try {
-      await withTimeout(refreshAllCookies(), 20000, '检查登录状态')
-      setBootStep('cookies', 'done')
-    } catch (e: any) {
-      setBootStep('cookies', 'error', e.message)
-      pushLog(`启动刷新失败: ${e.message}（可手动刷新）`)
-    }
-    setBootStep('courses', 'active')
-    try {
-      await withTimeout(refreshCourses(), 20000, '拉取课程列表')
-      setBootStep('courses', 'done')
-    } catch (e: any) {
-      setBootStep('courses', 'error', e.message)
-      pushLog(`拉取课程失败: ${e.message}（可手动刷新）`)
-    }
-  } else {
-    setBootStep('cookies', 'done', '未添加账号')
-    setBootStep('courses', 'done', '未添加账号')
-    pushLog('尚未添加账号，请到「我的」添加学习通账号')
-  }
+  // 网络段后台跑，不阻塞 bootEngine 返回（D3：首屏渲染与引擎初始化解耦）
+  void runNetworkPhase(opts)
+}
 
-  if (opts?.autoStartListeners === false) {
-    // 安全模式（BootGuard）：监听不自动启动，用户手动扫描一次确认正常
-    setBootStep('listeners', 'done', '安全模式：未自动启动')
-  } else {
-    setBootStep('listeners', 'active')
-    try {
-      await setMode(mode)
-      setBootStep('listeners', 'done')
-    } catch (e: any) {
-      setBootStep('listeners', 'error', e.message)
-      pushLog(`启动监听失败: ${e.message}`)
+/**
+ * 网络段（后台 fire-and-forget）：检查登录 → 拉课程 → 起监听 → 补读已存检测模式。
+ * 每步 20 秒超时，失败只标 error + 记日志，界面照常能用。
+ * 调用方不 await 它；内部所有 await 都有 try/catch，绝不抛未捕获异常。
+ */
+async function runNetworkPhase(opts?: { autoStartListeners?: boolean }): Promise<void> {
+  try {
+    if (config!.accounts.length) {
+      setBootStep('cookies', 'active')
+      try {
+        await withTimeout(refreshAllCookies(), 20000, '检查登录状态')
+        setBootStep('cookies', 'done')
+      } catch (e: any) {
+        setBootStep('cookies', 'error', e.message)
+        pushLog(`启动刷新失败: ${e.message}（可手动刷新）`)
+      }
+      setBootStep('courses', 'active')
+      try {
+        await withTimeout(refreshCourses(), 20000, '拉取课程列表')
+        setBootStep('courses', 'done')
+      } catch (e: any) {
+        setBootStep('courses', 'error', e.message)
+        pushLog(`拉取课程失败: ${e.message}（可手动刷新）`)
+      }
+    } else {
+      setBootStep('cookies', 'done', '未添加账号')
+      setBootStep('courses', 'done', '未添加账号')
+      pushLog('尚未添加账号，请到「我的」添加学习通账号')
     }
+
+    if (opts?.autoStartListeners === false) {
+      // 安全模式（BootGuard）：监听不自动启动，用户手动扫描一次确认正常
+      setBootStep('listeners', 'done', '安全模式：未自动启动')
+    } else {
+      // 先按默认模式起监听（不读 Preferences，不等；也不写盘，免得覆盖已存模式）
+      setBootStep('listeners', 'active')
+      try {
+        await setMode(mode, { persist: false })
+        setBootStep('listeners', 'done')
+      } catch (e: any) {
+        setBootStep('listeners', 'error', e.message)
+        pushLog(`启动监听失败: ${e.message}`)
+      }
+    }
+
+    // 已存检测模式移出关键路径：后台读，读到不同再切换
+    try {
+      const { value } = await withTimeout(Preferences.get({ key: MODE_KEY }), 5000, '读取已存检测模式')
+      if (value === 'im' || value === 'poll' || value === 'timetable' || value === 'hybrid') {
+        if (value !== mode) {
+          pushLog(`已存检测模式是 ${MODE_LABEL[value]}，从默认 ${MODE_LABEL[mode]} 切换过去`)
+          mode = value
+          if (opts?.autoStartListeners !== false) {
+            try {
+              // 已存值本来就在 Preferences 里，不用再写一遍
+              await setMode(mode, { persist: false })
+            } catch (e: any) {
+              pushLog(`切换到已存检测模式失败: ${e.message}`)
+            }
+          }
+          emit()
+        }
+      }
+    } catch (e: any) {
+      pushLog(`读取已存检测模式失败（${e.message}），继续用默认 ${MODE_LABEL[mode]}`)
+    }
+  } catch (e: any) {
+    // 最后一道防线：网络段任何未预料的异常都不应炸掉启动流程
+    pushLog(`网络段异常（不影响首页）: ${e.message}`)
   }
   emit()
 }

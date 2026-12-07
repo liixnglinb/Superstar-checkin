@@ -7,6 +7,7 @@
  */
 import * as esbuild from 'esbuild'
 import * as fs from 'node:fs'
+import * as crypto from 'node:crypto'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getAliases } from './aliases.mjs'
@@ -57,3 +58,27 @@ for (const b of banned) {
   if (js.includes(b)) throw new Error(`bundle 残留 Node 引用: ${b}`)
 }
 console.log('[mobile] bundle 自检通过（无残留 Node 内置引用）')
+
+// D5 防呆：www 三件套必须齐全（缺一个就是半成品包，绝不能进 CI 打包）
+for (const f of ['index.html', 'styles.css', 'app.js']) {
+  const p = path.join(outdir, f)
+  if (!fs.existsSync(p) || fs.statSync(p).size === 0) {
+    throw new Error(`www 缺失或为空: ${f}`)
+  }
+}
+
+// D5 可观测性：写构建信息（「我的」页版本水印读它）。
+// 版本唯一来源是 mobile/src/version.ts 的 APP_VERSION；app.js 哈希取
+// 打包后产物的 sha256 前 8 位，装机后在「我的」页能对上号。
+const versionSrc = fs.readFileSync(path.join(root, 'src', 'version.ts'), 'utf-8')
+const versionMatch = versionSrc.match(/APP_VERSION\s*=\s*'([^']+)'/)
+if (!versionMatch) throw new Error('version.ts 里找不到 APP_VERSION')
+const appJsHash = crypto.createHash('sha256').update(js).digest('hex').slice(0, 8)
+const buildMeta = {
+  version: versionMatch[1],
+  builtAt: new Date().toISOString(),
+  appJsHash,
+  bundleBytes: Buffer.byteLength(js),
+}
+fs.writeFileSync(path.join(outdir, 'build-meta.json'), JSON.stringify(buildMeta, null, 2) + '\n')
+console.log(`[mobile] build-meta: ${buildMeta.version} builtAt=${buildMeta.builtAt} appJsHash=${appJsHash}`)

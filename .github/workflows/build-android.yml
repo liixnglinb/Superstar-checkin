@@ -7,6 +7,13 @@
 # （桌面 appId 是 com.liixnglinb.chaoxing-checkin，但 Android 包名段不允许连字符，
 # Capacitor 也要求 appId 无连字符，故移动端统一用去连字符版，见
 # mobile/capacitor.config.ts），工作流里会校验合并后的 Manifest，不一致即失败。
+#
+# beta.4 防呆：versionCode 从 mobile/version.json 取（每次发 beta +1），
+# 签名固定用仓库里提交的 mobile/debug.keystore（标准 Android debug 凭证
+# android/androiddebugkey，仅测试包用、可提交），不再用每轮 CI 随机生成的
+# ~/.android/debug.keystore——否则覆盖安装静默失败
+# （INSTALL_FAILED_UPDATE_INCOMPATIBLE）。构建后校验 APK 的签名指纹与
+# versionCode，对不上就失败，绝不发一个装不上的包。
 name: Build Android (test)
 
 on:
@@ -14,7 +21,7 @@ on:
   # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
   # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
   push:
-    branches: [release/v3.15.0-test, feat/mobile-beta2]
+    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4]
     paths:
       - 'mobile/**'
       - '.github/workflows/build-android.yml'
@@ -68,7 +75,13 @@ jobs:
         working-directory: mobile
         run: |
           npm run build:web
+          # D5 防呆：www 三件套必须齐全（build-web.mjs 里也有一道检查，这里再明着验一次）
+          test -f www/index.html
+          test -f www/styles.css
           test -f www/app.js
+          test -s www/index.html
+          test -s www/styles.css
+          test -s www/app.js
           ls -la www/
 
       - name: 生成 Android 原生工程（未提交进仓库，CI 现场生成）
@@ -79,6 +92,12 @@ jobs:
           fi
           npx cap sync android
 
+      # D5：versionCode / versionName 写进 build.gradle（android/ 不进仓库，
+      # 现场生成的值默认是 1 / "1.0"，不改就发一个版本号错误的包）。
+      - name: 写入版本号（versionCode 递增 + versionName）
+        working-directory: mobile
+        run: node scripts/set-android-version.mjs
+
       - name: 写入应用图标
         working-directory: mobile
         run: |
@@ -87,11 +106,22 @@ jobs:
             cp ../assets/app-icon.png android/app/src/main/res/mipmap-$d/ic_launcher.png
           done
 
-      - name: 构建 debug APK
+      # D5：用仓库里提交的固定 debug keystore 签名（mobile/debug.keystore，
+      # 标准 Android debug 凭证 android/androiddebugkey，仅测试包用）。
+      # 不固定签名的话，每轮 CI 的 ~/.android/debug.keystore 都不同，
+      # Kai 覆盖安装会静默失败。注意：Kai 手机里现在是 beta.1 的包，
+      # 签名和这个固定 keystore 不一样，所以这次仍需先卸载旧 App 再装。
+      - name: 构建 debug APK（固定 debug 签名）
         working-directory: mobile/android
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          test -f ../debug.keystore || { echo "::error::找不到 mobile/debug.keystore"; exit 1; }
+          ./gradlew assembleDebug --stacktrace \
+            -Pandroid.injected.signing.store.file="$PWD/../debug.keystore" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=androiddebugkey \
+            -Pandroid.injected.signing.key.password=android
 
-      - name: 校验包名与产物
+      - name: 校验包名、版本与签名
         working-directory: mobile
         run: |
           # 注意：合并后的 Manifest 路径随 AGP 版本变（merged_manifests/merged_manifest
@@ -110,11 +140,32 @@ jobs:
           test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
           ls -la "$APK"
           unzip -l "$APK" | head -30
-          cp "$APK" SuperstarCheckin-3.15.0-beta.3-android.apk
+          cp "$APK" SuperstarCheckin-3.15.0-beta.4-android.apk
+          # D5：版本号必须是对的（否则覆盖安装被系统拒绝）
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          test -n "$AAPT2" || { echo "::error::找不到 aapt2"; exit 1; }
+          EXPECT_CODE=$(node -p "require('./version.json').versionCode")
+          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='$EXPECT_CODE' versionName='3.15.0-beta.4'" || {
+            echo "::error::APK 包名/versionCode/versionName 不对（期望 versionCode=$EXPECT_CODE versionName=3.15.0-beta.4）"
+            "$AAPT2" dump badging "$APK" | head -2
+            exit 1
+          }
+          # D5：签名必须是固定 debug keystore 的指纹（否则下次覆盖安装又失败）
+          # 注意：keytool 输出带冒号大写（如 89:D1:…），apksigner 输出小写无冒号，先归一化再比
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$APKSIGNER" || { echo "::error::找不到 apksigner"; exit 1; }
+          EXPECTED=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          ACTUAL=$("$APKSIGNER" verify --print-certs --verbose "$APK" | grep 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}' | tr 'A-F' 'a-f')
+          echo "期望签名指纹: $EXPECTED"
+          echo "实际签名指纹: $ACTUAL"
+          test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL" || {
+            echo "::error::APK 签名指纹与固定 debug keystore 不一致"
+            exit 1
+          }
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.15.0-beta.3-android
-          path: mobile/SuperstarCheckin-3.15.0-beta.3-android.apk
+          name: SuperstarCheckin-3.15.0-beta.4-android
+          path: mobile/SuperstarCheckin-3.15.0-beta.4-android.apk
           if-no-files-found: error
