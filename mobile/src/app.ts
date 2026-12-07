@@ -1641,9 +1641,6 @@ async function boot(): Promise<void> {
   const wait = remainingHold(bootStartedAt, Date.now())
   if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   render()
-  if (safeMode && !fatalError) {
-    toast('安全模式：已清理可疑缓存，旧数据已备份、账号未删；监听未自动启动，请手动扫描一次')
-  }
 }
 
 document.addEventListener('DOMContentLoaded', () => {

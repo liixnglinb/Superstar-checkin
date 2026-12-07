@@ -140,7 +140,9 @@ test('D1/D5：bundle 里有 8 秒横幅、30 秒错误卡双按钮与诊断入�
   out = buildWebOnce()
   assert.ok(out.js.includes('3.15.0-beta.4'), 'bundle 里版本号不是 3.15.0-beta.4')
   assert.ok(!out.js.includes('3.15.0-beta.3'), 'bundle 里还残留 beta.3 版本号')
-  for (const s of ['启动缓慢，仍在尝试', '进入安全模式', '重试启动', '诊断信息', '复制诊断信息', '旧数据已备份']) {
+  // 注：'旧数据已备份' 不再断言——它只存在于安全模式的 transient Toast 里，
+  // Kai 2026-12-07 13:41 决定删掉该 Toast（与常驻横幅重叠遮按钮）。
+  for (const s of ['启动缓慢，仍在尝试', '进入安全模式', '重试启动', '诊断信息', '复制诊断信息']) {
     assert.ok(out.js.includes(s), `bundle 里缺少文案：${s}`)
   }
   // 看门狗分级：8 秒横幅与 30 秒判卡住各有自己的诊断事件名
