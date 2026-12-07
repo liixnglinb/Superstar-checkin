@@ -3,28 +3,32 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="dark" />
+<meta name="color-scheme" content="dark light" />
+<script>
+  /* 主题预设：首屏前就定下深/浅色，避免闪烁。默认深色；'system' 跟随系统。 */
+  try {
+    var __t = localStorage.getItem('voyra-theme') || 'dark'
+    var __d = __t === 'light' ? 'light' : (__t === 'system' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+    document.documentElement.setAttribute('data-theme', __d)
+    var __m = document.querySelector('meta[name="color-scheme"]'); if (__m) __m.setAttribute('content', __d)
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark') }
+</script>
 <title>学习通自动签到</title>
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 <div id="app">
   <header class="appbar">
-    <div class="appbar-title">学习通自动签到</div>
+    <div class="appbar-title" id="appbar-title">学习通自动签到</div>
     <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">正在准备…</span></div>
   </header>
-  <!-- 首屏骨架：JS 加载完成前就长这样，不是一片黑 -->
+  <!-- 首屏骨架：JS 加载完成前就长这样，不是一片黑；按新首页结构（148px Hero + 两张小卡） -->
   <main id="page">
-    <div class="hero">
-      <div class="skel skel-title"></div>
-      <div class="skel skel-line" style="width:80%"></div>
-      <div class="skel skel-line" style="width:60%"></div>
-    </div>
+    <div class="skel skel-hero"></div>
     <div class="card">
       <div class="skel skel-title"></div>
       <div class="skel skel-line"></div>
       <div class="skel skel-line" style="width:70%"></div>
-      <div class="skel skel-btn"></div>
     </div>
     <div class="card">
       <div class="skel skel-title"></div>
@@ -38,7 +42,7 @@
         <svg class="ico-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
         <svg class="ico-f" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="#131316" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </span>
-      <span class="tab-label">签到</span>
+      <span class="tab-label">今天</span>
     </button>
     <button data-tab="courses" class="tab">
       <span class="tab-pill">
@@ -63,6 +67,7 @@
     </button>
   </nav>
 </div>
+<div id="sheet-root"></div>
 <div id="toast" class="toast" hidden></div>
 <script src="app.js"></script>
 </body>

@@ -1,6 +1,9 @@
 /**
  * beta.3 打磨项回归测试（1 色值 / 2 底部导航药丸 / 4 空状态 SVG / 5 BootGuard 接线）。
  *
+ * 2026-12-07 移动端重设计（Voyra 青绿工作台）后更新：Apple 蓝强调色已全部
+ * 替换为青绿 token（DESIGN-SPEC.md §3）；药丸、空状态、BootGuard 的断言不变。
+ *
  * 办法：先跑 mobile/scripts/build-web.mjs 打出真实的 www/ 产物，
  * 再断言产物里确实含有打磨后的东西——不测“代码里有没有写”，测“发出去的
  * 包里有没有”。色值、药丸、SVG、BootGuard 四项都在这一个文件里验。
@@ -36,23 +39,23 @@ function buildWebOnce() {
 }
 
 let out
-test('beta.3 打磨：色值精确化（文字/激活 #0a84ff、主按钮 #007aff、警告 #ff9f0a、危险 #ff453a）', () => {
+test('beta.3 打磨：色值精确化（青绿品牌 #84d5be/#196454、警告 #fbbf24、危险 #f87171）', () => {
   out = buildWebOnce()
-  // 新色值必须在
-  for (const c of ['#0a84ff', '#007aff', '#ff9f0a', '#ff453a']) {
+  // 新色值必须在（深色品牌 #84d5be、浅色品牌 #196454、语义黄/红）
+  for (const c of ['#84d5be', '#196454', '#fbbf24', '#f87171']) {
     assert.ok(out.css.toLowerCase().includes(c), `styles.css 缺少色值 ${c}`)
   }
   // 主按钮必须用按钮 token（不是文字/激活色）
   assert.ok(
-    out.css.includes('--accent-btn: #007aff'),
-    '缺少 --accent-btn: #007aff',
+    out.css.includes('--brand-btn: #84d5be'),
+    '缺少 --brand-btn: #84d5be（深色档）',
   )
   assert.ok(
-    out.css.includes('.btn-primary { background: var(--accent-btn)'),
-    '主按钮没有用 --accent-btn',
+    out.css.includes('.btn-primary { background: var(--brand-btn)'),
+    '主按钮没有用 --brand-btn',
   )
-  // 旧色值必须一个不剩（#4da3ff / #f5b83d / #ff5a5a）
-  for (const c of ['#4da3ff', '#f5b83d', '#ff5a5a']) {
+  // 旧色值必须一个不剩（Apple 蓝 #0a84ff/#007aff/#4da3ff、旧黄 #f5b83d、旧红 #ff5a5a）
+  for (const c of ['#0a84ff', '#007aff', '#4da3ff', '#f5b83d', '#ff5a5a']) {
     assert.ok(!out.css.toLowerCase().includes(c), `styles.css 还残留旧色值 ${c}`)
   }
 })
@@ -61,10 +64,12 @@ test('beta.3 打磨：底部导航药丸指示器（MD3，64px 栏 + 56×28 药�
   assert.ok(out.css.includes('min-height: 64px'), 'Tab 栏不是 64px')
   assert.ok(out.css.includes('.tab-pill'), '缺少 .tab-pill 药丸样式')
   assert.ok(out.css.includes('width: 56px; height: 28px'), '药丸不是 56×28')
+  // 药丸背景改用青绿柔和色（重设计：--brand-soft，深色 #1d3a30）
   assert.ok(
-    out.css.includes('rgba(10, 132, 255, .16)'),
-    '药丸背景不是 rgba(10, 132, 255, .16)',
+    out.css.includes('.tab.active .tab-pill { background: var(--brand-soft)'),
+    '药丸背景没有用 --brand-soft',
   )
+  assert.ok(out.css.includes('--brand-soft: #1d3a30'), '缺少 --brand-soft: #1d3a30（深色档）')
   assert.ok(out.css.includes('.tab-label { font-size: 11px'), '标签不是 11px')
   // 每个 Tab 都有描边版 + 填充版两套图标
   const pills = (out.html.match(/class="tab-pill"/g) || []).length
