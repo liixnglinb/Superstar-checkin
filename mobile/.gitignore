@@ -1,5 +1,6 @@
 node_modules/
 www/
+www.lock/
 android/
 ios/
 .smoke-tmp/
