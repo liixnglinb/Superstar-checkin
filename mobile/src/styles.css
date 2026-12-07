@@ -480,3 +480,5 @@ details[open] summary::after { transform: rotate(180deg); }
   .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg-canvas); }
   .appbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg-canvas); }
 }
+
+.workspace-link { float:right; color:var(--brand); background:var(--surface-2,transparent); border:0; border-radius:999px; padding:0 12px; min-height:44px; font:inherit; }

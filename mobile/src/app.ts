@@ -18,7 +18,7 @@
  * 诊断信息复制入口。
  */
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
-import * as engine from './engine'
+let engine: typeof import('./engine')
 import { Preferences } from '@capacitor/preferences'
 import {
   beginBoot,
@@ -31,6 +31,11 @@ import {
 import { backupFsSnapshot } from './mobile-fs'
 import { APP_VERSION } from './version'
 import { Capacitor } from '@capacitor/core'
+import { mountWorkspace } from './chat/mount'
+import { tauri } from './chat/platform'
+import { CHAT_STORAGE_KEY } from './chat/store'
+import 'katex/dist/katex.min.css'
+import './chat/styles.css'
 import {
   SLOTS,
   WEEKDAYS,
@@ -309,7 +314,7 @@ function makeDemoEngine(variant: DemoVariant): any {
   }
 }
 /** 渲染层读数入口：演示模式走演示数据，否则走真实引擎。绑定与写操作永远走 engine。 */
-const data: any = demoVariant ? makeDemoEngine(demoVariant) : engine
+let data: any
 
 const $ = (sel: string) => document.querySelector(sel) as HTMLElement
 const page = () => $('#page') as HTMLElement
@@ -1615,7 +1620,7 @@ async function boot(): Promise<void> {
     // 账号与 config.yaml 不动——那是用户数据，绝不能因为启动失败就删掉。
     // 旧 fs 快照改名备份（mobile-fs-v1.bak.<时间戳>），本次用默认配置冷启动。
     try {
-      const keep = new Set([BOOT_KEY, engine.DIAG_KEY])
+      const keep = new Set([BOOT_KEY, engine.DIAG_KEY, CHAT_STORAGE_KEY])
       const keys: string[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
@@ -1683,5 +1688,40 @@ async function boot(): Promise<void> {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  void boot()
+  const chat = document.getElementById('chat-workspace')!
+  const original = document.getElementById('app')!
+  const showChat = () => { original.hidden = true; chat.hidden = false }
+  let bootTask: Promise<void> | undefined
+  const startCourses = () => {
+    bootTask ??= import('./engine').then(module => {
+      engine = module
+      data = demoVariant ? makeDemoEngine(demoVariant) : engine
+      return boot()
+    }).catch(() => {
+      const page = document.getElementById('page')
+      if (page) page.textContent = '课程界面启动失败，请重新打开应用。'
+    })
+    return bootTask
+  }
+  const showCourses = () => {
+    chat.hidden = true
+    original.hidden = false
+    tab = 'courses'
+    document.querySelectorAll('.tab').forEach(button =>
+      button.classList.toggle('active', (button as HTMLElement).dataset['tab'] === 'courses'))
+    if (engine) render()
+    else void startCourses()
+  }
+  const syncTheme = (next: string) => {
+    if (next === 'light' || next === 'dark' || next === 'system') {
+      themeMode = next
+      applyTheme()
+    }
+  }
+  document.getElementById('open-workspace')?.addEventListener('click', showChat)
+  mountWorkspace(showCourses, syncTheme)
+  const params = new URLSearchParams(location.search)
+  if (tauri || (!params.has('demo') && params.get('view') !== 'courses')) showChat()
+  else void startCourses()
+  if (!tauri && Capacitor.isNativePlatform()) void startCourses()
 })

@@ -1,0 +1,58 @@
+name: Workspace build checks
+on:
+  push:
+    branches: [feat/native-chat-ui]
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'src-tauri/**'
+      - 'package*.json'
+      - '.github/workflows/workspace-check.yml'
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - run: npm run build
+      - run: npm run build:web
+      - run: npm --prefix mobile run test:chat
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --prefix mobile
+      - run: npm --prefix mobile run build
+      - working-directory: mobile
+        run: npx cap sync android && node scripts/set-android-version.mjs
+      - working-directory: mobile/android
+        run: bash ./gradlew --no-daemon assembleDebug
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix mobile
+      - run: npm --prefix mobile run build
+      - working-directory: mobile
+        run: npx cap sync ios
+      - working-directory: mobile/ios/App
+        run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

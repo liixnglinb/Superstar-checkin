@@ -1,4 +1,5 @@
 import type { CapacitorConfig } from '@capacitor/cli'
+import { KeyboardResize } from '@capacitor/keyboard'
 
 const config: CapacitorConfig = {
   // 注意：不能与桌面端 appId 完全一致。桌面 appId 是
@@ -8,17 +9,20 @@ const config: CapacitorConfig = {
   appId: 'com.liixnglinb.chaoxingcheckin',
   appName: '学习通自动签到',
   webDir: 'www',
-  backgroundColor: '#0f1115',
+  backgroundColor: '#F8FAFD',
   android: {
     allowMixedContent: false,
+    adjustMarginsForEdgeToEdge: 'auto',
   },
   ios: {
-    contentInset: 'automatic',
+    contentInset: 'never',
   },
   plugins: {
     CapacitorHttp: {
-      enabled: true,
+      enabled: false,
     },
+    StatusBar: { overlaysWebView: true, style: 'LIGHT', backgroundColor: '#F8FAFD' },
+    Keyboard: { resize: KeyboardResize.Native, resizeOnFullScreen: true },
     LocalNotifications: {
       smallIcon: 'ic_stat_icon_config_sample',
     },

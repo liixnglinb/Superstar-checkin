@@ -1,8 +1,10 @@
 node_modules/
 www/
 www.lock/
-android/
-ios/
+android/.idea/
+ios/App/App.xcodeproj/xcuserdata/
+android/capacitor.settings.gradle
+android/app/capacitor.build.gradle
 .smoke-tmp/
 *.log
 .DS_Store

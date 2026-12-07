@@ -1,0 +1,16 @@
+{
+  "identifier": "main-window",
+  "description": "Window controls and browser handoff for the local workspace",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "opener:default"
+  ]
+}

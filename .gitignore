@@ -340,3 +340,13 @@ data-dis/
 # 本地安装的前端审美 skill（第三方内容，只用于开发时参考，不入库）
 /.qoder/
 /skills-lock.json
+
+/.env.*
+!/mobile/.env.example
+/mobile/.env.*
+!/mobile/.env.example
+/src-tauri/target/
+/src-tauri/gen/
+
+/.playwright-cli/
+/output/playwright/
