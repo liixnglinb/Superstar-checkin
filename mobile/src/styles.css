@@ -246,6 +246,7 @@ button.grow:active { background: var(--bg-surface-hover); }
 .tl-name { font-size: var(--text-md); font-weight: 600; line-height: 1.45; }
 .tl-sub { font-size: var(--text-sm); color: var(--ink-secondary); margin-top: 2px; line-height: 1.5; }
 .tl-next { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); flex: none; margin-top: 8px; }
+.tl-note { font-size: var(--text-sm); color: var(--ink-secondary); line-height: 1.6; padding: 4px 2px 8px; }
 
 /* —— 按钮 —— */
 .btn { background: var(--bg-surface-sub); color: var(--ink-primary); border: 1px solid var(--line-strong);
@@ -391,6 +392,8 @@ input[data-watch]:checked::after, #set-drift:checked::after { transform: transla
 .safe-strip b { color: var(--ink-primary); }
 .safe-strip .chev { margin-left: auto; color: var(--ink-tertiary); flex: none; display: flex; align-items: center; }
 .safe-strip .chev svg { width: 16px; height: 16px; }
+.safe-strip .safe-link { margin-left: auto; color: var(--warn-ink); font-weight: 600; flex: none; display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.safe-strip .safe-link svg { width: 16px; height: 16px; color: var(--ink-tertiary); }
 .safe-strip:active { background: var(--warn-bg); filter: brightness(.94); }
 .warn-box b { font-weight: 700; color: var(--ink-primary); }
 .info-box { background: var(--info-bg); border: 1px solid var(--info-line); border-radius: var(--r-md); padding: 11px 12px; font-size: var(--text-sm); line-height: 1.6; color: var(--info-ink); margin-bottom: 12px; }

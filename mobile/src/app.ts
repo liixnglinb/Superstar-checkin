@@ -372,6 +372,12 @@ function renderStatus(): void {
         : '正在准备…'
     return
   }
+  // 没账号时不显示全零统计（0 个账号 / 0 门课），只说状态
+  if (st.accounts === 0) {
+    text.textContent = '尚未添加账号'
+    dot.className = 'dot dot-warn'
+    return
+  }
   // 状态行：只显示连接/账号事实，不再显示检测模式名
   // （模式切换 UI 已按 Kai 精简决定删除，检测 IM-only；模式名不再是用户需要看到的东西）
   const parts: string[] = []
@@ -425,7 +431,8 @@ function renderFatal(): string {
 // 未配置：没账号；未导入：有账号没课程；加载失败：拉课程报错；当天无课：今天没排课。
 function homeEmptyState(st: any): string {
   if (st.accounts === 0) {
-    return `<div class="empty">${ICON_EMPTY_CALENDAR}<div class="t">还没添加账号</div><div class="s">添加账号并填好课表后，这里会显示今天的课。</div><button class="btn btn-primary btn-block js-goto" data-goto="mine">去添加账号</button></div>`
+    // 未添加账号：时间轴只用一句话说明用途，不重复引导、不放第二个按钮
+    return `<div class="tl-note">添加账号并填好课表后，这里会显示今天的课。</div>`
   }
   const courses = data.getCourses()
   if (courses.length === 0 && st.lastScanError) {
@@ -449,7 +456,7 @@ function renderSign(): string {
   const running = st.imConnected || st.pollRunning
   const heroState =
     st.accounts === 0
-      ? { cls: 'off', bar: 'var(--hero-bar-off)', title: '还没添加账号', sub: '先去「我的」页添加学习通账号，添加后自动开始监听签到。' }
+      ? { cls: 'off', bar: 'var(--hero-bar-off)', title: '还没添加账号', sub: '添加账号后可导入课表。' }
       : running
         ? { cls: '', bar: 'var(--ok)', title: '监听运行中', sub: '有新签到会立刻处理。App 切到后台后系统会挂起定时器，首版只保证前台可靠。' }
         : { cls: 'warn', bar: 'var(--warn)', title: '监听未启动', sub: 'IM 和轮询都没跑起来：检查账号登录状态，或点下面“立即扫描”手动试一次。' }
@@ -483,19 +490,19 @@ function renderSign(): string {
         ? `<button class="btn btn-primary btn-hero" id="btn-hero-action" data-goto="qr">去处理待签二维码</button>`
         : `<button class="btn btn-primary btn-hero" id="btn-scan" ${busy ? 'disabled' : ''}>立即扫描全部课程</button>`
   return `
-  ${safeMode ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="chev">${ICON_CHEV_16}</span></button>` : ''}
+  ${safeMode ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="safe-link">查看详情${ICON_CHEV_16}</span></button>` : ''}
   ${renderBootWarnings()}
   ${st.hasPendingQr ? `<div class="warn-box"><b>有二维码签到待处理</b>，请到「扫码」页拍照。</div>` : ''}
   <div class="hero" style="--hero-bar:${heroState.bar}">
     <div class="hero-state"><span class="hero-dot ${heroState.cls}"></span><span class="hero-title">${heroState.title}</span></div>
     <div class="hero-sub">${heroState.sub}</div>
     ${next ? `<div class="hero-count"><span data-countdown="${nextTarget}">--:--</span><small>后开始 · ${esc(next.course?.courseName || next.courseId)} ${next.slot.startText}</small></div>` : ''}
-    <div class="chips">
+    ${st.accounts > 0 ? `<div class="chips">
       ${demoVariant ? `<span class="chip chip-demo">演示数据</span>` : ''}
       <span class="chip">${st.accounts} 个账号</span>
       <span class="chip">${st.courses} 门课</span>
       <span class="chip">已签 ${recordedToday.size} 门</span>
-    </div>
+    </div>` : ''}
   </div>
   ${heroAction}
   <div class="card">
@@ -532,7 +539,7 @@ function renderSign(): string {
           })
           .join('')}</div>`
       : homeEmptyState(st)}
-    <div class="card-foot">上次扫描：${st.lastScanAt ? fmtTime(st.lastScanAt) : '—'}${st.lastScanError ? ` · 扫描异常：${esc(st.lastScanError)}` : ''}</div>
+    ${st.accounts > 0 || st.lastScanAt || st.lastScanError ? `<div class="card-foot">上次扫描：${st.lastScanAt ? fmtTime(st.lastScanAt) : '—'}${st.lastScanError ? ` · 扫描异常：${esc(st.lastScanError)}` : ''}</div>` : ''}
   </div>
   <div class="card">
     <h3>最近签到</h3>
@@ -546,7 +553,7 @@ function renderSign(): string {
       </div>`,
           )
           .join('')
-      : `<div class="empty">${ICON_EMPTY_HISTORY}<div class="t">暂无签到记录</div><div class="s">有签到被发现并处理后，这里会显示结果。<br/>也可以点“立即扫描”手动试一次。</div></div>`}
+      : `<div class="empty">${ICON_EMPTY_HISTORY}<div class="t">暂无签到记录</div><div class="s">有签到被发现并处理后，这里会显示结果。${st.accounts > 0 ? '<br/>也可以点“立即扫描”手动试一次。' : ''}</div></div>`}
   </div>
   <div class="card">
     <h3>运行日志</h3>
@@ -779,7 +786,7 @@ function renderMine(): string {
   <div class="group-title" id="group-diag">诊断</div>
   <div class="group">
     <div class="grow">
-      <div class="grow-main"><div class="grow-t">连接详情</div><div class="grow-s">IM ${st.imConnected ? '已连接' : st.imAvailable ? '未连接 · 未验证' : '不可用'} · 轮询${st.pollRunning ? '运行中' : '未运行'}</div>${st.lastFoundVia ? `<div class="grow-s">最近发现：${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}</div>` : `<div class="grow-s">最近发现：暂无</div>`}</div>
+      <div class="grow-main"><div class="grow-t">连接详情</div><div class="grow-s">IM ${st.imConnected ? '已连接' : st.imAvailable ? '未连接 · 未验证' : '不可用'} · 轮询${st.pollRunning ? '运行中' : '未运行'}</div>${accounts.length === 0 ? '' : st.lastFoundVia ? `<div class="grow-s">最近发现：${VIA_LABEL[st.lastFoundVia]} · ${st.lastFoundAt ? fmtTime(st.lastFoundAt) : ''}</div>` : `<div class="grow-s">最近发现：暂无</div>`}</div>
     </div>
     <div style="padding:12px 16px 0">
       <label>轮询间隔（秒，默认 30）</label>
