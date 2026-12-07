@@ -1,0 +1,87 @@
+name: Publish Mobile Assets to v3.16.0
+
+# 把 v3.16.0 正式版的安卓 APK / iOS IPA 挂到正式版 Release v3.16.0 上。
+# 为什么不用 API 直接传文件：上传 Release 资产要走 uploads.github.com，
+# 本机的 GitHub 凭据只被授权给 api.github.com，在 Actions 里用 GITHUB_TOKEN 传才行。
+# 触发方式：推送本文件即运行（只认本文件路径的变更），也可在 Actions 页手动触发。
+# 只上传两个移动端资产，不改动 v3.16.0 的名称、正文和 prerelease 状态。
+#
+# 前置条件：
+#   1. 正式版 v3.16.0 已存在（build-release.yml 打 tag v3.16.0 后建）
+#   2. build-android.yml / build-ios.yml 在 main 上已有成功的 run
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-mobile-stable-3.16.0.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-mobile-stable:
+    name: 发布安卓 / iOS 包到正式版 v3.16.0
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 确认正式版 v3.16.0 已存在且是正式版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v3.16.0 --repo liixnglinb/Superstar-checkin --json tagName,isPrerelease,isDraft --jq '{tag: .tagName, prerelease: .isPrerelease, draft: .isDraft}'
+          test "$(gh release view v3.16.0 --repo liixnglinb/Superstar-checkin --json isPrerelease --jq .isPrerelease)" = "false" || {
+            echo "::error::v3.16.0 是预发布或草稿，拒绝挂正式版资产"
+            exit 1
+          }
+
+      - name: 取最新成功的移动端构建并下载产物
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ANDROID_RUN=$(gh run list --workflow build-android.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          IOS_RUN=$(gh run list --workflow build-ios.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "Android run: $ANDROID_RUN"
+          echo "iOS run: $IOS_RUN"
+          test -n "$ANDROID_RUN" && test "$ANDROID_RUN" != "null" || { echo "::error::main 上没有成功的 Android 构建"; exit 1; }
+          test -n "$IOS_RUN" && test "$IOS_RUN" != "null" || { echo "::error::main 上没有成功的 iOS 构建"; exit 1; }
+          mkdir -p dist-mobile/android dist-mobile/ios
+          gh run download "$ANDROID_RUN" --repo liixnglinb/Superstar-checkin --name SuperstarCheckin-3.16.0-stable-android --dir dist-mobile/android
+          gh run download "$IOS_RUN" --repo liixnglinb/Superstar-checkin --name SuperstarCheckin-3.16.0-stable-ios --dir dist-mobile/ios
+          ls -lh dist-mobile/android/ dist-mobile/ios/
+          test -f dist-mobile/android/SuperstarCheckin-3.16.0-stable-android.apk
+          test -f dist-mobile/ios/SuperstarCheckin-3.16.0-stable-ios.ipa
+
+      - name: 核对产物版本（包内 build-meta / Info.plist 必须是 3.16.0）
+        run: |
+          echo "--- APK build-meta ---"
+          META_PATH=$(unzip -l dist-mobile/android/SuperstarCheckin-3.16.0-stable-android.apk | awk '{print $4}' | grep 'build-meta.json' | head -1)
+          test -n "$META_PATH" || { echo "::error::APK 里找不到 build-meta.json"; exit 1; }
+          echo "build-meta 路径：$META_PATH"
+          unzip -p dist-mobile/android/SuperstarCheckin-3.16.0-stable-android.apk "$META_PATH"
+          unzip -p dist-mobile/android/SuperstarCheckin-3.16.0-stable-android.apk "$META_PATH" | grep -q '"version": "3.16.0"' \
+            || { echo "::error::APK 内 build-meta 版本不是 3.16.0"; exit 1; }
+          echo "--- IPA Info.plist ---"
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile('dist-mobile/ios/SuperstarCheckin-3.16.0-stable-ios.ipa') as z:
+              name = [n for n in z.namelist() if n.startswith('Payload/') and n.endswith('App.app/Info.plist')][0]
+              pl = plistlib.loads(z.read(name))
+          assert pl['CFBundleShortVersionString'] == '3.16.0', pl
+          assert pl['CFBundleVersion'] == '7', pl
+          print('iOS version:', pl['CFBundleShortVersionString'], 'build:', pl['CFBundleVersion'])
+          PY
+          echo "--- SHA-256 ---"
+          sha256sum dist-mobile/android/SuperstarCheckin-3.16.0-stable-android.apk dist-mobile/ios/SuperstarCheckin-3.16.0-stable-ios.ipa | tee /tmp/mobile-sha256.txt
+
+      - name: 上传到正式版 v3.16.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v3.16.0 dist-mobile/android/SuperstarCheckin-3.16.0-stable-android.apk dist-mobile/ios/SuperstarCheckin-3.16.0-stable-ios.ipa --repo liixnglinb/Superstar-checkin --clobber
+          echo "--- v3.16.0 资产清单 ---"
+          gh release view v3.16.0 --repo liixnglinb/Superstar-checkin --json assets --jq '.assets[] | "\(.name)  \(.size) bytes"'
