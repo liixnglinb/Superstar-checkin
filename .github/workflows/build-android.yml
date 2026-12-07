@@ -151,11 +151,13 @@ jobs:
             exit 1
           }
           # D5：签名必须是固定 debug keystore 的指纹（否则下次覆盖安装又失败）
-          # 注意：keytool 输出带冒号大写（如 89:D1:…），apksigner 输出小写无冒号，先归一化再比
+          # 注意：keytool 输出带冒号大写（如 89:D1:…），apksigner 输出小写无冒号，先归一化再比；
+          # apksigner 的证书信息走 stderr，必须 2>&1 合并进来，否则 grep 永远是空。
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           test -n "$APKSIGNER" || { echo "::error::找不到 apksigner"; exit 1; }
+          "$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | head -30
           EXPECTED=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
-          ACTUAL=$("$APKSIGNER" verify --print-certs --verbose "$APK" | grep 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}' | tr 'A-F' 'a-f')
+          ACTUAL=$("$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | grep 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}' | tr 'A-F' 'a-f')
           echo "期望签名指纹: $EXPECTED"
           echo "实际签名指纹: $ACTUAL"
           test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL" || {
