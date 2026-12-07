@@ -26,7 +26,7 @@
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
-> 🍎 iOS 版自 v3.16.1 起不再随正式版发布（未签名 IPA 必须自签才能安装，免费 Apple ID 证书 7 天过期）；历史 IPA 仍保留在各版本的 Release 页。
+> 🍎 iOS 版已停止发布：各版本 Release 里的 iOS 安装包已全部移除（未签名 IPA 本来也必须自签才能安装）。分发只保留 Windows 与安卓。
 
 ---
 
@@ -37,7 +37,7 @@
 - **🧰 Misaka 同款功能**：常用位置（最多 50 个，控制台与手机端都能管理）、连续扫码（扫完一张直接扫下一张）、新签到提示音、每账号别名、坐标显示与一键复制、手机定位 + 地图选点、签到详情可折叠。
 - **🔀 检测模式 App 内可切换**：混合 / 只 IM / 只轮询 / 按课表签到，四种模式随时换，不锁死。
 
-> ⚠️ 移动端实话：Windows 与安卓都没经过真实账号验证；手机版目前只保证前台可靠，切到后台后定时器会被系统挂起（后台常驻是后续版本的事）；移动端暂不支持代理；iOS 版不再随正式版发布（历史 IPA 见 Releases）。
+> ⚠️ 移动端实话：Windows 与安卓都没经过真实账号验证；手机版目前只保证前台可靠，切到后台后定时器会被系统挂起（后台常驻是后续版本的事）；移动端暂不支持代理；iOS 版已停止发布。
 
 ---
 
@@ -385,7 +385,7 @@ npm run security:check # 扫描暂存文件的敏感信息（同时由 pre-commi
 
 发布流程：改 `package.json` 版本 → 写 `docs/releases/vX.Y.Z.md` → 提交并打 tag 推送 →
 GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → electron-builder →
-发布 4 个 Windows 资产（带版本号的 exe、固定名 exe、`.blockmap`、`latest.yml`）；安卓 APK 由另一工作流挂载；iOS IPA 自 v3.16.1 起不再随正式版发布（历史版本仍保留）。
+发布 4 个 Windows 资产（带版本号的 exe、固定名 exe、`.blockmap`、`latest.yml`）；安卓 APK 由另一工作流挂载；iOS 已停止发布，各版本 Release 里的 IPA 已全部移除。
 自动更新只认 tag 与资产名，因此四者缺一即视为发布失败。
 
 ---
