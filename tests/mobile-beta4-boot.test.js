@@ -30,18 +30,18 @@ const mobileRoot = path.join(repoRoot, 'mobile')
 function loadBootGuard() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-guard-test-'))
   const out = path.join(tmp, 'boot-guard.cjs')
-  const build = spawnSync(
-    path.join(mobileRoot, 'node_modules', '.bin', 'esbuild'),
-    [
-      path.join(mobileRoot, 'src', 'boot-guard.ts'),
-      '--bundle',
-      '--platform=node',
-      '--format=cjs',
-      `--outfile=${out}`,
-    ],
-    { encoding: 'utf-8' },
-  )
-  assert.equal(build.status, 0, `esbuild 打包 boot-guard 失败：${build.stderr || build.stdout}`)
+  // 跨平台：不要 spawn mobile/node_modules/.bin/esbuild——Windows 上 .bin 里
+  // 扩展名缺失的 shim 是 POSIX shell 脚本，CreateProcess 执行不了，会 ENOENT
+  // （Linux 上它是 ELF 直链所以一直能跑；Windows CI 第一次跑这批测试就挂）。
+  // 改用 esbuild JS API 在进程内打包（根 node_modules 自带 esbuild）。
+  require('esbuild').buildSync({
+    entryPoints: [path.join(mobileRoot, 'src', 'boot-guard.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    outfile: out,
+    logLevel: 'silent',
+  })
   const mod = require(out)
   fs.rmSync(tmp, { recursive: true, force: true })
   return mod
