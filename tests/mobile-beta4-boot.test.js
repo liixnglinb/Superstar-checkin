@@ -5,10 +5,10 @@
  *  1. BootGuard 卡住检测：30 秒看门狗记 stuck 死亡；starting 记录超过
  *     10 分钟没心跳算一次死亡；连续 2 次死亡/卡住进安全模式；心跳只刷新
  *     时间戳不改计数；看门狗记过的同一场卡住 10 分钟内不再重复计。
- *  2. 打包产物断言：APP_VERSION 是 3.15.0-beta.4；8 秒横幅、30 秒错误卡
+ *  2. 打包产物断言：APP_VERSION 是 3.15.2；8 秒横幅、30 秒错误卡
  *     双按钮、安全模式备份文案、版本水印与诊断信息入口都在 bundle 里；
  *     build-meta.json 的版本/构建时间/app.js 哈希（前 8 位）与真实产物对得上；
- *     www 三件套齐全；versionCode 是 4 且 set-android-version.mjs 能正确
+ *     www 三件套齐全；versionCode 是 6 且 set-android-version.mjs 能正确
  *     写进 build.gradle。
  *
  * 办法与 mobile-beta3-polish.test.js 一致：先跑 build-web.mjs 打出真实的
@@ -30,18 +30,18 @@ const mobileRoot = path.join(repoRoot, 'mobile')
 function loadBootGuard() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-guard-test-'))
   const out = path.join(tmp, 'boot-guard.cjs')
-  const build = spawnSync(
-    path.join(mobileRoot, 'node_modules', '.bin', 'esbuild'),
-    [
-      path.join(mobileRoot, 'src', 'boot-guard.ts'),
-      '--bundle',
-      '--platform=node',
-      '--format=cjs',
-      `--outfile=${out}`,
-    ],
-    { encoding: 'utf-8' },
-  )
-  assert.equal(build.status, 0, `esbuild 打包 boot-guard 失败：${build.stderr || build.stdout}`)
+  // 跨平台：不要 spawn mobile/node_modules/.bin/esbuild——Windows 上 .bin 里
+  // 扩展名缺失的 shim 是 POSIX shell 脚本，CreateProcess 执行不了，会 ENOENT
+  // （Linux 上它是 ELF 直链所以一直能跑；Windows CI 第一次跑这批测试就挂）。
+  // 改用 esbuild JS API 在进程内打包（根 node_modules 自带 esbuild）。
+  require('esbuild').buildSync({
+    entryPoints: [path.join(mobileRoot, 'src', 'boot-guard.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    outfile: out,
+    logLevel: 'silent',
+  })
   const mod = require(out)
   fs.rmSync(tmp, { recursive: true, force: true })
   return mod
@@ -138,8 +138,8 @@ function buildWebOnce() {
 let out
 test('D1/D5：bundle 里有 8 秒横幅、30 秒错误卡双按钮与诊断入口', () => {
   out = buildWebOnce()
-  assert.ok(out.js.includes('3.15.0-beta.4'), 'bundle 里版本号不是 3.15.0-beta.4')
-  assert.ok(!out.js.includes('3.15.0-beta.3'), 'bundle 里还残留 beta.3 版本号')
+  assert.ok(out.js.includes('3.15.2'), 'bundle 里版本号不是 3.15.2')
+  assert.ok(!out.js.includes('3.15.1'), 'bundle 里还残留 3.15.1 版本号')
   // 注：'旧数据已备份' 不再断言——它只存在于安全模式的 transient Toast 里，
   // Kai 2026-12-07 13:41 决定删掉该 Toast（与常驻横幅重叠遮按钮）。
   for (const s of ['启动缓慢，仍在尝试', '进入安全模式', '重试启动', '诊断信息', '复制诊断信息']) {
@@ -166,16 +166,16 @@ test('D5：build-meta.json 与真实产物对得上，www 三件套齐全', () =
   const metaPath = path.join(mobileRoot, 'www', 'build-meta.json')
   assert.ok(fs.existsSync(metaPath), 'www 缺少 build-meta.json')
   const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
-  assert.equal(meta.version, '3.15.0-beta.4')
+  assert.equal(meta.version, '3.15.2')
   assert.ok(!Number.isNaN(Date.parse(meta.builtAt)), `builtAt 不是合法时间：${meta.builtAt}`)
   const realHash = crypto.createHash('sha256').update(out.rawJs).digest('hex').slice(0, 8)
   assert.equal(meta.appJsHash, realHash, `appJsHash 与真实 app.js 哈希不符：${meta.appJsHash} vs ${realHash}`)
   assert.match(meta.appJsHash, /^[0-9a-f]{8}$/)
 })
 
-test('D5：versionCode 是 4，set-android-version.mjs 能写进 build.gradle', () => {
+test('D5：versionCode 是 6，set-android-version.mjs 能写进 build.gradle', () => {
   const versionJson = JSON.parse(fs.readFileSync(path.join(mobileRoot, 'version.json'), 'utf-8'))
-  assert.equal(versionJson.versionCode, 4)
+  assert.equal(versionJson.versionCode, 6)
   // 用一份假的 build.gradle 验脚本（写完即删，不留 android/ 目录）
   const gradleDir = path.join(mobileRoot, 'android', 'app')
   fs.mkdirSync(gradleDir, { recursive: true })
@@ -191,8 +191,8 @@ test('D5：versionCode 是 4，set-android-version.mjs 能写进 build.gradle', 
     })
     assert.equal(r.status, 0, `set-android-version 失败：${r.stderr || r.stdout}`)
     const patched = fs.readFileSync(gradlePath, 'utf-8')
-    assert.ok(patched.includes('versionCode 4'), 'build.gradle 的 versionCode 没写成 4')
-    assert.ok(patched.includes('versionName "3.15.0-beta.4"'), 'build.gradle 的 versionName 没写成 3.15.0-beta.4')
+    assert.ok(patched.includes('versionCode 6'), 'build.gradle 的 versionCode 没写成 6')
+    assert.ok(patched.includes('versionName "3.15.2"'), 'build.gradle 的 versionName 没写成 3.15.2')
   } finally {
     fs.rmSync(path.join(mobileRoot, 'android'), { recursive: true, force: true })
   }

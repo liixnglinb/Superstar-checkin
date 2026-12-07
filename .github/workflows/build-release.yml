@@ -89,6 +89,20 @@ jobs:
       - name: 验证界面结构
         run: npm run validate:ui
 
+      - name: 安装移动端依赖（测试要打 mobile 包）
+        # v3.15.1 教训：beta.2/3/4 新加的移动端测试经 build-web.mjs 调
+        # mobile/scripts/aliases.mjs 解析 mobile/node_modules 里的 buffer 等
+        # 依赖；本工作流以前只装根目录依赖，Windows runner 上根本没有
+        # mobile/node_modules，测试步骤 7 个用例全挂“缺少依赖 buffer”
+        # （run 47745951652 / 47746613859）。本地与 Android/iOS CI 里
+        # mobile/node_modules 一直存在，所以那边都通过。
+        # mobile/ 有 package-lock.json，用 npm ci；没有则退化为 npm install。
+        working-directory: mobile
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          test -f node_modules/buffer/index.js || { echo "::error::mobile 依赖没装好：缺少 node_modules/buffer"; exit 1; }
+
       - name: 测试（node:test 全量）
         # 测试不过就不打包：坏版本不该被装进用户机器
         run: npm test

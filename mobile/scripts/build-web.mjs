@@ -18,6 +18,41 @@ const repoRoot = path.resolve(root, '..')
 const outdir = path.join(root, 'www')
 fs.mkdirSync(outdir, { recursive: true })
 
+// 并发防呆：node --test 并行跑多个测试文件时，mobile-web-boot /
+// mobile-beta3-polish / mobile-beta4-boot 三个文件会同时 spawn 本脚本，
+// 同时写同一份 www/app.js + build-meta.json；读到一半的产物会让 appJsHash
+// 断言挂掉，Windows 上还可能因文件锁定直接写失败（本地 30 次循环复现 2 次）。
+// 拿一个目录锁把并发的构建串行化（mkdir 是原子的）。
+const lockDir = path.join(root, 'www.lock')
+function releaseLock() {
+  try {
+    fs.rmSync(lockDir, { recursive: true, force: true })
+  } catch {}
+}
+function acquireLock() {
+  const started = Date.now()
+  for (;;) {
+    try {
+      fs.mkdirSync(lockDir)
+      fs.writeFileSync(path.join(lockDir, 'owner.txt'), `${process.pid} ${new Date().toISOString()}\n`)
+      process.on('exit', releaseLock)
+      return
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e
+      // 旧锁超过 120 秒没释放，认为是上次崩掉残留的，拆掉重拿
+      try {
+        if (Date.now() - fs.statSync(lockDir).mtimeMs > 120000) {
+          fs.rmSync(lockDir, { recursive: true, force: true })
+          continue
+        }
+      } catch {}
+      if (Date.now() - started > 180000) throw new Error('build-web 等 www 锁超时（超过 180 秒未拿到）')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
+  }
+}
+acquireLock()
+
 // index.html / 样式拷贝进 www/
 for (const f of ['index.html', 'styles.css']) {
   fs.copyFileSync(path.join(root, 'src', f), path.join(outdir, f))
@@ -82,3 +117,4 @@ const buildMeta = {
 }
 fs.writeFileSync(path.join(outdir, 'build-meta.json'), JSON.stringify(buildMeta, null, 2) + '\n')
 console.log(`[mobile] build-meta: ${buildMeta.version} builtAt=${buildMeta.builtAt} appJsHash=${appJsHash}`)
+releaseLock()

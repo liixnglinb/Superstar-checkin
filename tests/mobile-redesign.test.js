@@ -89,6 +89,6 @@ test('重设计：Tab 与页眉（今天/课程/扫码/我的，4 个药丸 + 11
   assert.ok(out.js.includes('"今天"'), 'bundle 里没有页眉标题「今天」')
   assert.ok(out.html.includes('id="appbar-title"'), 'index.html 没有 #appbar-title')
   // 版本与 D1–D5 启动修复原样保留
-  assert.ok(out.js.includes('3.15.0-beta.4'), 'APP_VERSION 不是 3.15.0-beta.4')
+  assert.ok(out.js.includes('3.15.2'), 'APP_VERSION 不是 3.15.2')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
 })
