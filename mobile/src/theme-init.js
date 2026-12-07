@@ -1,9 +1,14 @@
-try {
-  const choice = localStorage.getItem('voyra-theme') || 'system'
-  const isLight = choice === 'light' || (choice === 'system' && !matchMedia('(prefers-color-scheme: dark)').matches)
-  const theme = isLight ? 'light' : 'dark'
-  document.documentElement.dataset.theme = theme
-  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme)
-} catch {
-  document.documentElement.dataset.theme = 'dark'
-}
+(function initTheme() {
+  try {
+    var saved = localStorage.getItem('voyra-theme') || 'system';
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var resolved = saved === 'system' ? (prefersDark ? 'dark' : 'light') : saved;
+    document.documentElement.dataset.theme = resolved;
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute('content', resolved);
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute('content', resolved === 'dark' ? '#090B10' : '#F4F6FB');
+  } catch (e) {
+    document.documentElement.dataset.theme = 'light';
+  }
+})();
