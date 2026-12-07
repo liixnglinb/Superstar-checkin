@@ -34,7 +34,7 @@ export function History({ make, select, settings, course, onRename, onDelete, mo
         {['今天', '昨天', '7 天内', '更早'].map(group => {
           const list = shown.filter(item => period(item.updated) === group)
           return list.length ? <section key={group}><h3>{group}</h3>{list.map(item =>
-            <div className={'chat-history-row group' + (active === item.id ? ' active' : '')} key={item.id}>
+            <div className={'chat-history-row' + (active === item.id ? ' active' : '')} key={item.id}>
               <button className="chat-history-select" title={item.title} onClick={() => select(item.id)}><MessageCircle size={16}/><span>{item.title}</span></button>
               <div className="chat-history-actions">
                 <button className="chat-icon" aria-label={'重命名 ' + item.title} onClick={() => onRename(item.id, item.title)}><Pencil size={14}/></button>

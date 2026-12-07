@@ -28,14 +28,14 @@ interface ModalInfo { kind: ModalKind; id?: string; value?: string; provider?: P
 const MessageRow = memo(function MessageRow({ msg, busy, edit, retry, vote }: {
   msg: Message; busy?: boolean; edit: (msg: Message) => void; retry: (id: string) => void; vote: (key: string, value: 'up' | 'down') => void
 }) {
-  if (msg.role === 'user') return <article className="chat-message chat-user group" aria-label="你的消息">
+  if (msg.role === 'user') return <article className="chat-message chat-user" aria-label="你的消息">
     <div className="chat-bubble">{msg.text && <div>{msg.text}</div>}{msg.files?.map(f => <div className="chat-file" key={f.id}>
       {f.data ? <img alt={f.name} src={f.data} /> : <Paperclip size={16} />} <span>{f.name}</span>
     </div>)}</div>
     <div className="chat-actions">{msg.text && <CopyButton text={msg.text} />}
       <button className="chat-icon" title="编辑并重新发送" aria-label="编辑并重新发送" onClick={() => edit(msg)}><PenLine size={15}/></button></div>
   </article>
-  return <article className="chat-message chat-assistant group" aria-label="AI 回复" aria-busy={busy || undefined}>
+  return <article className="chat-message chat-assistant" aria-label="AI 回复" aria-busy={busy || undefined}>
     <div className={'chat-avatar' + (busy ? ' is-generating' : '')}><Sparkles size={21}/></div>
     <div className="chat-answer">
       {msg.thinking && <details className="chat-thinking"><summary><ChevronDown size={15}/> 思考过程</summary><div>{msg.thinking}</div></details>}

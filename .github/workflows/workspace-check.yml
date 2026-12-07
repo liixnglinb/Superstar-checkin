@@ -36,6 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - run: npm ci
       - run: npm ci --prefix mobile
       - run: npm --prefix mobile run build
       - working-directory: mobile
@@ -50,9 +51,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci
       - run: npm ci --prefix mobile
       - run: npm --prefix mobile run build
       - working-directory: mobile
         run: npx cap sync ios
       - working-directory: mobile/ios/App
         run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - run: npm run build:windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workspace-windows-check
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
