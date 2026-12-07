@@ -4,21 +4,19 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark light" />
-<script>
-  /* 主题预设：首屏前就定下深/浅色，避免闪烁。默认深色；'system' 跟随系统。 */
-  try {
-    var __t = localStorage.getItem('voyra-theme') || 'dark'
-    var __d = __t === 'light' ? 'light' : (__t === 'system' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-    document.documentElement.setAttribute('data-theme', __d)
-    var __m = document.querySelector('meta[name="color-scheme"]'); if (__m) __m.setAttribute('content', __d)
-  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark') }
-</script>
-<title>学习通自动签到</title>
+<script src="theme-init.js"></script>
+<!-- 主题键：voyra-theme -->
+<title>学习工作台</title>
+<link rel="icon" href="icon.png" />
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="chat-utilities.css" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+<div id="chat-workspace" hidden></div>
 <div id="app">
   <header class="appbar">
+    <button type="button" id="open-workspace" class="workspace-link">AI 对话</button>
     <div class="appbar-title" id="appbar-title"><div class="skel skel-appbar-title"></div></div>
     <div class="appbar-sub"><span id="status-dot" class="dot dot-off"></span><span id="status-text">正在准备…</span></div>
   </header>

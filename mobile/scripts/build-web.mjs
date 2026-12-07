@@ -10,12 +10,21 @@ import * as fs from 'node:fs'
 import * as crypto from 'node:crypto'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
+import { parseEnv } from 'node:util'
 import { getAliases } from './aliases.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = path.resolve(root, '..')
 
 const outdir = path.join(root, 'www')
+const envFile = path.join(root, '.env')
+const localEnv = fs.existsSync(envFile) ? parseEnv(fs.readFileSync(envFile, 'utf-8')) : {}
+const aiDefaults = {}
+for (const name of ['AI_PROVIDER', 'AI_OPENAI_BASE_URL', 'AI_OPENAI_MODEL', 'AI_GEMINI_BASE_URL', 'AI_GEMINI_MODEL']) {
+  const value = process.env[name] ?? localEnv[name]
+  if (value) aiDefaults[name] = value
+}
 fs.mkdirSync(outdir, { recursive: true })
 
 // 并发防呆：node --test 并行跑多个测试文件时，mobile-web-boot /
@@ -54,7 +63,7 @@ function acquireLock() {
 acquireLock()
 
 // index.html / 样式拷贝进 www/
-for (const f of ['index.html', 'styles.css']) {
+for (const f of ['index.html', 'styles.css', 'theme-init.js']) {
   fs.copyFileSync(path.join(root, 'src', f), path.join(outdir, f))
 }
 // 桌面图标作启动占位（原生启动图由 cap add 生成的平台工程管理）
@@ -69,18 +78,36 @@ const result = await esbuild.build({
   format: 'iife',
   outfile: path.join(outdir, 'app.js'),
   sourcemap: false,
+  jsx: 'automatic',
+  loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
+  assetNames: 'fonts/[name]-[hash]',
   minify: false,
-  logLevel: 'info',
+  logLevel: 'silent',
   metafile: true,
   alias: getAliases(root),
   // 浏览器没有全局 process：裸引用 process 的 Node 兼容包（如 util）
   // 会在模块顶层崩掉，见 shims/process-inject.ts
   inject: [path.join(root, 'src', 'shims', 'process-inject.ts')],
   define: {
+    __WORKSPACE_AI_DEFAULTS__: JSON.stringify(aiDefaults),
     __dirname: '"/app-data"',
     'process.env.NODE_ENV': '"production"',
   },
 })
+
+// Preserve the existing vendored SDK without changing its code. Its two
+// precedence warnings are upstream; report every other warning normally.
+const knownVendorWarning = warning =>
+  warning.id === 'suspicious-boolean-not' &&
+  /(?:^|[\\/])Easemob-chat-3\.6\.3\.js$/.test(warning.location?.file ?? '')
+const warnings = result.warnings.filter(warning => !knownVendorWarning(warning))
+for (const warning of await esbuild.formatMessages(warnings, { kind: 'warning' })) console.warn(warning)
+
+const tailwind = spawnSync(process.execPath, [
+  path.join(root, 'node_modules/@tailwindcss/cli/dist/index.mjs'),
+  '-i', path.join(root, 'src/chat/tailwind.css'), '-o', path.join(outdir, 'chat-utilities.css'), '--minify',
+], { cwd: root, stdio: 'inherit' })
+if (tailwind.status !== 0) throw tailwind.error ?? new Error('Tailwind 构建失败')
 
 const meta = result.metafile
 const bytes = Object.values(meta.outputs).reduce((n, o) => n + o.bytes, 0)

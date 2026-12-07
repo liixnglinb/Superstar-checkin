@@ -390,6 +390,19 @@ app.whenReady().then(() => {
       return { ok: false, message: String(err) }
     }
   })
+  // 打开官方学习通（v3.15.3 桌面）：签到由本人在官方客户端完成。
+  // Windows 没有官方桌面应用（超星只发 Android / iOS），用系统浏览器打开
+  // 官方登录页 https://i.chaoxing.com（已核对为官方用户登录页）；手机上
+  // 请直接打开学习通 App。返回结果供界面给反馈，失败时界面提示手动访问。
+  ipcMain.handle('open-chaoxing', async () => {
+    const url = 'https://i.chaoxing.com'
+    try {
+      await shell.openExternal(url)
+      return { ok: true, url }
+    } catch (err) {
+      return { ok: false, url, message: String((err && err.message) || err) }
+    }
+  })
   // 免责声明「不同意并退出」：真正退出应用（不驻留托盘）
   ipcMain.on('app-quit', () => {
     quitting = true
@@ -569,15 +582,25 @@ app.whenReady().then(() => {
     pushUpdateState()
     // 镜像自身的清单不能证明安装包可信；必须先取得 GitHub 官方清单作为基准。
     const official = await netGet(GH_DIRECT + '/latest.yml', { timeoutMs: 9000, maxBytes: 256 * 1024 })
-    try {
-      if (!official.ok || !official.body || !official.body.length) throw new Error('不可达')
-      trustedManifest = parseUpdateManifest(YAML.parse(official.body.toString('utf8')))
-    } catch (_) {
+    if (!official.ok || !official.body || !official.body.length) {
       trustedManifest = null
       rankedSources = []
       updateState.latest = ''
       updateState.phase = 'error'
-      updateState.message = '无法获取 GitHub 官方更新清单，无法安全校验更新包；请检查网络后重试。'
+      updateState.message = '无法获取 GitHub 官方更新清单，无法安全校验更新包；请检查网络后重试。当前版本可继续使用。'
+      pushUpdateState()
+      return updateState
+    }
+    try {
+      trustedManifest = parseUpdateManifest(YAML.parse(official.body.toString('utf8')))
+    } catch (e) {
+      // 清单拿到了但内容无效（缺版本号/校验值/安装包名非法）：不是网络问题，
+      // 是该 Release 没发完整；不要当成「不可达」让用户白查网络，也不要下载。
+      trustedManifest = null
+      rankedSources = []
+      updateState.latest = ''
+      updateState.phase = 'error'
+      updateState.message = '官方更新清单无效（' + String((e && e.message) || e) + '），请确认该 Release 已完整发布；当前版本可继续使用。'
       pushUpdateState()
       return updateState
     }
@@ -669,6 +692,10 @@ app.whenReady().then(() => {
       }
     }
     updateState.phase = 'error'
+    // 下载失败必须清掉旧的安装包路径：它属于上一个版本（或根本不存在），
+    // 留着会让界面在失败后仍显示「更新已就绪」/允许安装一个过期包。
+    // 旧版本本身不受影响：进程不退出、不卸载，照常继续使用。
+    updateState.installerPath = ''
     updateState.message = lastErr || '下载失败，请稍后重试'
     pushUpdateState()
     return false
@@ -725,8 +752,13 @@ app.whenReady().then(() => {
     pushUpdateState()
   })
   autoUpdater.on('error', (e) => {
-    // 下载过程中的错误由 startUpdateDownload 的 catch 兜底；这里只更新状态文案
+    // 下载中网络中断时 electron-updater 只发 error 事件，downloadUpdate()
+    // 未必立即 reject：此前这里只改文案不改 phase，界面会永远停在「下载中」，
+    // 用户既看不到失败，也找不到重试入口。现在直接置为 error，失败可重试，
+    // 旧版本继续可用（不退出、不卸载、不清配置）。
     if (updateState.phase === 'downloading') {
+      updateState.phase = 'error'
+      updateState.installerPath = ''
       updateState.message = friendlyUpdateError(e)
       pushUpdateState()
     }

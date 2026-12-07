@@ -2,7 +2,7 @@
 /**
  * 把版本写进 Android 原生工程（CI 在 `npx cap sync android` 之后调用）。
  *
- * 背景：android/ 目录不进仓库（CI 现场 `cap add` 生成），build.gradle 里
+ * 背景：Capacitor 初次生成工程时，build.gradle 里
  * 默认 versionCode 1、versionName "1.0"，每轮 CI 打出来的包版本号都一样，
  * 加上每轮 CI 的 debug keystore 都不同，覆盖安装会静默失败
  * （INSTALL_FAILED_UPDATE_INCOMPATIBLE）。

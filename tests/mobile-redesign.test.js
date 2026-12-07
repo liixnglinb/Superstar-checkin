@@ -68,6 +68,16 @@ test('重设计：青绿 token 与课程配色', () => {
   assert.ok(out.js.includes('data-countdown'), 'bundle 里没有首页倒计时 data-countdown')
   assert.ok(out.js.includes('今日时间轴'), 'bundle 里没有「今日时间轴」')
   assert.ok(out.js.includes('今天没课'), 'bundle 里没有「今天没课」空状态')
+  // v3.15.3 新方向：倒计时带单位文案、主按钮是打开官方学习通、首页不再有应用内自动签到入口
+  assert.ok(out.js.includes('分钟后开始'), 'bundle 里没有带单位的倒计时文案「分钟后开始」')
+  assert.ok(out.js.includes('打开学习通去签到'), 'bundle 里没有「打开学习通去签到」主按钮')
+  assert.ok(out.js.includes('chaoxing://'), 'bundle 里没有学习通 App 跳转链接 chaoxing://')
+  assert.ok(out.js.includes('今天的课都上完了'), 'bundle 里没有今日课程已结束的 Hero 文案')
+  assert.ok(out.js.includes('本地记录'), 'bundle 里没有「本地记录」说明（本地记录与官方结果要区分）')
+  assert.ok(out.js.includes('查看运行日志'), 'bundle 里没有归入诊断的「查看运行日志」')
+  assert.ok(!out.js.includes('立即扫描'), 'bundle 里还有「立即扫描」（应用内自动签到流程没拆掉）')
+  assert.ok(!out.js.includes('监听运行中'), 'bundle 里还有首页「监听运行中」文案（技术状态应归入诊断）')
+  assert.ok(!out.js.includes('监听未启动'), 'bundle 里还有首页「监听未启动」文案（技术状态应归入诊断）')
 })
 
 test('重设计：带连字符的 data-* 属性必须用 getAttribute 读（dataset 驼峰陷阱回归）', () => {
@@ -91,4 +101,8 @@ test('重设计：Tab 与页眉（今天/课程/扫码/我的，4 个药丸 + 11
   // 版本与 D1–D5 启动修复原样保留
   assert.ok(out.js.includes('3.15.2'), 'APP_VERSION 不是 3.15.2')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
+  // v3.15.3：安全模式跳转落点、表单行内报错、长课程名换行/教室编号不断开
+  assert.ok(out.css.includes('scroll-margin-top: 96px'), 'styles.css 丢了 #group-diag 的 scroll-margin-top: 96px（安全模式跳转会被页眉盖住）')
+  assert.ok(out.css.includes('.form-err'), 'styles.css 没有表单行内报错 .form-err')
+  assert.ok(out.css.includes('overflow-wrap: break-word'), 'styles.css 没有 overflow-wrap: break-word（长课程名换行用）')
 })

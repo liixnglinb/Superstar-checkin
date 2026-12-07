@@ -176,17 +176,23 @@ test('D5：build-meta.json 与真实产物对得上，www 三件套齐全', () =
 test('D5：versionCode 是 6，set-android-version.mjs 能写进 build.gradle', () => {
   const versionJson = JSON.parse(fs.readFileSync(path.join(mobileRoot, 'version.json'), 'utf-8'))
   assert.equal(versionJson.versionCode, 6)
-  // 用一份假的 build.gradle 验脚本（写完即删，不留 android/ 目录）
-  const gradleDir = path.join(mobileRoot, 'android', 'app')
-  fs.mkdirSync(gradleDir, { recursive: true })
-  const gradlePath = path.join(gradleDir, 'build.gradle')
+  // 在临时工程里验证，避免测试覆盖或删除开发者的原生工程。
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'checkin-android-version-'))
+  const gradleDir = path.join(fixture, 'android', 'app')
   try {
+    fs.mkdirSync(gradleDir, { recursive: true })
+    fs.mkdirSync(path.join(fixture, 'src'))
+    fs.mkdirSync(path.join(fixture, 'scripts'))
+    for (const file of ['version.json', 'src/version.ts', 'scripts/set-android-version.mjs']) {
+      fs.copyFileSync(path.join(mobileRoot, file), path.join(fixture, file))
+    }
+    const gradlePath = path.join(gradleDir, 'build.gradle')
     fs.writeFileSync(
       gradlePath,
       'android {\n    defaultConfig {\n        applicationId "com.liixnglinb.chaoxingcheckin"\n        versionCode 1\n        versionName "1.0"\n    }\n}\n',
     )
     const r = spawnSync(process.execPath, ['scripts/set-android-version.mjs'], {
-      cwd: mobileRoot,
+      cwd: fixture,
       encoding: 'utf-8',
     })
     assert.equal(r.status, 0, `set-android-version 失败：${r.stderr || r.stdout}`)
@@ -194,6 +200,6 @@ test('D5：versionCode 是 6，set-android-version.mjs 能写进 build.gradle', 
     assert.ok(patched.includes('versionCode 6'), 'build.gradle 的 versionCode 没写成 6')
     assert.ok(patched.includes('versionName "3.15.2"'), 'build.gradle 的 versionName 没写成 3.15.2')
   } finally {
-    fs.rmSync(path.join(mobileRoot, 'android'), { recursive: true, force: true })
+    fs.rmSync(fixture, { recursive: true, force: true })
   }
 })

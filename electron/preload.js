@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('appCtl', {
   getAutoLaunch: () => ipcRenderer.invoke('auto-launch-get'),
   setAutoLaunch: (v) => ipcRenderer.invoke('auto-launch-set', v),
   quit: () => ipcRenderer.send('app-quit'),
+  // 打开官方学习通（v3.15.3 桌面）：主进程用系统浏览器打开官方登录页，
+  // 签到由本人在官方客户端完成。浏览器里打开控制台时无此桥，由界面退回 window.open。
+  openChaoxing: () => ipcRenderer.invoke('open-chaoxing'),
 })
 
 contextBridge.exposeInMainWorld('updateCtl', {
