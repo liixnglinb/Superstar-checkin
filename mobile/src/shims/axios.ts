@@ -103,6 +103,12 @@ async function doRequest(config: RequestConfig): Promise<AxiosLikeResponse> {
     data = JSON.stringify(data)
   }
 
+  // 字符串请求体必须带 Content-Type：Android 原生层（CapacitorHttpUrlConnection.setRequestBody）
+  // 在 Content-Type 为空时直接 return，请求体会被静默丢弃。表单串按 urlencoded 兜底。
+  if (typeof data === 'string' && !headers['Content-Type'] && !headers['content-type']) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded'
+  }
+
   let status = 0
   let rawText = ''
   let resHeaders: Record<string, string> = {}

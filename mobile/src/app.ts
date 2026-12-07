@@ -1,8 +1,9 @@
 /**
  * 移动端 UI 入口（3 个 Tab：签到 / 课程课表 / 我的）。
  *
- * 信息优先级：签到绝对优先（实时监听状态 + 拍照 / 位置 / 普通·扫码·签到码三大入口），
+ * 信息优先级：签到绝对优先（实时监听状态 + 位置签到 / 扫码·签到码两大入口），
  * 课程课表退居二线（分段控制器切换「今日课表 / 全部课程」），我的管账号、推送与主题。
+ * 普通签到与拍照 / 手势签到本应用一律不处理（不签、不提醒），用户自己在学习通里签。
  *
  * 壳层（页头 / 三个 Tab 面板 / 底部导航）来自 index.html，导航与主题切换由
  * ui-navigation.ts 的 bindMobileShellNavigation() 负责；本文件只往壳里的
@@ -459,10 +460,10 @@ function renderStatus(): void {
   if (badge) badge.textContent = st.imConnected ? 'IM 实时推送' : st.pollRunning ? '轮询检测' : '监听未启动'
   if (st.hasPendingQr) {
     if (title) title.textContent = '有二维码签到待处理'
-    if (desc) desc.textContent = '老师发起了二维码签到：点下方「普通 / 扫码 / 签到码」拍照识别后确认签到。'
+    if (desc) desc.textContent = '老师发起了二维码签到：点下方「扫码 / 签到码」拍照识别后确认签到。'
   } else {
     if (title) title.textContent = '正在守护您的课堂签到'
-    if (desc) desc.textContent = '收到老师发起的普通、位置、二维码或拍照签到时，将第一时间自动响应或弹窗提醒。'
+    if (desc) desc.textContent = '收到老师发起的位置签到或二维码签到时，将第一时间自动响应或弹窗提醒。'
   }
 }
 
@@ -593,7 +594,7 @@ function renderCheckin(): void {
         ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="safe-link">查看详情${ICON_CHEV_16}</span></button>`
         : '',
       ...data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`),
-      st.hasPendingQr ? `<div class="warn-box"><b>有二维码签到待处理</b>：点「普通 / 扫码 / 签到码」拍照识别。</div>` : '',
+      st.hasPendingQr ? `<div class="warn-box"><b>有二维码签到待处理</b>：点「扫码 / 签到码」拍照识别。</div>` : '',
       demoVariant ? `<div class="note-card">演示数据：以下内容为演示内容，非真实账号数据。</div>` : '',
     ].join('')
   }
@@ -920,7 +921,6 @@ type SheetState =
   | { kind: 'course'; courseId: string; courseName: string; edit: boolean }
   | { kind: 'addAccount' }
   | { kind: 'locations' }
-  | { kind: 'photo' }
   | { kind: 'history' }
 type ModalState = { title: string; msg: string; confirmLabel: string; onConfirm: () => void | Promise<void> } | null
 let sheetState: SheetState | null = null
@@ -1006,20 +1006,6 @@ function sheetHtml(s: SheetState): string {
       <input id="acc-pass" type="password" placeholder="学习通密码（加密存储，不上传）" />
       <div class="note-card" style="margin-top:12px">密码经 AES 加密后存 config.yaml，密钥在系统安全存储（Keychain / Keystore）。桌面 DPAPI 密文在手机上读不出来，需重新输入一次密码。</div>
       <div class="sheet-foot"><button class="btn btn-solid btn-block" id="btn-add-acc">添加账号并登录</button></div>
-    </div>`
-  }
-  if (s.kind === 'photo') {
-    return `
-    <div class="sheet-backdrop" data-sheet-backdrop></div>
-    <div class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-handle"></div>
-      <div class="sheet-title">拍照签到<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="warn-box" style="margin-top:12px">拍照签到需要本人到场拍摄，本应用不代签。</div>
-      <div class="note-card" style="margin-top:10px">监听服务发现拍照签到时会推送提醒；请在官方学习通 App 内手动完成拍照并提交。普通签到、位置签到仍由本应用自动处理。</div>
-      <div class="sheet-foot">
-        <a class="btn btn-solid btn-block" href="chaoxing://">打开学习通去签到</a>
-        <a class="btn btn-soft btn-block" href="https://app.chaoxing.com" target="_blank" rel="noopener">未安装？去下载</a>
-      </div>
     </div>`
   }
   if (s.kind === 'locations') {
@@ -1224,7 +1210,8 @@ function bindSheet(): void {
       toast(`已添加：${name}`)
       closeSheet()
     } catch (e: any) {
-      toast(`登录失败：${e.message}`)
+      // 引擎抛的错本身可能已带「登录失败：」前缀，去掉避免「登录失败：登录失败：…」
+      toast(`登录失败：${String(e?.message || '未知错误').replace(/^登录失败[:：]\s*/, '')}`)
     } finally {
       busy = false
       render()
@@ -1650,9 +1637,8 @@ function bindShell(): void {
     render()
   })
   byId('btnScanNow')?.addEventListener('click', () => void scanNow())
-  byId('btnModePhoto')?.addEventListener('click', () => openSheet({ kind: 'photo' }))
   byId('btnModeLocation')?.addEventListener('click', () => openSheet({ kind: 'locations' }))
-  byId('btnModeNormal')?.addEventListener('click', () => openScan())
+  byId('btnModeQr')?.addEventListener('click', () => openScan())
   byId('btnQuickQr')?.addEventListener('click', () => openScan())
   byId('btnQuickLocationPreset')?.addEventListener('click', () => openSheet({ kind: 'locations' }))
   byId('btnClearHistory')?.addEventListener('click', () => openSheet({ kind: 'history' }))

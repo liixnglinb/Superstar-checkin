@@ -308,6 +308,15 @@ skills-study/
 !assets/icon.svg
 !assets/icon-24.svg
 !assets/icon-16.svg
+# 安卓图标四层（旧版 / 圆形 / 自适应前景 / 自适应背景）：build-android-icons.js 的输入与产物
+!assets/android-icon.svg
+!assets/android-icon-round.svg
+!assets/android-icon-foreground.svg
+!assets/android-icon-background.svg
+!assets/android-icon.png
+!assets/android-icon-round.png
+!assets/android-icon-foreground.png
+!assets/android-icon-background.png
 
 
 # 安装版运行解包产物

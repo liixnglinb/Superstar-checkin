@@ -99,13 +99,34 @@ jobs:
         working-directory: mobile
         run: node scripts/set-android-version.mjs
 
-      - name: 写入应用图标
+      - name: 写入应用图标（四层：旧版 / 圆形 / 自适应前景 / 自适应背景）
         working-directory: mobile
         run: |
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p android/app/src/main/res/mipmap-$d
-            cp ../assets/app-icon.png android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cp ../assets/android-icon.png            android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cp ../assets/android-icon-round.png      android/app/src/main/res/mipmap-$d/ic_launcher_round.png
+            cp ../assets/android-icon-foreground.png android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png
+            cp ../assets/android-icon-background.png android/app/src/main/res/mipmap-$d/ic_launcher_background.png
           done
+          # Android 8.0+ 走自适应图标：Capacitor 生成的 v26 XML 指向 @color/ic_launcher_background
+          # （白色）与默认前景，必须一起覆盖，否则新系统桌面显示的还是默认图标。
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+          for f in ic_launcher ic_launcher_round; do
+            cat > "android/app/src/main/res/mipmap-anydpi-v26/$f.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@mipmap/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+          done
+          cat > android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#4F46E5</color>
+          </resources>
+          XML
 
       # D5：用仓库里提交的固定 debug keystore 签名（mobile/debug.keystore，
       # 标准 Android debug 凭证 android/androiddebugkey）。

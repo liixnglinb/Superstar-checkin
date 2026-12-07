@@ -71,17 +71,23 @@ test('重设计：靛蓝 token 与课程配色', () => {
   assert.ok(out.js.includes('今日课表'), 'bundle 里没有「今日课表」')
   assert.ok(out.js.includes('今天没课'), 'bundle 里没有「今天没课」空状态')
   assert.ok(out.js.includes('分钟后开始'), 'bundle 里没有带单位的倒计时文案「分钟后开始」')
-  assert.ok(out.js.includes('打开学习通去签到'), 'bundle 里没有「打开学习通去签到」引导')
-  assert.ok(out.js.includes('chaoxing://'), 'bundle 里没有学习通 App 跳转链接 chaoxing://')
   assert.ok(out.js.includes('本地记录'), 'bundle 里没有「本地记录」说明（本地记录与官方结果要区分）')
   assert.ok(out.js.includes('查看运行日志'), 'bundle 里没有归入诊断的「查看运行日志」')
-  // 签到优先：首页三大签到入口在壳里，监听状态与手动检测在 bundle 里
-  for (const s of ['拍照签到', '位置签到', '普通 / 扫码 / 签到码', '立即检测待签任务']) {
+  // 签到优先：首页两大签到入口在壳里，监听状态与手动检测在 bundle 里
+  for (const s of ['位置签到', '扫码 / 签到码', '立即检测待签任务']) {
     assert.ok(out.html.includes(s), `index.html 缺少签到页关键入口：${s}`)
   }
   for (const s of ['IM 实时监听中', '立即检测待签任务', 'scanOnce']) {
     assert.ok(out.js.includes(s), `bundle 里缺少签到页关键逻辑：${s}`)
   }
+  // 普通签到与拍照签到已彻底去掉：界面与包里都不许再有入口或引导
+  assert.ok(!out.html.includes('拍照签到'), 'index.html 还有拍照签到入口')
+  assert.ok(!out.html.includes('普通 / 扫码 / 签到码'), 'index.html 还有普通签到入口')
+  assert.ok(!out.js.includes('本应用不代签'), 'bundle 里还有拍照签到引导弹层')
+  assert.ok(!out.js.includes('chaoxing://'), 'bundle 里还有学习通跳转链接（拍照签到引导应已移除）')
+  // 引擎层：普通签到与拍照 / 手势签到一律不处理（不签、不提醒）
+  assert.ok(out.js.includes('是普通签到，本应用不处理'), 'bundle 里没有普通签到拦截逻辑')
+  assert.ok(out.js.includes('是拍照/手势签到，本应用不处理'), 'bundle 里没有拍照/手势签到拦截逻辑')
   assert.ok(!out.js.includes('立即扫描'), 'bundle 里还有「立即扫描」（应用内自动签到流程没拆掉）')
 })
 

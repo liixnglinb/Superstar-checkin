@@ -384,9 +384,8 @@ html, body {
   height: 22px;
 }
 
-.mode-photo .mode-icon { background: var(--amber-soft); color: var(--amber); }
 .mode-location .mode-icon { background: var(--sky-soft); color: var(--sky); }
-.mode-normal .mode-icon { background: var(--emerald-soft); color: var(--emerald); }
+.mode-qr .mode-icon { background: var(--emerald-soft); color: var(--emerald); }
 
 .mode-body {
   flex: 1;

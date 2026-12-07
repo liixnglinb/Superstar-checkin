@@ -52,7 +52,7 @@
             <span class="hero-badge" id="heroModeBadge">IM + 轮询双通道</span>
           </div>
           <h2 class="hero-heading" id="heroStatusTitle">正在守护您的课堂签到</h2>
-          <p class="hero-desc" id="heroStatusDesc">收到老师发起的普通、位置、二维码或拍照签到时，将第一时间自动响应或弹窗提醒。</p>
+          <p class="hero-desc" id="heroStatusDesc">收到老师发起的位置签到或二维码签到时，将第一时间自动响应或弹窗提醒。</p>
           <div class="hero-actions">
             <button class="btn-primary btn-lg" id="btnScanNow" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
@@ -68,17 +68,6 @@
         </div>
 
         <div class="checkin-grid">
-          <button class="mode-card mode-photo" id="btnModePhoto" type="button">
-            <div class="mode-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-            </div>
-            <div class="mode-body">
-              <div class="mode-title">拍照签到</div>
-              <div class="mode-meta">支持相册选图 / 相机直拍</div>
-            </div>
-            <span class="mode-tag tag-amber">照片</span>
-          </button>
-
           <button class="mode-card mode-location" id="btnModeLocation" type="button">
             <div class="mode-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
@@ -90,17 +79,19 @@
             <span class="mode-tag tag-sky">定位</span>
           </button>
 
-          <button class="mode-card mode-normal" id="btnModeNormal" type="button">
+          <button class="mode-card mode-qr" id="btnModeQr" type="button">
             <div class="mode-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
             </div>
             <div class="mode-body">
-              <div class="mode-title">普通 / 扫码 / 签到码</div>
-              <div class="mode-meta">一键签 / 连续扫码 / 手势码</div>
+              <div class="mode-title">扫码 / 签到码</div>
+              <div class="mode-meta">拍照识别签到码 · 连续扫码</div>
             </div>
-            <span class="mode-tag tag-emerald">自动</span>
+            <span class="mode-tag tag-emerald">扫码</span>
           </button>
         </div>
+
+        <div class="note-card">本应用只自动处理位置签到与二维码签到；普通签到请在学习通 App 内自行完成。</div>
 
         <!-- 快捷位置与扫码工具条 -->
         <div class="quick-strip">

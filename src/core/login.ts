@@ -19,7 +19,15 @@ export async function login(username: string, password: string): Promise<LoginRe
   const res = await client.post(
     API.LOGIN,
     querystring.stringify({ uname: username, code: password }),
-    { headers: { 'User-Agent': PC_AGENT } },
+    {
+      headers: {
+        'User-Agent': PC_AGENT,
+        // 必须显式带 Content-Type：Android 端 CapacitorHttp 在没有 Content-Type 时
+        // 会直接丢弃请求体（CapacitorHttpUrlConnection.setRequestBody 里 return），
+        // 学习通收到空参数就回「参数为空」，表现为「账号密码正确却登录失败」。
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+    },
   )
 
   const data = res.data

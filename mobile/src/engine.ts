@@ -386,8 +386,22 @@ async function processActivity(
         detailError = e
       }
     }
-    if (!checkinInfo) throw detailError || new Error('无法读取签到详情')
+    if (!checkinInfo) {
+      const msg = String((detailError as any)?.message || '')
+      // 拍照 / 手势签到：本应用不处理，也不推送提醒（用户自己在学习通里签）
+      if (msg.includes('拍照签到') || msg.includes('手势签到')) {
+        pushLog(`${courseName} 是拍照/手势签到，本应用不处理`)
+        return []
+      }
+      throw detailError || new Error('无法读取签到详情')
+    }
     pushLog(`发现签到：${courseName}（${checkinInfo.type === 'qr' ? '二维码' : checkinInfo.type === 'location' ? '位置' : '普通'}）`)
+
+    // 普通签到：彻底不处理（不签、不提醒），用户自己在学习通里签
+    if (checkinInfo.type === 'normal') {
+      pushLog(`${courseName} 是普通签到，本应用不处理（请在学习通内自行签到）`)
+      return []
+    }
 
     // 二维码签到不自动签：挂起 pending，等用户到「扫码」页拍照（与桌面一致）
     if (checkinInfo.type === 'qr') {
