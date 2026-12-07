@@ -1,7 +1,14 @@
 name: Workspace build checks
 on:
+  # 工作台已并入 main：改成按路径触发，避免每次推送都跑全套四端构建。
+  # 改动只碰文档 / workflows 之外的文件时不会触发，不额外消耗 Actions 额度。
   push:
-    branches: [feat/native-chat-ui]
+    branches: [main, feat/native-chat-ui]
+    paths:
+      - 'mobile/**'
+      - 'src-tauri/**'
+      - 'package*.json'
+      - '.github/workflows/workspace-check.yml'
   pull_request:
     paths:
       - 'mobile/**'
