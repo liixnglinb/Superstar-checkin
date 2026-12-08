@@ -1260,6 +1260,24 @@ button.set-row:active { background: var(--bg-surface-alt); }
   animation: panel-in var(--dur-medium) var(--ease-decelerate);
 }
 .set-panel:last-child { border-bottom: 0; }
+/* 面板内的行：统一左右不留白（与组行对齐），不再用内联 padding */
+.set-panel .grow.set-panel-row { padding: 12px 0; }
+.set-panel .set-line {
+  padding-left: 0;
+  padding-right: 0;
+  border-bottom: 0;
+}
+.alias-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 12px;
+}
+.alias-input {
+  flex: 1;
+  min-height: 40px;
+  font-size: 15px;
+}
 
 /* 设置页「更新 / 更多」分组里的行：图标 + 文字 + 右侧控件 */
 .set-line {
@@ -1336,6 +1354,108 @@ button.set-line:active { background: var(--bg-surface-alt); }
 .disclaimer-doc h3 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .disclaimer-doc h4 { margin: 16px 0 6px; font-size: 14px; font-weight: 650; color: var(--accent); }
 .disclaimer-doc p { margin: 6px 0; text-align: justify; }
+
+/* 免责声明引言卡片（法槌图标 + 一段引言） */
+.disclaimer-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+.disclaimer-intro svg { width: 24px; height: 24px; flex-shrink: 0; color: var(--accent); }
+.disclaimer-intro p { margin: 0; font-size: 14px; line-height: 1.7; color: var(--text-primary); }
+
+/* 关于页（FlClash 排版：居中大图标 + 名称 + 徽章 + 简介 + 检查更新 pill） */
+.about-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 8px 6px;
+  text-align: center;
+}
+.about-icon {
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  object-fit: cover;
+  box-shadow: var(--shadow-card);
+}
+.about-name { font-size: 19px; font-weight: 650; }
+.about-badges { display: flex; align-items: center; gap: 8px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.badge-ver { background: var(--accent-soft); color: var(--accent); }
+.badge-lic { background: var(--bg-surface-alt); color: var(--text-secondary); }
+.about-desc {
+  margin: 2px 0 0;
+  max-width: 30em;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.about-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 8px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+}
+.about-check-btn svg { width: 16px; height: 16px; }
+.about-check-btn:active { background: var(--bg-surface-alt); }
+.about-check-btn:disabled { opacity: 0.6; }
+
+/* 常用位置表单里内嵌的地图容器（不点开新页面） */
+.loc-map-embed {
+  width: 100%;
+  height: 320px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-surface-alt);
+}
+
+/* 头像 / 课程封面：双层结构——图片层在上，首字母 / 书本图标在下。
+   图片加载失败时 background-image 不渲染，下层自然露出（不会留空白块）。 */
+.mine-avatar { position: relative; overflow: hidden; }
+.mine-avatar .avatar-photo {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+.course-ico { position: relative; overflow: hidden; }
+.course-ico .cover-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.course-ico .cover-img {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
 
 .settings-foot {
   margin-top: 8px;

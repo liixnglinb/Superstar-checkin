@@ -60,6 +60,47 @@ export function extractImEncryptedPassword(msg: any): string | undefined {
 }
 
 /**
+ * 从 userLogin4Uname.do 的 msg 里取头像 URL（纯函数，可单元测试）。
+ *
+ * ⚠️ 字段名**未实测**：`getUserInfo` 以前只挑 5 个字段、`msg` 全量被丢弃，
+ * 接口返回里有没有头像、叫什么名字，代码层面无法确认。这里按多候选键名兼容读取
+ * （顶层 msg 与 msg.accountInfo / msg.userInfo / msg.user 三个常见嵌套对象），
+ * 只认 http(s) 绝对地址，取不到返回 undefined。
+ *
+ * 兼容的键名清单（未实测，纯属防御式兼容）：
+ *   avatar / avatarUrl / avatar_url / headPic / headpic / head_pic / headImg / headimg /
+ *   head_img / headImage / photo / photoUrl / photo_url / pic / picUrl / pic_url /
+ *   userPic / userpic / faceUrl / face_url / faceurl / logo / img / imgUrl / img_url /
+ *   image / imageUrl / image_url
+ */
+const AVATAR_KEYS = [
+  'avatar', 'avatarUrl', 'avatar_url',
+  'headPic', 'headpic', 'head_pic', 'headImg', 'headimg', 'head_img', 'headImage',
+  'photo', 'photoUrl', 'photo_url',
+  'pic', 'picUrl', 'pic_url', 'userPic', 'userpic',
+  'faceUrl', 'face_url', 'faceurl',
+  'logo', 'img', 'imgUrl', 'img_url', 'image', 'imageUrl', 'image_url',
+]
+
+function pickAvatarUrl(source: any): string | undefined {
+  if (!source || typeof source !== 'object') return undefined
+  for (const k of AVATAR_KEYS) {
+    const v = source[k]
+    if (typeof v === 'string' && /^https?:\/\//i.test(v.trim())) return v.trim()
+  }
+  return undefined
+}
+
+export function extractAvatarUrl(msg: any): string | undefined {
+  return (
+    pickAvatarUrl(msg) ||
+    pickAvatarUrl(msg?.accountInfo) ||
+    pickAvatarUrl(msg?.userInfo) ||
+    pickAvatarUrl(msg?.user)
+  )
+}
+
+/**
  * 获取用户信息
  */
 export async function getUserInfo(cookie: string): Promise<UserInfo> {
@@ -80,6 +121,7 @@ export async function getUserInfo(cookie: string): Promise<UserInfo> {
     schoolname: msg.schoolname,
     phone: msg.phone,
     imEncryptedPassword: extractImEncryptedPassword(msg),
+    avatar: extractAvatarUrl(msg),
   }
 }
 

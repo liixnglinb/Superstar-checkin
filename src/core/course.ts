@@ -11,6 +11,20 @@ export interface CourseInfo {
   imageUrl: string
   /** 课程是否已结课/退休（学习通 isretire=1），结课后自动停用监听 */
   isRetired?: boolean
+  /**
+   * 班级自带的群 ID / 论坛 ID（clazz 的 chatid / bbsid），用于把课程与环信班级群拼起来。
+   * ⚠️ 字段名与「是否等于环信群 ID」均**未实测**，按多候选键名兼容读取；取不到就不填。
+   */
+  chatId?: string
+  bbsId?: string
+}
+
+/** 取第一个非空的字符串值（接口字段大小写/下划线写法不统一时兼容读取） */
+function firstNonEmpty(...values: any[]): string {
+  for (const v of values) {
+    if (v !== undefined && v !== null && String(v) !== '') return String(v)
+  }
+  return ''
 }
 
 /** 把接口异常响应转成简洁可读的错误消息，避免整页 HTML 刷爆日志 */
@@ -100,8 +114,18 @@ export async function getCourseList(cookie: string): Promise<CourseInfo[]> {
         classId,
         courseName: data.name || data.courseName || '未知课程',
         teacherName: data.teacherfactor || data.teacherName || '',
-        imageUrl: data.imageurl || '',
+        // 课程图字段名未实测：按 imageUrl / imageURL / image_url / imageurl 多候选键名兼容读取
+        imageUrl: firstNonEmpty(data.imageurl, data.imageUrl, data.imageURL, data.image_url),
         isRetired: channel.content.isretire === 1,
+        // 班级群 / 论坛 ID：clazz（channel.content）自带，字段名未实测，按多候选键名兼容读取
+        chatId: firstNonEmpty(
+          channel.content?.chatid, channel.content?.chatId, channel.content?.chat_id,
+          data.chatid, data.chatId, data.chat_id,
+        ) || undefined,
+        bbsId: firstNonEmpty(
+          channel.content?.bbsid, channel.content?.bbsId, channel.content?.bbs_id,
+          data.bbsid, data.bbsId, data.bbs_id,
+        ) || undefined,
       })
     }
 

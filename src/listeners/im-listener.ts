@@ -181,6 +181,21 @@ export class ImListener {
     this.handler = handler
   }
 
+  /**
+   * 环信 Protobuf 根（`easemob.pb.*`），供「按群拉历史」解码漫游消息用。
+   *
+   * SDK 在 `conn.login()` 里把根挂到 `conn.context.root`（`conn.open()` 会走 login），
+   * 所以握手成功与否都能拿到；连接还没 open 过、或 SDK 缺失时返回 null，
+   * 调用方据此跳过按群拉历史（不自己造解析器）。
+   */
+  getProtobufRoot(): any | null {
+    try {
+      return this.conn?.context?.root || null
+    } catch {
+      return null
+    }
+  }
+
   isConnected(): boolean {
     return this.connected
   }

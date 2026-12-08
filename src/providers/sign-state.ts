@@ -172,6 +172,16 @@ export function hasPendingQr(): boolean {
   return pendingQr.size > 0
 }
 
+/**
+ * 只读查看某个 aid 的二维码待处理项（不移除）。
+ * 扫码确认签到时用它取回真实课名（processActivity 登记 pending 时存了 courseName）。
+ */
+export function peekPendingQr(aid: string): PendingQr | null {
+  sweepPending(pendingQr)
+  const id = String(aid)
+  return pendingQr.get(id) || null
+}
+
 /** 取出并移除最近登记的一个待处理二维码（JS Map 保留插入顺序，最后一个即最近） */
 export function takeLatestPendingQr(): { aid: string; info: PendingQr } | null {
   sweepPending(pendingQr)

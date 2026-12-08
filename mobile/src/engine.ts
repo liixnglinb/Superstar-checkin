@@ -39,6 +39,7 @@ import {
   clearFail,
   setPendingQr,
   hasPendingQr,
+  peekPendingQr,
 } from '../../src/providers/sign-state'
 import {
   initTimetable,
@@ -56,6 +57,17 @@ import {
   type CommonLocation,
 } from '../../src/providers/common-locations'
 import { PendingQrStore, maskEnc } from '../../src/server/mobile-qr'
+import { fetchEasemobToken } from '../../src/providers/im-token'
+import {
+  listJoinedGroups,
+  fetchGroupHistory,
+  mergeGroupsWithCourses,
+  pickLatestActivity,
+  detectAttChatGroup,
+  describeGroupAttachment,
+  type ClassGroup,
+  type ImGroup,
+} from '../../src/providers/im-groups'
 import { decodeQrFromBuffer, extractPayload } from '../../src/utils/qr-decoder'
 import {
   findCourseLocation,
@@ -256,6 +268,10 @@ let handler: CheckinHandler | null = null
 const imListeners = new Map<string, ImListener>()
 /** 每个账号的 IM 状态（界面按账号展示） */
 const imStates = new Map<string, ImAccountState>()
+/** 每个账号最近一次拿到的 IM 口令（只在内存里，供班级群链路换环信 token 用；不落盘、不进日志） */
+const imPasswords = new Map<string, string>()
+/** 最近一次班级群扫描结果（界面展示用） */
+let classGroups: ClassGroup[] = []
 let courses: CourseInfo[] = []
 let imConnected = false
 let imAvailable = true
@@ -358,8 +374,15 @@ async function notify(title: string, body: string): Promise<void> {
     if (oldest) notifiedBodies.delete(oldest)
   }
   try {
+    const n: any = { title, body, id: Math.floor(Math.random() * 100000) }
+    // 收到签到响铃：开启时在通知体里带声音字段。
+    // 字段名取自 @capacitor/local-notifications 的 LocalNotificationSchema.sound：
+    // iOS / Android < 26 生效；Android 26+ 该字段被忽略，要靠带声音的 channelId。
+    // 传空串 = 按插件文档回落为系统默认提示音（本应用没有自带音频文件）。
+    // ⚠️ 真机效果未实测。
+    if (config?.notify?.ringOnNewSignin) n.sound = ''
     await LocalNotifications.schedule({
-      notifications: [{ title, body, id: Math.floor(Math.random() * 100000) }],
+      notifications: [n],
     })
   } catch {
     /* 通知失败不影响签到 */
@@ -469,7 +492,7 @@ async function processActivity(
       enrolled.map((e) => e.username),
     )
     for (const r of results) {
-      pushLog(`${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
+      pushLog(`${courseName} ${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
     }
     const ok = results.some((r) => r.success)
     await notify(
@@ -504,6 +527,7 @@ function stopListeners(): void {
   }
   imListeners.clear()
   imStates.clear()
+  imPasswords.clear()
   imConnected = false
 }
 
@@ -584,6 +608,12 @@ async function startIm(): Promise<void> {
         try {
           const att: any = (message as any)?.ext?.attachment
           if (!att || att.attachmentType !== 15) return
+          // 带 att_chat_group 的消息不静默丢弃：结构未知，记一条只含附件键名与 atype 的诊断日志
+          const groupAtt = detectAttChatGroup(att)
+          if (groupAtt) {
+            pushLog(`IM 收到带 att_chat_group 的消息：${describeGroupAttachment(groupAtt)}（结构未知，待实测）`)
+            recordDiag('im:att-chat-group', describeGroupAttachment(groupAtt))
+          }
           const c = att.att_chat_course
           if (!c) return
           const aid = String(c.aid)
@@ -604,7 +634,8 @@ async function startIm(): Promise<void> {
       try {
         const info = await withTimeout(getUserInfo(meta.cookie), 10000, '拉取 IM 加密口令')
         imPassword = info.imEncryptedPassword || null
-        if (!imPassword) {
+        if (imPassword) imPasswords.set(username, imPassword)
+        else {
           st.state = 'failed'
           st.reason = '学习通没有下发 IM 口令，重新登录一次账号即可恢复'
           pushLog(`[${st.name}] 未从学习通取到 IM 加密口令，IM 实时通道暂不可用`)
@@ -639,6 +670,95 @@ async function startIm(): Promise<void> {
     }),
   )
   refreshImState()
+  // 班级群链路：枚举群 → 按群拉历史（后台跑，失败只记日志，不影响 IM 监听）
+  void scanClassGroups().catch((e: any) => {
+    pushLog(`班级群扫描异常: ${e?.message || e}`)
+  })
+}
+
+/**
+ * 班级群（环信群聊）列表：界面展示用。
+ *
+ * ⚠️ 链路**未实测**：附件键是 `att_chat_course` 还是 `att_chat_group`、实时推送是否到达、
+ * 按群拉历史能否拉到，都没有真实账号与原始样本验证过（详见 src/providers/im-groups.ts）。
+ */
+export function getClassGroups(): ClassGroup[] {
+  return classGroups.map((g) => ({ ...g }))
+}
+
+/** 群历史里的签到只处理「最近 6 小时」内的：漫游历史会把已结束的老活动一并拉回来 */
+const GROUP_ACTIVITY_MAX_AGE_MS = 6 * 60 * 60 * 1000
+
+/** 消息时间戳归一化到毫秒（Meta.timestamp 的单位未实测：小于 1e12 视为秒） */
+function normalizeTimestamp(ts: number): number {
+  if (!ts || !Number.isFinite(ts)) return 0
+  return ts < 1e12 ? ts * 1000 : ts
+}
+
+/**
+ * 扫描班级群：枚举已加入的群 → 按群拉漫游历史 → 解析出的签到活动走现有 processActivity。
+ *
+ * 环信 Protobuf 取自本账号 IM 监听器的连接（`conn.context.root`）；取不到时只枚举群、
+ * 不拉历史（不自己造解析器）。
+ */
+export async function scanClassGroups(): Promise<ClassGroup[]> {
+  if (!accountManager) return []
+  const accs = accountManager.getAccounts()
+  if (!accs.length) return []
+
+  const merged: ClassGroup[] = []
+  for (const acc of accs) {
+    const username = acc.username
+    const meta = accountManager.getMeta(username)
+    const imPassword = imPasswords.get(username)
+    if (!meta.cookie || !meta.uid || !imPassword) continue
+
+    let accessToken = ''
+    try {
+      accessToken = (await fetchEasemobToken(meta.uid, imPassword)).accessToken
+    } catch (e: any) {
+      pushLog(`[${meta.name}] 班级群扫描：换环信 token 失败（${e.message}）`)
+      continue
+    }
+
+    const pbRoot = imListeners.get(username)?.getProtobufRoot() || null
+    let groups: ImGroup[] = []
+    try {
+      groups = await listJoinedGroups(meta.uid, accessToken)
+    } catch (e: any) {
+      pushLog(`[${meta.name}] 班级群扫描：枚举群失败（${e.message}）`)
+      continue
+    }
+    pushLog(`[${meta.name}] 班级群：${groups.length} 个`)
+
+    const list = mergeGroupsWithCourses(groups, courses)
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i]
+      let activities: Awaited<ReturnType<typeof fetchGroupHistory>>['activities'] = []
+      try {
+        const hist = await fetchGroupHistory(meta.uid, accessToken, groups[i], { pbRoot })
+        activities = hist.activities
+      } catch (e: any) {
+        pushLog(`[${meta.name}] 群 ${g.name} 拉历史失败（${e.message}）`)
+      }
+      const latest = pickLatestActivity(activities)
+      if (latest) g.latestActivity = latest
+
+      const now = Date.now()
+      for (const a of activities) {
+        const ts = normalizeTimestamp(a.timestamp)
+        // 时间戳拿不到、或早于 6 小时前的历史活动：只展示，不自动签（避免对已结束的活动
+        // 提交出一堆失败记录与通知）。
+        if (!ts || now - ts > GROUP_ACTIVITY_MAX_AGE_MS) continue
+        await processActivity(a.aid, a.courseId, a.classId, a.courseName || g.name, 'im')
+      }
+    }
+    merged.push(...list)
+  }
+
+  classGroups = merged
+  emit()
+  return classGroups
 }
 
 /** 手动重连 IM（「我的」页的「重新连接」用）：全部账号重新走一遍握手 */
@@ -691,6 +811,8 @@ export async function addAccount(username: string, password: string): Promise<st
     fid,
     name: (info as any).name,
     schoolname: (info as any).schoolname,
+    // 头像字段名未实测（getUserInfo 按多候选键名兼容读取），取不到就不写
+    avatar: (info as any).avatar,
   } as Account
   if (existing >= 0) config.accounts[existing] = rec
   else config.accounts.push(rec)
@@ -707,6 +829,7 @@ export async function addAccount(username: string, password: string): Promise<st
     (info as any).name || username,
     (info as any).schoolname || '',
   )
+  if ((info as any).avatar) accountManager.setAvatar(username, (info as any).avatar)
   handler = new CheckinHandler(config, accountManager)
   pushLog(`账号已添加：${info.name}（${info.schoolname || '未知学校'}）`)
   await refreshCourses()
@@ -724,6 +847,22 @@ export async function removeAccount(username: string): Promise<void> {
   handler = new CheckinHandler(config, accountManager)
   pushLog(`账号已删除：${username}`)
   await setMode(mode)
+  emit()
+}
+
+/**
+ * 设置账号别名（仅用于展示，不参与登录与签到）。
+ * 与桌面端 `POST /api/accounts/alias` 同规则：别名 ≤ 32 字；留空 = 清除别名。
+ */
+export async function setAccountAlias(username: string, alias: string): Promise<void> {
+  if (!config) throw new Error('引擎未启动')
+  const acc = config.accounts.find((a) => String(a.username) === String(username))
+  if (!acc) throw new Error('账号不存在')
+  const v = String(alias ?? '').trim()
+  if (v.length > 32) throw new Error('别名最多 32 个字')
+  if (v) acc.alias = v
+  else delete acc.alias
+  saveConfig()
   emit()
 }
 
@@ -770,10 +909,19 @@ export async function confirmQrSign(token: string, usernames: string[]): Promise
   if (!handler) throw new Error('引擎未启动')
   const p = pendingQr.peek(token)
   if (!p) throw new Error('二维码已过期（10 分钟），请重新拍照')
-  const results = await handler.handleQrForAccounts(p.aid, p.enc, usernames, '二维码签到')
+  // 真实课名：processActivity 发现二维码签到时已 setPendingQr(aid, { courseName }) 暂存，
+  // 这里取回来传给签到记录（以前只传默认值「二维码签到」）。
+  const courseName = peekPendingQr(p.aid)?.courseName || '二维码签到'
+  const results = await handler.handleQrForAccounts(p.aid, p.enc, usernames, courseName)
   const ok = results.length > 0 && results.every((r) => r.success)
   if (ok) pendingQr.remove(token)
-  for (const r of results) pushLog(`二维码 ${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
+  for (const r of results) pushLog(`${courseName} 二维码 ${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
+  if (ok) {
+    await notify(
+      '签到成功',
+      `${courseName}：${results.map((r) => `${r.accountName}✓`).join(' ')}`,
+    )
+  }
   emit()
   return results
 }

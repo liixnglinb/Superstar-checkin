@@ -73,6 +73,7 @@ export class AccountManager {
           const userInfo = await getUserInfo(account.cookie)
           storage.set(`name_${account.username}`, userInfo.name)
           storage.set(`schoolname_${account.username}`, userInfo.schoolname)
+          if (userInfo.avatar) storage.set(`avatar_${account.username}`, userInfo.avatar)
           logger.success(`${userInfo.name} 的配置 Cookie 已生效`)
           if (!meta.cookie) this.onRefreshSuccess?.(account.username)
           return
@@ -102,6 +103,7 @@ export class AccountManager {
       const userInfo = await getUserInfo(loginResult.cookie)
       storage.set(`name_${account.username}`, userInfo.name)
       storage.set(`schoolname_${account.username}`, userInfo.schoolname)
+      if (userInfo.avatar) storage.set(`avatar_${account.username}`, userInfo.avatar)
       logger.success(`${userInfo.name} 的凭据已刷新`)
     } catch (e: any) {
       storage.set(`name_${account.username}`, account.username)
@@ -120,7 +122,13 @@ export class AccountManager {
       fid: storage.get<number>(`fid_${username}`) || 0,
       name: storage.get<string>(`name_${username}`) || username,
       schoolname: storage.get<string>(`schoolname_${username}`) || '',
+      avatar: storage.get<string>(`avatar_${username}`) || undefined,
     }
+  }
+
+  /** 写入账号头像（头像字段名未实测，取不到时调用方不会调本方法） */
+  setAvatar(username: string, avatar: string): void {
+    storage.set(`avatar_${username}`, avatar)
   }
 
   getCookieState(username: string): CookieCheck {
