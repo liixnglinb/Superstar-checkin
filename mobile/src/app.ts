@@ -1339,8 +1339,38 @@ function closePopupMenu(): void {
   renderPopupMenu()
 }
 
+/** 设置分组行：和「主题」一样，右侧是向右箭头，点进去是独立整页（不再向下展开 / 弹下拉） */
 function settingsRowHtml(id: SettingsSection, icon: string, label: string): string {
-  return `<button class="set-row" type="button" data-set-section="${id}" aria-expanded="${settingsSection === id}">${icon}<span>${label}</span><span class="chev">${ICON_CHEV_DOWN}</span></button>`
+  return `<button class="set-line set-line-btn" type="button" data-set-section="${id}">${icon}<div class="grow-main"><div class="grow-t">${label}</div></div><span class="chev">${ICON_CHEV_16}</span></button>`
+}
+
+/** 当前打开的设置分组页（null = 没开） */
+let sectionOpen: SettingsSection | null = null
+
+function fillSectionPage(id: SettingsSection): void {
+  const body = byId('sectionBody')
+  const title = byId('sectionTitle')
+  if (title) title.textContent = SECTION_LABEL[id] || '设置'
+  if (body) body.innerHTML = `<div class="group">${settingsPanels[id] || ''}</div>`
+}
+
+function openSection(id: SettingsSection): void {
+  const page = byId('sectionPage')
+  if (!page) return
+  sectionOpen = id
+  fillSectionPage(id)
+  page.classList.add('is-open')
+  page.setAttribute('aria-hidden', 'false')
+  // 分组页里的控件（删除账号、开关、按钮）也要绑
+  bindPanels()
+}
+
+function closeSection(): void {
+  const page = byId('sectionPage')
+  sectionOpen = null
+  if (!page) return
+  page.classList.remove('is-open')
+  page.setAttribute('aria-hidden', 'true')
 }
 
 function renderSettingsPage(): void {
@@ -1487,6 +1517,8 @@ function renderSettingsPage(): void {
     </button>
   </div>`
   box.scrollTop = prevScroll
+  // 分组内容变了（账号增删、状态变化）：分组页开着就同步刷新
+  if (sectionOpen) fillSectionPage(sectionOpen)
   // 设置页重绘后同步刷新打开着的下拉菜单（内容与锚点都变了）
   if (menuState) renderPopupMenu()
 }
@@ -1766,6 +1798,7 @@ function openSettings(): void {
 
 function closeSettings(): void {
   closePopupMenu()
+  closeSection()
   if (themeOpen) {
     themeOpen = false
     const tp = byId('themePage')
@@ -2521,7 +2554,8 @@ function bindPanels(): void {
   const settingsBox = byId('settingsBody')
   // 悬浮下拉菜单里的控件（账号删除、开关、按钮等）也要绑，所以把弹窗根节点一起纳入作用域
   const popupRoot = byId('popup-menu')
-  const scope = [coursesBox, mineBox, settingsBox, popupRoot].filter(Boolean) as HTMLElement[]
+  const sectionBox = byId('sectionBody')
+  const scope = [coursesBox, mineBox, settingsBox, sectionBox, popupRoot].filter(Boolean) as HTMLElement[]
   const q = (sel: string) => scope.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(sel)))
 
   q('.js-goto').forEach((b) => {
@@ -2580,22 +2614,21 @@ function bindPanels(): void {
   byId('checkinNotice')
     ?.querySelector('#btn-safe-diag')
     ?.addEventListener('click', () => {
-      settingsSection = 'diag'
       switchTab('mine')
       openSettings()
+      // 诊断现在是独立整页：打开设置后直接进诊断页
+      openSection('diag')
     })
 
   // 我的 / 设置页：账号
   q('#btn-open-add-account, #btn-set-add-account').forEach((b) =>
     b.addEventListener('click', () => openAddAccount()),
   )
-  // 设置页：点行展开 / 收起对应内容
+  // 设置页：点分组行进入独立整页（和「主题」一样，不再向下展开 / 弹下拉）
   q('[data-set-section]').forEach((b) => {
     b.addEventListener('click', () => {
       const id = b.getAttribute('data-set-section') as SettingsSection
-      // 再点一次同一行 = 收起
-      if (menuState && menuState.kind === 'section' && menuState.id === id) closePopupMenu()
-      else openSectionMenu(id, b)
+      openSection(id)
     })
   })
   // 更新渠道：点行弹出下拉（只有「正式版」）
@@ -2769,6 +2802,10 @@ function bindShell(): void {
     hapticLight()
     closeAbout()
   })
+  byId('btnSectionBack')?.addEventListener('click', () => {
+    hapticLight()
+    closeSection()
+  })
   byId('btnThemeBack')?.addEventListener('click', () => {
     hapticLight()
     closeTheme()
@@ -2837,6 +2874,10 @@ function bindShell(): void {
         }
         if (sheetState) {
           closeSheet()
+          return
+        }
+        if (sectionOpen) {
+          closeSection()
           return
         }
         if (themeOpen) {
