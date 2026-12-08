@@ -108,6 +108,10 @@ const result = await esbuild.build({
   define: {
     __dirname: '"/app-data"',
     'process.env.NODE_ENV': '"production"',
+    // 高德地图 key / 安全密钥：只在打包时从环境变量注入，仓库里不留明文。
+    // 没配到就注入空串，界面自动回落到免 key 瓦片地图（见 mobile/src/amap.ts）。
+    __AMAP_KEY__: JSON.stringify(process.env.AMAP_KEY || ''),
+    __AMAP_SECURITY_CODE__: JSON.stringify(process.env.AMAP_SECURITY_CODE || ''),
   },
 })
 
@@ -149,6 +153,10 @@ const versionSrc = fs.readFileSync(path.join(root, 'src', 'version.ts'), 'utf-8'
 const versionMatch = versionSrc.match(/APP_VERSION\s*=\s*'([^']+)'/)
 if (!versionMatch) throw new Error('version.ts 里找不到 APP_VERSION')
 const appJsHash = crypto.createHash('sha256').update(js).digest('hex').slice(0, 8)
+// 只报「有没有配到」，绝不打印 key 本身
+console.log(
+  `[mobile] 高德地图 key：${process.env.AMAP_KEY ? '已注入' : '未配置（回落免 key 瓦片地图）'}`,
+)
 const buildMeta = {
   version: versionMatch[1],
   builtAt: new Date().toISOString(),

@@ -833,7 +833,8 @@ async function main() {
   const cancelledAids = new Set<string>()
   let imListener: ImListener | null = null
   if (config.listener.mode === 'im' || config.listener.mode === 'hybrid') {
-    const { ImListener: ImListenerImpl } = await import('./listeners/im-listener')
+    const { ImListener: ImListenerImpl, isImCheckinActivity } = await import('./listeners/im-listener')
+    const { detectAttChatGroup, describeGroupAttachment } = await import('./providers/im-groups')
     imListener = new ImListenerImpl()
     imListener.onStatusChange = (connected) => {
       watchdog.imConnected = connected
@@ -844,20 +845,20 @@ async function main() {
         if (!message.ext?.attachment) return
         if (message.ext.attachment.attachmentType !== 15) return
 
+        // 带 att_chat_group 的消息不静默丢弃：结构未知，记一条只含附件键名与 atype 的诊断日志
+        const groupAtt = detectAttChatGroup(message.ext.attachment)
+        if (groupAtt) logger.warn(`IM 收到带 att_chat_group 的消息：${describeGroupAttachment(groupAtt)}（结构未知，待实测）`)
+
         const att = message.ext.attachment.att_chat_course
         const aid = String(att.aid)
         const courseName = att.courseInfo.coursename
         const courseId = Number(att.courseInfo.courseid)
         const classId = Number(att.courseInfo.classid)
 
-        // 判断是否为签到
-        const isCheckin = att.atype === 2 ||
-          (att.atype === 0 && (
-            att.pcUrl?.toLowerCase().includes('sign') ||
-            att.url?.toLowerCase().includes('sign') ||
-            att.logo?.toLowerCase().includes('qd3.png') ||
-            att.title?.includes('签到')
-          ))
+        // 判断是否为签到：复用 im-listener 的 isImCheckinActivity（atype 2 / 74 为签到，
+        // atype 0 走启发式），与移动端 mobile/src/engine.ts 的判定保持一致。
+        // 旧的内联判断只认 atype 2，会漏掉 atype 74 的签到（2026-12-08 修复）。
+        const isCheckin = isImCheckinActivity(att)
 
         if (isCheckin) {
           logger.info(`IM 收到签到: ${courseName} (aid: ${aid})`)

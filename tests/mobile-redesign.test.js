@@ -151,15 +151,15 @@ test('重设计：带连字符的 data-* 属性必须用 getAttribute 读（data
   assert.ok(out.js.includes('getAttribute("data-watch")'), 'bundle 里找不到 getAttribute("data-watch")')
 })
 
-test('重设计：Tab 与页眉（签到/课程课表/我的，3 栏 + 监听状态胶囊）', () => {
+test('重设计：Tab 与页眉（签到/课程/我的，3 栏 + 监听状态胶囊）', () => {
   assert.equal((out.html.match(/class="nav-label"/g) || []).length, 3, '应有 3 个导航标签')
   assert.ok(out.html.includes('>签到<'), '首个导航标签不是「签到」')
-  assert.ok(out.html.includes('>课程课表<'), '缺少「课程课表」导航标签')
+  assert.ok(out.html.includes('>课程<'), '缺少「课程」导航标签')
   assert.ok(out.html.includes('>我的<'), '缺少「我的」导航标签')
   assert.ok(out.html.includes('id="engineStatusPill"'), 'index.html 没有 #engineStatusPill 监听状态胶囊')
   assert.ok(out.js.includes('bindMobileShellNavigation'), 'bundle 里没有接入 bindMobileShellNavigation')
   // 版本与 D1–D5 启动修复原样保留
-  assert.ok(out.js.includes('3.17.1'), 'APP_VERSION 不是 3.17.1')
+  assert.ok(out.js.includes('3.17.2'), 'APP_VERSION 不是 3.17.2')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
   // 安全模式跳转落点、表单行内报错、长课程名不撑破布局
   // 2026-12-08：诊断搬进右上角三个杠的设置页（折叠分组），不再是页内锚点

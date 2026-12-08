@@ -6,10 +6,15 @@
  *
  * 相机走 WebView 的 getUserMedia（Capacitor 的 BridgeWebChromeClient 会把
  * VIDEO_CAPTURE 转成 Android 相机权限申请；清单里已声明 CAMERA）。
- * 识别走 jsQR，逐帧解码，命中签到码立刻停止扫描。
+ *
+ * 识别走 jsQR，逐帧解码，命中签到码立刻停止扫描。解码放在 Web Worker 里
+ * （见 qr-worker.ts）：主线程每帧只做一次 createImageBitmap 并 transfer 过去，
+ * drawImage / getImageData / jsQR 全在 Worker 的 OffscreenCanvas 上完成；
+ * 上一帧没解完就直接跳过下一帧（背压），不堆帧。Worker 不可用时回落到主线程解码。
  */
 import jsQR from 'jsqr'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
+import { createQrWorker, type QrInversion, type QrWorker } from './qr-worker'
 
 export interface ScannerAccount {
   username: string
@@ -37,12 +42,21 @@ export interface ScannerOptions {
   /** 用选中的账号提交签到 */
   onConfirm: (token: string, usernames: string[]) => Promise<{ ok: boolean; lines: ScannerResultLine[] }>
   onClose: () => void
+  /** 每帧耗时埋点（取帧 / 取图 / 解码毫秒数），界面写进诊断日志；不传时行为不变 */
+  onDiag?: (msg: string) => void
 }
+
+/** 识别节流：约 9 帧/秒，够用且不烫手 */
+const THROTTLE_MS = 110
+/** 解码下采样上限（长边）。720 → 480：jsQR 的耗时大致跟像素数成正比 */
+const DECODE_MAX = 480
+/** 连续扫码开关；与 app.ts 通用设置里的同一个键（'1' 为开，其它值 / 缺省都是关） */
+const CONTINUOUS_SCAN_KEY = 'voyra-continuous-scan'
 
 const ICON_BACK =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>'
 const ICON_ALBUM =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>'
 
 function esc(s: string): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -53,6 +67,15 @@ function buzz(): void {
     void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
   } catch {
     /* 震动只是反馈，不影响识别 */
+  }
+}
+
+/** 连续扫码：只在 localStorage 明确是 '1' 时算开；读不到（隐私模式等）按关处理 */
+function continuousScanOn(): boolean {
+  try {
+    return localStorage.getItem(CONTINUOUS_SCAN_KEY) === '1'
+  } catch {
+    return false
   }
 }
 
@@ -92,8 +115,28 @@ export function openScanner(opts: ScannerOptions): void {
   let scanning = true
   let lastTry = 0
   let preview: QrPreview | null = null
+  /** 连续扫码时刚确认成功的那张码：续扫时先跳过，避免对着同一张反复弹确认卡 */
+  let skipText: string | null = null
+  let lastText = ''
+  /** 背压：上一帧还没解完就跳过下一帧 */
+  let busy = false
+  /** 每次 startCamera 自增；旧会话的回调一律作废（续扫时不会互相放掉 busy） */
+  let session = 0
+  let frameNo = 0
+  let worker: QrWorker | null = null
+  let useWorker = false
+  let workerErrors = 0
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
+
+  const diag = (msg: string): void => {
+    if (!opts.onDiag) return
+    try {
+      opts.onDiag(msg)
+    } catch {
+      /* 埋点不能影响扫码 */
+    }
+  }
 
   const stopCamera = (): void => {
     scanning = false
@@ -109,6 +152,9 @@ export function openScanner(opts: ScannerOptions): void {
     if (closed) return
     closed = true
     stopCamera()
+    worker?.terminate()
+    worker = null
+    useWorker = false
     layer.remove()
     opts.onClose()
   }
@@ -118,11 +164,11 @@ export function openScanner(opts: ScannerOptions): void {
   }
 
   // —— 识别成功后：底部滑出确认卡 ——
-  const showConfirm = (p: QrPreview): void => {
+  const showConfirm = (p: QrPreview, text: string): void => {
     preview = p
+    lastText = text
     stopCamera()
     buzz()
-    const all = opts.accounts.map((a) => a.username)
     const confirm = document.createElement('div')
     confirm.className = 'scan-confirm'
     confirm.innerHTML = `
@@ -146,6 +192,8 @@ export function openScanner(opts: ScannerOptions): void {
     confirm.querySelector('#scan-again')?.addEventListener('click', () => {
       confirm.remove()
       preview = null
+      // 手动重扫：用户明确要看同一张码，清掉跳过记录
+      skipText = null
       void startCamera()
     })
     submit?.addEventListener('click', async () => {
@@ -172,7 +220,19 @@ export function openScanner(opts: ScannerOptions): void {
             .join('')}
           <div class="sheet-foot"><button type="button" class="btn btn-soft btn-block" id="scan-done">完成</button></div>`
         confirm.querySelector('#scan-done')?.addEventListener('click', close)
-        if (res.ok) window.setTimeout(close, 1200)
+        if (!res.ok) return
+        if (continuousScanOn()) {
+          // 连续扫码：不收场，1.2 秒后自动重启相机接着扫下一张，直到用户手动停
+          skipText = lastText
+          window.setTimeout(() => {
+            if (closed) return
+            confirm.remove()
+            preview = null
+            void startCamera()
+          }, 1200)
+        } else {
+          window.setTimeout(close, 1200)
+        }
       } catch (e: any) {
         err.textContent = e?.message || '提交失败'
         err.hidden = false
@@ -182,40 +242,142 @@ export function openScanner(opts: ScannerOptions): void {
     })
   }
 
-  // —— 逐帧识别 ——
-  const tick = (): void => {
+  /** 识别到内容：换签到会话；不是签到码就提示一句继续扫 */
+  const onCode = (text: string): void => {
     if (closed || !scanning) return
-    raf = requestAnimationFrame(tick)
-    const now = performance.now()
-    if (now - lastTry < 110) return // 约 9 帧/秒，够用且不烫手
-    lastTry = now
-    if (!ctx || video.readyState < 2 || !video.videoWidth) return
-    const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight))
-    const w = Math.max(1, Math.round(video.videoWidth * scale))
-    const h = Math.max(1, Math.round(video.videoHeight * scale))
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w
-      canvas.height = h
+    if (skipText && text === skipText) {
+      setHint('这张刚签过，换下一张签到码')
+      return
     }
-    ctx.drawImage(video, 0, 0, w, h)
-    const img = ctx.getImageData(0, 0, w, h)
-    const code = jsQR(img.data, w, h, { inversionAttempts: 'attemptBoth' })
-    if (!code?.data) return
     try {
-      showConfirm(opts.onDetect(code.data))
+      showConfirm(opts.onDetect(text), text)
     } catch {
       setHint('这不是学习通的签到码')
     }
   }
 
+  /** 回落路径：Worker / createImageBitmap 不可用时才在主线程解码 */
+  const decodeOnMainThread = (w: number, h: number, inversion: QrInversion): void => {
+    if (!ctx) return
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+    }
+    const t0 = performance.now()
+    ctx.drawImage(video, 0, 0, w, h)
+    const t1 = performance.now()
+    const img = ctx.getImageData(0, 0, w, h)
+    const t2 = performance.now()
+    const code = jsQR(img.data, w, h, { inversionAttempts: inversion })
+    const t3 = performance.now()
+    diag(
+      `扫码帧 ${w}×${h} ${inversion}（主线程）：取帧 ${(t1 - t0).toFixed(1)}ms / 取图 ${(t2 - t1).toFixed(1)}ms / 解码 ${(t3 - t2).toFixed(1)}ms${code?.data ? ' → 命中' : ''}`,
+    )
+    if (code?.data) onCode(String(code.data))
+  }
+
+  // —— 逐帧识别 ——
+  const tick = (): void => {
+    if (closed || !scanning) return
+    raf = requestAnimationFrame(tick)
+    const now = performance.now()
+    if (now - lastTry < THROTTLE_MS) return // 约 9 帧/秒，够用且不烫手
+    lastTry = now
+    if (busy) return // 背压：上一帧没解完，这帧直接跳过
+    if (video.readyState < 2 || !video.videoWidth) return
+    const scale = Math.min(1, DECODE_MAX / Math.max(video.videoWidth, video.videoHeight))
+    const w = Math.max(1, Math.round(video.videoWidth * scale))
+    const h = Math.max(1, Math.round(video.videoHeight * scale))
+    // 按帧交替「单次快速过 / 两种都试」，不每帧都双解
+    const inversion: QrInversion = frameNo++ % 2 === 0 ? 'dontInvert' : 'attemptBoth'
+    const mySession = session
+
+    if (worker?.broken && useWorker) {
+      useWorker = false
+      diag('扫码：Worker 已不可用，回落主线程解码')
+    }
+    if (!useWorker || !worker || typeof createImageBitmap !== 'function') {
+      decodeOnMainThread(w, h, inversion)
+      return
+    }
+
+    busy = true
+    const t0 = performance.now()
+    /** 取帧耗时（createImageBitmap 完成那一刻），不含 Worker 排队和解码 */
+    let capMs = 0
+    const onFrame = (r: { data: string | null; drawMs: number; grabMs: number; decodeMs: number; error?: string }): void => {
+      if (closed || mySession !== session) return
+      busy = false
+      if (r.error) {
+        if (++workerErrors >= 3) {
+          useWorker = false
+          diag(`扫码：Worker 解码连续报错（${r.error}），回落主线程解码`)
+        }
+        return
+      }
+      workerErrors = 0
+      diag(
+        `扫码帧 ${w}×${h} ${inversion}：取帧 ${capMs.toFixed(1)}ms / 取图 ${(r.drawMs + r.grabMs).toFixed(1)}ms / 解码 ${r.decodeMs.toFixed(1)}ms${r.data ? ' → 命中' : ''}`,
+      )
+      if (r.data) onCode(r.data)
+    }
+    try {
+      createImageBitmap(video)
+        .then((bitmap) => {
+          capMs = performance.now() - t0
+          if (closed || !scanning || mySession !== session) {
+            bitmap.close?.()
+            return
+          }
+          worker!.post(bitmap, w, h, inversion, onFrame)
+        })
+        .catch(() => {
+          if (closed || mySession !== session) return
+          busy = false
+          useWorker = false
+          diag('扫码：createImageBitmap 取帧失败，回落主线程解码')
+          decodeOnMainThread(w, h, inversion)
+        })
+    } catch {
+      busy = false
+      useWorker = false
+      diag('扫码：createImageBitmap 不可用，回落主线程解码')
+      decodeOnMainThread(w, h, inversion)
+    }
+  }
+
+  /** 相机约束：把分辨率压在 1280×720 以内（max）；机型给不出这个档位就退回不带尺寸约束 */
+  const openStream = async (): Promise<MediaStream> => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280, max: 1280 },
+          height: { ideal: 720, max: 720 },
+        },
+        audio: false,
+      })
+    } catch {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      })
+    }
+  }
+
   const startCamera = async (): Promise<void> => {
+    session++
+    busy = false
     scanning = true
     setHint('把签到码放进取景框')
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false,
-      })
+      const s = await openStream()
+      if (closed) {
+        // 等相机授权期间用户已经关掉了扫码页：别把相机留在后台开着
+        s.getTracks().forEach((t) => t.stop())
+        return
+      }
+      stream = s
       video.srcObject = stream
       await video.play()
       raf = requestAnimationFrame(tick)
@@ -237,11 +399,15 @@ export function openScanner(opts: ScannerOptions): void {
     }
   }
 
+  worker = createQrWorker()
+  useWorker = !!worker && typeof createImageBitmap === 'function'
+  diag(useWorker ? '扫码：jsQR 跑在 Web Worker（内联 Blob）' : '扫码：Worker 不可用，回落主线程解码')
+
   layer.querySelector('#scan-close')?.addEventListener('click', close)
   layer.querySelector('#scan-album')?.addEventListener('click', async () => {
     try {
       const p = await opts.onPickAlbum()
-      if (p) showConfirm(p)
+      if (p) showConfirm(p, '')
     } catch (e: any) {
       setHint(e?.message || '识别失败')
     }

@@ -247,7 +247,6 @@ export class CheckinEngine {
     geoProviders?: { amapKey?: string; baiduKey?: string },
     /** 签到点生成半径（米），默认 10（DEFAULTS.GEO_RADIUS），可由设置页调整 */
     radius?: number,
-    options?: { gpsDrift?: boolean },
   ): Promise<string> {
     const jar = new CookieJar()
     const client = wrapper(axios.create({ jar, proxy: getProxyConfig(), timeout: 20000 }))
@@ -290,8 +289,9 @@ export class CheckinEngine {
 
     const radiusM = radius && radius > 0 ? radius : DEFAULTS.GEO_RADIUS
 
-    // 带 GPS 漂移的首次签到：在教师坐标 radiusM 米范围内生成签到点
-    const drifted = options?.gpsDrift === false ? { lat, lon } : addGpsDrift(lat, lon, radiusM)
+    // 带 GPS 漂移的首次签到：在教师坐标 radiusM 米范围内生成签到点。
+    // 漂移无条件常开（2026-12-08：按要求去掉配置门控，不留开关）。
+    const drifted = addGpsDrift(lat, lon, radiusM)
     const firstResult = await this.submitSign(client, account.cookie, {
       name: account.name, address: apiAddress, activeId, uid: account.uid,
       latitude: drifted.lat, longitude: drifted.lon,

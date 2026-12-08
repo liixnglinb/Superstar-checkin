@@ -189,7 +189,6 @@ export class CheckinHandler {
           this.config.geo.locations,
           this.config.geo.providers,
           this.config.geo.locationRadius,
-          { gpsDrift: this.config.checkin.antiDetect.enabled && this.config.checkin.antiDetect.gpsDrift },
         )
 
       case 'qr':

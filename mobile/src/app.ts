@@ -47,9 +47,12 @@ type Tab = MainTab
 let tab: Tab = 'checkin'
 /** 全屏选点器句柄（同一时间只允许一个） */
 let activePicker: LocationPickerHandle | null = null
+let embedPicker: LocationPickerHandle | null = null
 function closePicker(): void {
   activePicker?.close()
   activePicker = null
+  embedPicker?.close()
+  embedPicker = null
 }
 /** 启动期致命错误（JS 加载异常 / 本地初始化失败 / 启动超时）：有值时只显示错误卡 */
 let fatalError: string | null = null
@@ -605,6 +608,14 @@ function openScan(): void {
     accounts,
     onDetect: (text: string) => engine.decodeQrText(text),
     onPickAlbum: () => pickQr(CameraSource.Photos),
+    // 每帧取帧/取图/解码耗时写进诊断，真机上看是哪一步慢
+    onDiag: (msg: string) => {
+      try {
+        engine.recordDiag('scan', msg)
+      } catch {
+        /* 诊断失败不影响扫码 */
+      }
+    },
     onConfirm: async (token: string, usernames: string[]) => {
       const results = await engine.confirmQrSign(token, usernames)
       return {
@@ -661,7 +672,7 @@ function allCoursesHtml(): string {
     return `
     <div class="course-card" data-course-detail="${esc(c.courseId)}" style="--course-c:${courseColor(String(c.courseId))}">
       <div class="course-head">
-        ${c.imageUrl ? `<div class="course-ico is-cover" style="background-image:url('${esc(coverUrl(c.imageUrl))}')"></div>` : `<div class="course-ico">${ICON_BOOK_24}</div>`}
+        ${c.imageUrl ? `<div class="course-ico is-cover"><span class="cover-fallback">${ICON_BOOK_24}</span><span class="cover-img" style="background-image:url('${esc(coverUrl(c.imageUrl))}')"></span></div>` : `<div class="course-ico">${ICON_BOOK_24}</div>`}
         <div class="course-body">
           <div class="course-name">${esc(c.courseName)}</div>
           <div class="course-sub">${esc(c.teacherName || '—')}${timeText ? ` · ${esc(timeText)}` : ''}${c.isRetired ? ' · 已结课' : ''}</div>
@@ -676,7 +687,37 @@ function allCoursesHtml(): string {
   }
   return `
   ${courses.map(card).join('')}
+  ${classGroupsHtml()}
   <button class="btn btn-soft btn-block page-foot" id="btn-refresh-courses">刷新课程</button>`
+}
+
+/** 班级群（由引擎枚举群 + 按群拉历史得到；取不到就整块不显示） */
+function classGroupsHtml(): string {
+  const getter = (data as any).getClassGroups || (engine as any).getClassGroups
+  let groups: any[] = []
+  try {
+    groups = typeof getter === 'function' ? getter.call((data as any).getClassGroups ? data : engine) || [] : []
+  } catch {
+    groups = []
+  }
+  if (!Array.isArray(groups) || !groups.length) return ''
+  return `
+  <div class="group-title" style="margin-top:14px">班级群</div>
+  <div class="group">
+    ${groups
+      .map((g: any) => {
+        const act = g.latestActivity
+        const actText = act ? `最新活动：${esc(act.atypeName || act.title || String(act.aid))}` : '暂无签到活动'
+        return `
+    <div class="grow">
+      <div class="grow-main">
+        <div class="grow-t">${esc(g.name || '未命名群')}</div>
+        <div class="grow-s">${esc(g.courseName || '未匹配到课程')} · ${actText}</div>
+      </div>
+    </div>`
+      })
+      .join('')}
+  </div>`
 }
 
 function renderCourses(): void {
@@ -707,7 +748,7 @@ function renderMine(): void {
   box.innerHTML = `
   ${data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`).join('')}
   <div class="mine-profile">
-    <div class="mine-avatar">${first ? esc(String(first.name || first.username || '?').slice(0, 1)) : ICON_USER_24}</div>
+    <div class="mine-avatar">${first ? `<span class="avatar-fallback">${esc(String(first.name || first.username || '?').slice(0, 1))}</span>` : ICON_USER_24}${first && (first as any).avatar ? `<span class="avatar-photo" style="background-image:url('${esc(coverUrl(String((first as any).avatar)))}')"></span>` : ''}</div>
     <div class="mine-identity">
       <div class="mine-name">${first ? esc(first.name || first.username) : '还没有账号'}</div>
       <div class="mine-sub">${first ? esc(first.username) : '添加学习通账号后开始自动签到'}</div>
@@ -804,6 +845,10 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     renderSettingsPage()
     bindPanels()
   }
+  if (aboutOpen) {
+    renderAboutPage()
+    bindAbout()
+  }
 }
 
 function settingsRowHtml(id: SettingsSection, icon: string, label: string): string {
@@ -833,13 +878,17 @@ function renderSettingsPage(): void {
           ? accounts
               .map(
                 (a: any) => `
-        <div class="grow" style="padding:12px 0">
-          <div class="grow-main"><div class="grow-t">${esc(a.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div></div>
+        <div class="grow set-panel-row">
+          <div class="grow-main"><div class="grow-t">${esc(a.alias || a.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div></div>
           <button class="btn-danger-text" data-del-acc="${esc(a.username)}">删除</button>
+        </div>
+        <div class="set-panel-row alias-row">
+          <input class="alias-input" data-alias-input="${esc(a.username)}" maxlength="32" placeholder="别名（选填，如：本人）" value="${esc(a.alias || '')}" />
+          <button class="btn-text" data-alias-save="${esc(a.username)}">保存</button>
         </div>`,
               )
               .join('')
-          : '<div class="grow" style="padding:12px 0"><div class="grow-main"><div class="grow-s">还没有账号</div></div></div>'
+          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有账号</div></div></div>'
       }
       <button class="btn btn-solid btn-block" id="btn-set-add-account" type="button" style="margin-top:10px">添加账号</button>`,
     )}
@@ -851,20 +900,20 @@ function renderSettingsPage(): void {
           ? imAccounts
               .map(
                 (a: any) => `
-        <div class="grow" style="padding:12px 0">
+        <div class="grow set-panel-row">
           <div class="grow-main"><div class="grow-t">${esc(a.name || a.username)}</div><div class="grow-s">${a.state === 'connected' ? '已连接' : esc(a.reason || '正在连接…')}</div></div>
           <span class="pill ${a.state === 'connected' ? 'pill-ok' : a.state === 'connecting' ? 'pill-plain' : 'pill-bad'}">${a.state === 'connected' ? '在线' : a.state === 'connecting' ? '连接中' : '离线'}</span>
         </div>`,
               )
               .join('')
-          : '<div class="grow" style="padding:12px 0"><div class="grow-main"><div class="grow-s">添加账号后自动连接</div></div></div>'
+          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">添加账号后自动连接</div></div></div>'
       }
       <button class="btn btn-soft btn-block" id="btn-set-reconnect" type="button" style="margin-top:10px">重新连接</button>`,
     )}
     ${settingsRowHtml('location', ICON_SET_LOCATION, '常用位置')}
     ${panel(
       'location',
-      `<div class="grow" style="padding:12px 0"><div class="grow-main"><div class="grow-s">${data.getCommonLocations().length} 个 · 位置签到的兜底坐标</div></div></div>
+      `<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">${data.getCommonLocations().length} 个 · 位置签到的兜底坐标</div></div></div>
        <button class="btn btn-soft btn-block" id="btn-open-locations" type="button">管理常用位置</button>`,
     )}
   </div>
@@ -877,24 +926,27 @@ function renderSettingsPage(): void {
         <button class="seg-btn ${themeMode === 'light' ? 'is-active' : ''}" data-theme-val="light" type="button">浅色</button>
         <button class="seg-btn ${themeMode === 'dark' ? 'is-active' : ''}" data-theme-val="dark" type="button">深色</button>
         <button class="seg-btn ${themeMode === 'system' ? 'is-active' : ''}" data-theme-val="system" type="button">跟随系统</button>
+      </div>
+      <div class="set-line set-line-plain">
+        <div class="grow-main"><div class="grow-t">连续扫码</div><div class="grow-s">扫完一张自动继续扫下一张，直到手动停止</div></div>
+        <button class="switch ${readContinuousScan() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readContinuousScan()}" data-continuous-scan aria-label="连续扫码"></button>
+      </div>
+      <div class="set-line set-line-plain">
+        <div class="grow-main"><div class="grow-t">折叠签到信息</div><div class="grow-s">签到记录默认只显示课程与结果</div></div>
+        <button class="switch ${cfg?.ui?.collapseSigninDetails ? 'is-on' : ''}" type="button" role="switch" aria-checked="${!!cfg?.ui?.collapseSigninDetails}" data-collapse-details aria-label="折叠签到信息"></button>
+      </div>
+      <div class="set-line set-line-plain">
+        <div class="grow-main"><div class="grow-t">收到签到响铃</div><div class="grow-s">发现新签到任务时通知带提示音（部分机型可能不生效）</div></div>
+        <button class="switch ${cfg?.notify?.ringOnNewSignin ? 'is-on' : ''}" type="button" role="switch" aria-checked="${!!cfg?.notify?.ringOnNewSignin}" data-ring aria-label="收到签到响铃"></button>
       </div>`,
     )}
   </div>
 
   <div class="group">
-    ${settingsRowHtml('about', ICON_SET_ABOUT, '关于')}
-    ${panel(
-      'about',
-      `<div class="grow" style="padding:12px 0">
-        <div class="grow-main"><div class="grow-t">版本</div><div class="grow-s ver-line">${esc(buildMeta?.version || APP_VERSION)}${buildMeta?.builtAt ? ` · ${esc(buildMeta.builtAt.replace('T', ' ').slice(0, 16))}` : ''}</div></div>
-        <button class="btn-text" id="btn-copy-version">复制</button>
-      </div>
-      <div class="grow" style="padding:12px 0"><div class="grow-main"><div class="grow-t">开源地址</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div></div>`,
-    )}
     ${settingsRowHtml('diag', ICON_SET_DIAG, '诊断')}
     ${panel(
       'diag',
-      `<div class="grow" style="padding:12px 0">
+      `<div class="grow set-panel-row">
         <div class="grow-main"><div class="grow-t">诊断信息</div><div class="grow-s">${data.getDiagnostics().length} 条</div></div>
         <button class="btn-text" id="btn-copy-diag" aria-label="复制诊断信息">复制</button>
       </div>
@@ -931,51 +983,200 @@ function renderSettingsPage(): void {
       <div class="grow-main"><div class="grow-t">项目</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div>
       <span class="ext">${ICON_EXT}</span>
     </button>
+  </div>
+
+  <div class="group-title">其他</div>
+  <div class="group">
+    <button class="set-line set-line-btn" type="button" id="btn-open-about">
+      ${ICON_SET_ABOUT}
+      <div class="grow-main"><div class="grow-t">关于</div></div>
+      <span class="chev">${ICON_CHEV_16}</span>
+    </button>
     <button class="set-line set-line-btn" type="button" id="btn-open-disclaimer">
       ${ICON_SET_DISCLAIMER}
       <div class="grow-main"><div class="grow-t">免责声明</div></div>
       <span class="chev">${ICON_CHEV_16}</span>
     </button>
-  </div>
-
-  <div class="settings-foot">
-    <div>版本号：${esc(buildMeta?.version || APP_VERSION)}</div>
-    <div><button type="button" id="btn-open-repo">开源地址</button></div>
   </div>`
 }
 
-/** 免责声明正文（通用版，与桌面端一致；独立整页展示） */
+/** 连续扫码开关（扫描器读同一个 localStorage 键） */
+const CONTINUOUS_SCAN_KEY = 'voyra-continuous-scan'
+function readContinuousScan(): boolean {
+  try {
+    return localStorage.getItem(CONTINUOUS_SCAN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function writeContinuousScan(on: boolean): void {
+  try {
+    localStorage.setItem(CONTINUOUS_SCAN_KEY, on ? '1' : '0')
+  } catch {
+    /* 存不了就只影响本次会话 */
+  }
+}
+
+/** 关于页：贡献者名单运行时从 GitHub API 取（不硬编码人名）；取不到整组不显示 */
+let aboutContributors: { login: string; html_url: string }[] | null = null
+async function loadContributors(): Promise<void> {
+  if (aboutContributors) return
+  try {
+    const res = await fetch('https://api.github.com/repos/liixnglinb/Superstar-checkin/contributors?per_page=20', {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    })
+    if (!res.ok) return
+    const list: any = await res.json()
+    if (!Array.isArray(list)) return
+    aboutContributors = list
+      .filter((c: any) => typeof c?.login === 'string')
+      .map((c: any) => ({ login: String(c.login), html_url: String(c.html_url || '') }))
+  } catch {
+    /* 取不到就不显示「其他贡献者」分组 */
+  }
+}
+
+function renderAboutPage(): void {
+  const body = byId('aboutBody')
+  if (!body) return
+  const version = buildMeta?.version || APP_VERSION
+  body.innerHTML = `
+  <div class="about-hero">
+    <img class="about-icon" src="./icon.png" alt="学习通自动签到" />
+    <div class="about-name">学习通自动签到</div>
+    <div class="about-badges">
+      <span class="badge badge-ver">${esc(version)}</span>
+      <span class="badge badge-lic">GPL-3.0</span>
+    </div>
+    <p class="about-desc">帮你盯着课表与签到提醒、记录每一次签到结果，并在需要时打开官方学习通应用。</p>
+    <button class="about-check-btn" type="button" id="btn-about-check"${updateChecking ? ' disabled' : ''}>
+      ${ICON_SET_UPDATE}<span>${updateChecking ? '检查中…' : '检查更新'}</span>
+    </button>
+    <div class="grow-s" id="about-update-status">${esc(updateStatusText || '')}</div>
+  </div>
+
+  <div class="group-title">更新</div>
+  <div class="group">
+    <div class="set-line">
+      ${ICON_SET_UPDATE}
+      <div class="grow-main"><div class="grow-t">自动检查更新</div></div>
+      <button class="switch ${readAutoUpdate() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readAutoUpdate()}" data-auto-update aria-label="自动检查更新"></button>
+    </div>
+    <div class="set-line">
+      ${ICON_SET_CHANNEL}
+      <div class="grow-main"><div class="grow-t">更新渠道</div></div>
+      <select id="sel-update-channel" class="set-select" aria-label="更新渠道">
+        <option value="stable" selected>正式版</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="group-title">更多</div>
+  <div class="group">
+    <button class="set-line set-line-btn" type="button" id="btn-about-project">
+      ${ICON_SET_PROJECT}
+      <div class="grow-main"><div class="grow-t">项目</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div>
+      <span class="ext">${ICON_EXT}</span>
+    </button>
+  </div>
+
+  ${
+    aboutContributors && aboutContributors.length
+      ? `<div class="group-title">其他贡献者</div>
+  <div class="group">
+    ${aboutContributors
+      .map(
+        (c) => `
+    <button class="set-line set-line-btn" type="button" data-contributor="${esc(c.html_url)}">
+      ${ICON_SET_ACCOUNT}
+      <div class="grow-main"><div class="grow-t">${esc(c.login)}</div></div>
+      <span class="ext">${ICON_EXT}</span>
+    </button>`,
+      )
+      .join('')}
+  </div>`
+      : ''
+  }`
+}
+
+let aboutOpen = false
+/** 关于页自己的控件（它不在 bindPanels 的作用域里，单独绑） */
+function bindAbout(): void {
+  const body = byId('aboutBody')
+  if (!body) return
+  body.querySelectorAll<HTMLElement>('[data-auto-update]').forEach((b) =>
+    b.addEventListener('click', () => {
+      writeAutoUpdate(!readAutoUpdate())
+      renderAboutPage()
+      bindAbout()
+      if (settingsOpen) {
+        renderSettingsPage()
+        bindPanels()
+      }
+    }),
+  )
+  body.querySelector('#btn-about-check')?.addEventListener('click', () => void runUpdateCheck(true))
+  body.querySelector('#btn-about-project')?.addEventListener('click', () => window.open(REPO_URL, '_blank'))
+  body.querySelectorAll<HTMLElement>('[data-contributor]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const url = b.getAttribute('data-contributor')
+      if (url) window.open(url, '_blank')
+    }),
+  )
+}
+function openAbout(): void {
+  aboutOpen = true
+  const page = byId('aboutPage')
+  if (page) {
+    page.classList.add('is-open')
+    page.setAttribute('aria-hidden', 'false')
+  }
+  renderAboutPage()
+  bindAbout()
+  void loadContributors().then(() => {
+    if (aboutOpen) {
+      renderAboutPage()
+      bindAbout()
+    }
+  })
+}
+function closeAbout(): void {
+  aboutOpen = false
+  const page = byId('aboutPage')
+  if (page) {
+    page.classList.remove('is-open')
+    page.setAttribute('aria-hidden', 'true')
+  }
+}
+
+/** 免责声明正文（自拟通用版：引言卡片 + 编号章节；独立整页展示） */
+const ICON_GAVEL =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3l7 7-3 3-7-7z"/><path d="M11.5 6.5L3 15l3 3 8.5-8.5"/><path d="M2 21h12"/></svg>'
 const DISCLAIMER_HTML = `
-  <h3>学习通自动签到助手 免责声明</h3>
-  <p>感谢使用学习通自动签到助手（以下简称"本软件"）。在使用本软件前，请仔细阅读并充分理解以下全部条款。您继续使用本软件，即表示您已阅读、理解并自愿接受本声明的全部内容，并自愿承担使用本软件的全部风险与后果。</p>
-  <h4>一、软件性质与使用范围</h4>
-  <p>1. 本软件是一款免费、开源的个人学习辅助工具，用于协助使用者在本人已选课程中完成学习通平台的签到操作，以减轻重复性操作负担。</p>
-  <p>2. 本软件不提供任何商业服务、不收取任何费用、不附带任何形式的技术支持承诺或可用性承诺。作者与使用者之间不构成任何服务合同关系。</p>
-  <p>3. 本软件仅限使用者本人使用，不得转售、出租、出借，不得用于任何商业用途或任何违反法律法规、平台规则的目的。</p>
-  <h4>二、合规与责任声明</h4>
-  <p>1. 使用者所在学校、学院可能对课堂考勤、签到行为有明确管理规定。使用者应在使用前了解并遵守所在学校、学院及任课教师的相关规定。</p>
-  <p>2. <b>本软件不得用于代替本人到场、伪造出勤记录、规避学校考勤管理或任何形式的学术不端行为。</b>是否使用、如何使用本软件，完全由使用者自行判断并决定，使用者应对自己的行为及其全部后果独立负责。</p>
-  <p>3. 因使用或无法使用本软件而导致的考勤记录异常、课程成绩影响、纪律处分、学业处理、账号受限或其他任何直接或间接后果，<b>均由使用者本人自行承担，本软件作者不承担任何责任</b>。</p>
-  <p>4. 本软件仅辅助完成签到操作，不代替使用者对课程内容的学习与掌握，使用者仍应正常参与课堂学习，按时完成学习任务。</p>
-  <h4>三、平台条款与账号安全</h4>
-  <p>1. 使用者应遵守学习通平台（超星学习通）的用户协议、隐私政策及相关法律法规，不得利用本软件从事违反平台规则的操作，如账号共享、批量注册、恶意刷课等。</p>
-  <p>2. 使用者应妥善保管自己的学习通账号与密码。本软件对账号密码采用本地加密存储，不会明文保存；但使用者仍不得将账号出借给他人，并应对自己账号下的全部操作负责。</p>
-  <p>3. 因账号保管不善、密码泄露或被他人冒用所导致的任何损失，由使用者自行承担；本软件及作者不对账号安全承担担保责任。</p>
-  <p>4. 使用者理解并同意：使用自动化工具访问平台接口，存在被平台风控识别、限流或账号受限的可能性，该风险由使用者自行评估并承担。</p>
-  <h4>四、服务可用性与技术限制</h4>
-  <p>1. 本软件依赖学习通平台的公开接口与网络环境。平台接口变更、网络波动、服务器异常、登录状态失效、课程安排调整等情况均可能导致签到失败或功能异常，<b>本软件不保证签到 100% 成功，也不保证任何成功率</b>。</p>
-  <p>2. 使用者应留意签到结果通知。如发现签到失败或漏签，应及时通过学习通 APP 手动补签，避免影响考勤。<b>本软件不承担漏签导致的任何后果。</b></p>
-  <p>3. 本软件按"现状"提供，不提供任何明示或默示的担保，包括但不限于适销性、特定用途适用性及不侵权担保。</p>
-  <h4>五、数据与隐私</h4>
-  <p>1. 本软件的所有配置数据、签到记录均存储于使用者本地设备，默认不会上传至任何第三方服务器；除使用者主动配置的通知通道外，本软件不向外部发送任何数据。</p>
-  <p>2. 使用者如将本软件安装包、配置文件或软件目录分享给他人，需自行评估风险；本软件及作者不对因分享造成的账号、密码或数据泄露承担任何责任。</p>
-  <h4>六、开源与责任限制</h4>
-  <p>1. 本软件以开源方式发布，使用者可自行审阅全部源代码。下载、安装、运行本软件的行为，即视为使用者已理解并接受其全部功能与风险。</p>
-  <p>2. 在适用法律允许的最大范围内，作者对因本软件产生的任何索赔、损害或其他责任（无论基于合同、侵权或其他）概不负责。</p>
-  <p>3. 若使用者所在地区的法律不允许上述部分免责内容，则该部分以法律规定为准，其余条款仍然有效。</p>
-  <h4>七、其他</h4>
-  <p>1. 本声明内容可能随软件功能更新而调整，更新后以软件内展示的最新版本为准。</p>
-  <p>2. 如使用者不同意本声明的任何条款，请停止使用并卸载本软件。</p>
+  <div class="disclaimer-intro">
+    ${ICON_GAVEL}
+    <p>本软件是运行在你手机上的本地辅助工具。继续使用即表示你已阅读并接受以下条款，并自行承担使用带来的全部风险与后果。</p>
+  </div>
+  <h4>一、功能边界</h4>
+  <p>1. 本软件只做三件事：展示课表、提醒你本人有签到任务、记录你自己的签到结果，并在需要时帮你打开官方学习通应用。</p>
+  <p>2. 签到本身由你在官方学习通客户端完成。本软件不提供任何学习通账号、课程数据或签到服务，也不代替你到场、不伪造出勤。</p>
+  <p>3. 本软件免费、开源，仅限本人使用，不得转售、出租、出借或用于任何商业用途。</p>
+  <h4>二、账号风控与校规责任</h4>
+  <p>1. 使用自动化工具访问平台接口，存在被平台风控识别、限流或账号受限的可能，该风险由你自行评估并承担。</p>
+  <p>2. 你所在学校、学院可能对课堂考勤与签到有明确规定。使用前请自行了解并遵守学校、学院及任课教师的要求。</p>
+  <p>3. 因使用或无法使用本软件导致的考勤记录异常、课程成绩影响、纪律处分、学业处理、账号受限等任何后果，<b>均由你本人承担，本软件作者不承担任何责任</b>。</p>
+  <h4>三、遵守法律法规</h4>
+  <p>1. 你须自行遵守所在国家或地区的法律法规，以及学习通平台的用户协议与隐私政策。</p>
+  <p>2. 不得利用本软件从事账号共享、批量注册、恶意刷课等违反平台规则或法律法规的行为。</p>
+  <h4>四、数据与隐私</h4>
+  <p>1. 配置、账号与签到记录均保存在你的设备本地，默认不会上传到任何第三方服务器；除你主动配置的通知通道外，本软件不向外部发送数据。</p>
+  <p>2. 请妥善保管自己的学习通账号与密码；因保管不善或泄露造成的损失由你自行承担。</p>
+  <h4>五、服务可用性与责任限制</h4>
+  <p>1. 本软件依赖学习通平台的公开接口与网络环境，接口变更、网络波动、登录状态失效等都可能导致功能异常；<b>本软件不保证签到成功，也不保证任何成功率</b>。</p>
+  <p>2. 发现签到失败或漏签时，请及时在官方学习通 App 内手动处理。<b>本软件不承担漏签导致的任何后果。</b></p>
+  <p>3. 本软件按"现状"提供，不提供任何明示或默示的担保；在适用法律允许的最大范围内，作者对因本软件产生的任何索赔或损害概不负责。</p>
+  <p>4. 如你不同意以上任何条款，请停止使用并卸载本软件。</p>
 `
 
 let disclaimerOpen = false
@@ -1152,40 +1353,35 @@ function sheetHtml(s: SheetState): string {
             .join('') || '<div class="grow"><div class="grow-main"><div class="grow-t">暂无常用位置</div><div class="grow-s">在下方添加第一个</div></div></div>'
         }
       </div>
-      <label>名称</label><input id="loc-name" placeholder="如：教学楼 A101" />
-      <label>地址</label><input id="loc-addr" placeholder="地址（可空）" />
-      <label>在地图上选位置</label>
-      <button type="button" class="loc-entry" data-loc-pick="loc">
-        <span class="loc-entry-pin">${ICON_PIN}</span>
-        <span class="loc-entry-main">
-          <span class="loc-entry-t">打开地图选点</span>
-          <span class="loc-entry-s" id="loc-coords">点这里，拖动地图把图钉对准要签到的地方</span>
-        </span>
-        <span class="loc-entry-chev">${ICON_CHEV_16}</span>
-      </button>
-      <details class="map-manual">
-        <summary>手动输入经纬度（备用）</summary>
-        <div class="row">
-          <div style="flex:1"><label>纬度</label><input id="loc-lat" placeholder="lat" inputmode="decimal" /></div>
-          <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="lon" inputmode="decimal" /></div>
-        </div>
-      </details>
+      <label>标签</label><input id="loc-name" maxlength="32" placeholder="仅自己可见，不能重复" />
+      <div class="row">
+        <div style="flex:1"><label>纬度</label><input id="loc-lat" placeholder="点击下方地图选点" inputmode="decimal" /></div>
+        <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="点击下方地图选点" inputmode="decimal" /></div>
+      </div>
+      <label>位置</label><input id="loc-addr" maxlength="200" placeholder="教师端可见，留空时不上传位置" />
+      <label>地图选点</label>
+      <div id="loc-map-embed" class="loc-map-embed"></div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="btn btn-soft" style="flex:1" data-loc-pick="loc">地图选点</button>
+        <button type="button" class="btn btn-solid" style="flex:1" id="btn-add-loc">添加</button>
+      </div>
       <div class="form-err" id="loc-add-err" role="alert" hidden></div>
       <div class="sheet-foot">
         <button class="btn btn-soft btn-block" id="btn-loc-gps">用本机 GPS 填充经纬度</button>
-        <button class="btn btn-solid btn-block" id="btn-add-loc">添加常用位置</button>
         <button class="btn btn-soft btn-block" id="btn-goto-presets">去课程页设置各课预设位置</button>
       </div>
     </div>`
   }
   if (s.kind === 'history') {
-    const all = data.getHistory()
+    const total = data.getHistory()
+    const all = total.slice(0, 80)
+    const collapse = !!data.getConfig()?.ui?.collapseSigninDetails
     return `
     <div class="sheet-backdrop" data-sheet-backdrop></div>
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-title">全部签到记录<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="note-card" style="margin-top:12px">本地记录，仅供参考；官方结果以学习通 App 为准。共 ${all.length} 条。</div>
+      <div class="note-card" style="margin-top:12px">本地记录，仅供参考；官方结果以学习通 App 为准。共 ${total.length} 条${total.length > 80 ? '，显示最新 80 条' : ''}。</div>
       <div class="subpanel" style="margin-top:12px">
         ${
           all
@@ -1193,7 +1389,7 @@ function sheetHtml(s: SheetState): string {
               (r: any) => `
           <div class="list-item">
             <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
-            <div class="s">${esc(r.accountName || r.account)} · ${esc(r.message || '')}${r.timestamp ? ` · ${fmtTime(r.timestamp)}` : ''}</div>
+            ${collapse ? '' : `<div class="s">${esc(r.accountName || r.account)} · ${esc(r.message || '')}${r.timestamp ? ` · ${fmtTime(r.timestamp)}` : ''}</div>`}
           </div>`,
             )
             .join('') || '<div class="empty-state"><p>暂无签到记录</p></div>'
@@ -1256,6 +1452,7 @@ function sheetHtml(s: SheetState): string {
     <div class="kv"><span>课程编号</span><span>${esc(course?.courseId || s.courseId)} / ${esc(course?.classId || '')}</span></div>
     <div class="kv"><span>签到观测</span><span>${esc(w?.text || '暂无观测')}</span></div>
     <div class="kv"><span>预设位置</span><span>${preset ? `${esc(preset.address || '已设位置')}（${preset.lat}, ${preset.lon}）` : '未设置'}</span></div>
+    ${preset ? `<div class="kv"><span>坐标</span><span>${preset.lat}, ${preset.lon} <button class="btn-text" data-copy-coord="${preset.lat},${preset.lon}">复制</button></span></div>` : ''}
     <div class="note-card" style="margin-top:10px">位置签到时，活动本身没带教师坐标就用预设位置签到；教师发了坐标就用教师的，那个最准。</div>
     <div class="sheet-foot">
       <button class="btn btn-solid btn-block" data-sheet-preset-edit>设置位置</button>
@@ -1325,6 +1522,40 @@ function bindSheet(): void {
     ;(byId(f.lat) as HTMLInputElement | null)?.addEventListener('change', onChange)
     ;(byId(f.lon) as HTMLInputElement | null)?.addEventListener('change', onChange)
   }
+  // 常用位置表单：地图直接内嵌在表单里（不点开新页面）；内嵌不可用时退回全屏选点按钮
+  const embedBox = byId('loc-map-embed')
+  if (embedBox) {
+    try {
+      const p = readPoint(PICK_FIELDS.loc)
+      embedPicker = openLocationPicker({
+        container: embedBox,
+        initial: p || undefined,
+        requestDevice: () => engine.getDevicePosition(),
+        onPick: (r: { lat: number; lon: number; address?: string }) => {
+          const latEl = byId('loc-lat') as HTMLInputElement | null
+          const lonEl = byId('loc-lon') as HTMLInputElement | null
+          const addrEl = byId('loc-addr') as HTMLInputElement | null
+          if (latEl) latEl.value = String(r.lat)
+          if (lonEl) lonEl.value = String(r.lon)
+          if (addrEl && r.address) addrEl.value = r.address
+        },
+      })
+    } catch {
+      embedPicker = null
+    }
+  }
+  // 课程详情：复制预设坐标
+  root.querySelectorAll('[data-copy-coord]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const text = (b as HTMLElement).getAttribute('data-copy-coord') || ''
+      try {
+        await navigator.clipboard.writeText(text)
+        toast('坐标已复制')
+      } catch {
+        toast('复制失败：请长按坐标手动复制')
+      }
+    }),
+  )
   root.querySelectorAll('[data-sheet-backdrop]').forEach((b) =>
     b.addEventListener('click', (ev) => {
       // 点遮罩关闭；点对话框本体不关（避免输入到一半误触）
@@ -1506,25 +1737,42 @@ function bindSheet(): void {
     const lat = parseFloat(($('#loc-lat') as HTMLInputElement).value)
     const lon = parseFloat(($('#loc-lon') as HTMLInputElement).value)
     const address = ($('#loc-addr') as HTMLInputElement).value.trim()
-    if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
+    const showErr = (msg: string) => {
       const err = $('#loc-add-err') as HTMLElement | null
       if (err) {
-        err.textContent = '请填写名称和正确的经纬度'
+        err.textContent = msg
         err.hidden = false
       } else {
-        toast('请填写名称和正确的经纬度')
+        toast(msg)
       }
+    }
+    if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
+      showErr('请填写标签和正确的经纬度')
+      return
+    }
+    if (name.length > 32) {
+      showErr('标签最多 32 个字')
+      return
+    }
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      showErr('纬度需在 -90~90，经度需在 -180~180')
+      return
+    }
+    if (address.length > 200) {
+      showErr('位置文字最多 200 个字')
+      return
+    }
+    if (engine.getCommonLocations().length >= 50) {
+      showErr('常用位置已达上限 50 条')
+      return
+    }
+    if (engine.getCommonLocations().some((l: any) => String(l.name).trim() === name)) {
+      showErr('标签已存在，不能重复')
       return
     }
     const r = engine.addCommonLocationInput({ name, address, lat, lon })
     if (!r.ok) {
-      const err = $('#loc-add-err') as HTMLElement | null
-      if (err) {
-        err.textContent = r.message || '保存失败'
-        err.hidden = false
-      } else {
-        toast(r.message || '保存失败')
-      }
+      showErr(r.message || '保存失败')
       return
     }
     toast('常用位置已添加')
@@ -1584,6 +1832,10 @@ document.addEventListener('keydown', (ev) => {
   }
   if (sheetState) {
     closeSheet()
+    return
+  }
+  if (aboutOpen) {
+    closeAbout()
     return
   }
   if (disclaimerOpen) {
@@ -1733,27 +1985,6 @@ function bindPanels(): void {
       switchThemeWithFade(b.getAttribute('data-theme-val') as ThemeMode)
     })
   })
-  // 我的：关于
-  q('#btn-copy-version').forEach((b) =>
-    b.addEventListener('click', async () => {
-    const text = fmtBuildMeta()
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text)
-        toast('版本信息已复制')
-      } else {
-        throw new Error('clipboard unavailable')
-      }
-    } catch {
-      toast('复制失败：请长按版本文字手动复制')
-    }
-    }),
-  )
-  q('#btn-open-repo').forEach((b) =>
-    b.addEventListener('click', () => {
-      window.open('https://github.com/liixnglinb/Superstar-checkin', '_blank')
-    }),
-  )
   // 设置页「更新」分组：自动检查更新开关 / 手动检查
   q('[data-auto-update]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -1763,9 +1994,60 @@ function bindPanels(): void {
     }),
   )
   q('#btn-check-update').forEach((b) => b.addEventListener('click', () => void runUpdateCheck(true)))
-  // 设置页「更多」分组：项目地址 / 免责声明（独立整页）
+  // 设置页「更多 / 其他」：项目地址 / 关于 / 免责声明（独立整页或外链）
   q('#btn-open-project').forEach((b) => b.addEventListener('click', () => window.open(REPO_URL, '_blank')))
+  q('#btn-open-about').forEach((b) => b.addEventListener('click', () => openAbout()))
   q('#btn-open-disclaimer').forEach((b) => b.addEventListener('click', () => openDisclaimer()))
+  // 通用设置：连续扫码（localStorage）/ 折叠签到信息、收到签到响铃（写 config）
+  q('[data-continuous-scan]').forEach((b) =>
+    b.addEventListener('click', () => {
+      writeContinuousScan(!readContinuousScan())
+      renderSettingsPage()
+      bindPanels()
+    }),
+  )
+  q('[data-collapse-details]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const cfg = engine.getConfig()
+      if (!cfg) return
+      const ui = (cfg.ui = cfg.ui || ({} as any))
+      ui.collapseSigninDetails = !ui.collapseSigninDetails
+      engine.saveConfig()
+      renderSettingsPage()
+      bindPanels()
+    }),
+  )
+  q('[data-ring]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const cfg = engine.getConfig()
+      if (!cfg) return
+      const notify = (cfg.notify = cfg.notify || ({} as any))
+      notify.ringOnNewSignin = !notify.ringOnNewSignin
+      engine.saveConfig()
+      renderSettingsPage()
+      bindPanels()
+    }),
+  )
+  // 账号别名（≤32 字；显示时优先别名）
+  q('[data-alias-save]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const username = b.getAttribute('data-alias-save') || ''
+      const input = document.querySelector(`[data-alias-input="${CSS.escape(username)}"]`) as HTMLInputElement | null
+      const alias = (input?.value || '').trim()
+      if (alias.length > 32) {
+        toast('别名最多 32 个字')
+        return
+      }
+      try {
+        await engine.setAccountAlias(username, alias)
+        toast('别名已保存')
+      } catch (e: any) {
+        toast(`保存失败：${e?.message || '未知错误'}`)
+      }
+      renderSettingsPage()
+      bindPanels()
+    }),
+  )
   // 我的：诊断（复制诊断信息；剪贴板不可用时退化为选中原文手动复制）
   q('#btn-copy-diag').forEach((b) =>
     b.addEventListener('click', async () => {
@@ -1806,9 +2088,15 @@ function bindShell(): void {
   byId('btnModeLocation')?.addEventListener('click', () => openSheet({ kind: 'locations' }))
   byId('btnModeQr')?.addEventListener('click', () => openScan())
   byId('btnClearHistory')?.addEventListener('click', () => openSheet({ kind: 'history' }))
+  // 签退：需本人在官方学习通客户端完成，这里只负责把你送过去（待真机验证）
+  byId('btnSignOut')?.addEventListener('click', () => {
+    toast('签退需在官方学习通 App 内完成')
+    window.open('https://mooc1.chaoxing.com/mycourse', '_blank')
+  })
   byId('btnOpenSettings')?.addEventListener('click', () => openSettings())
   byId('btnSettingsBack')?.addEventListener('click', () => closeSettings())
   byId('btnDisclaimerBack')?.addEventListener('click', () => closeDisclaimer())
+  byId('btnAboutBack')?.addEventListener('click', () => closeAbout())
   byId('btnReconnect')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement
     if (btn.dataset['action'] === 'add') {

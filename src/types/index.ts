@@ -11,6 +11,8 @@ export interface Account {
    * 仅用于展示，不参与登录与签到；留空 = 用真实姓名。
    */
   alias?: string
+  /** 学习通头像 URL（字段名未实测，取不到就不写）；仅用于展示 */
+  avatar?: string
 }
 
 export interface AccountMetaData {
@@ -19,6 +21,8 @@ export interface AccountMetaData {
   schoolname: string
   uid: number
   fid: number
+  /** 学习通头像 URL（字段名未实测，取不到为 undefined）；仅用于展示 */
+  avatar?: string
 }
 
 export interface LoginResult {
@@ -38,6 +42,12 @@ export interface UserInfo {
    * 但不影响登录与签到本身。注意：这是服务端加密串，内存保存即可，绝不写日志。
    */
   imEncryptedPassword?: string
+  /**
+   * 学习通头像 URL。
+   * ⚠️ 字段名**未实测**：`userLogin4Uname.do` 的 `msg` 里到底有没有头像、叫什么名字，
+   * 代码层面无法确认；`getUserInfo` 按多候选键名兼容读取，取不到就不填。
+   */
+  avatar?: string
 }
 
 // ===================== 签到相关 =====================
@@ -88,6 +98,8 @@ export interface ImMessage {
   from: string
   to: string
   data: string
+  /** 环信会话类型（群消息可能是 GroupChat）；仅诊断用，本应用不按它丢弃消息 */
+  chatType?: string
   ext: {
     attachment?: {
       attachmentType: number
@@ -106,6 +118,12 @@ export interface ImMessage {
         title: string
         url: string
       }
+      /**
+       * 官方 App 字符串表里与 `att_chat_course` 并列存在的另一个附件键，**结构未知、未实测**。
+       * 带上它的消息不静默丢弃：记一条只含附件键名与 atype 的诊断日志。
+       */
+      att_chat_group?: Record<string, any>
+      [key: string]: any
     }
   }
 }

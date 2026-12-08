@@ -39,6 +39,21 @@ export interface LocationPickerHandle {
   close(): void
 }
 
+/**
+ * 内嵌模式：地图直接渲染进表单容器，不开全屏遮罩、没有关闭按钮。
+ * 点一下地图取经纬度并回调 onPick；地址用现有 Nominatim 反查补，
+ * 反查失败 / 断网时 address 留空（不抛错、不卡表单）。
+ */
+export interface InlineLocationPickerOptions {
+  /** 地图直接渲染进这个容器 */
+  container: HTMLElement
+  /** 初始中心；没有就用北京天安门兜底 */
+  initial?: { lat: number; lon: number }
+  onPick: (p: { lat: number; lon: number; address?: string }) => void
+  /** 可选：给了才渲染「定位」按钮；返回 null / 抛错都只是没定位上，不影响选点 */
+  requestDevice?: () => Promise<GeoPoint | null>
+}
+
 const FALLBACK: GeoPoint = { lat: 39.9087, lon: 116.3975 }
 /**
  * 默认缩放 16。
@@ -52,6 +67,12 @@ const ZOOM = 16
 const REVERSE_DEBOUNCE = 450
 /** 搜索输入防抖 */
 const SEARCH_DEBOUNCE = 650
+/** 内嵌地图高度：固定值，容器再窄也不把地图压没 */
+const INLINE_MAP_HEIGHT = 220
+/** 内嵌模式点选防抖：连点时只认最后一击 */
+const INLINE_PICK_DEBOUNCE = 200
+/** 内嵌模式最多等反查多久；超时就 address 留空先回调，绝不卡住表单 */
+const INLINE_REVERSE_TIMEOUT = 3500
 
 const ICON_SEARCH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>`
 const ICON_LOCATE = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.6v3.2M12 18.2v3.2M2.6 12h3.2M18.2 12h3.2"/></svg>`
@@ -66,8 +87,32 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
 }
 
-/** 打开全屏选点器，返回句柄（close 用于外部强制关闭） */
-export function openLocationPicker(opts: LocationPickerOptions): LocationPickerHandle {
+/** 两点间球面距离（米），Haversine（局部实现，避免为它再引 geo-search 的导出） */
+function distanceOf(a: GeoPoint, b: GeoPoint): number {
+  const R = 6371000
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(b.lat - a.lat)
+  const dLon = toRad(b.lon - a.lon)
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+/** 地点列表的一行（全屏与内嵌共用） */
+function itemHtml(p: GeoPlace, isSel: boolean, dist: string): string {
+  return `
+      <button type="button" class="lp-item${isSel ? ' is-sel' : ''}" data-place-id="${esc(p.id)}">
+        <div class="lp-item-main">
+          <div class="lp-item-name">${esc(p.name)}</div>
+          <div class="lp-item-sub">${dist ? `${esc(dist)} | ` : ''}${esc(p.address || ' ')}</div>
+        </div>
+        ${isSel ? `<span class="lp-item-check">${ICON_CHECK}</span>` : ''}
+      </button>`
+}
+
+/** 全屏选点器（内部实现；对外入口是文件末尾带重载的 openLocationPicker） */
+function openFullscreenLocationPicker(opts: LocationPickerOptions): LocationPickerHandle {
   const start: GeoPoint = opts.initial
     ? { lat: opts.initial.lat, lon: opts.initial.lon }
     : opts.device
@@ -186,17 +231,6 @@ export function openLocationPicker(opts: LocationPickerOptions): LocationPickerH
   }
 
   // —— 列表渲染 ——
-  function itemHtml(p: GeoPlace, isSel: boolean, dist: string): string {
-    return `
-      <button type="button" class="lp-item${isSel ? ' is-sel' : ''}" data-place-id="${esc(p.id)}">
-        <div class="lp-item-main">
-          <div class="lp-item-name">${esc(p.name)}</div>
-          <div class="lp-item-sub">${dist ? `${esc(dist)} | ` : ''}${esc(p.address || ' ')}</div>
-        </div>
-        ${isSel ? `<span class="lp-item-check">${ICON_CHECK}</span>` : ''}
-      </button>`
-  }
-
   function renderList(): void {
     if (searching) {
       listEl.innerHTML = `<div class="lp-empty">搜索中…</div>`
@@ -226,18 +260,6 @@ export function openLocationPicker(opts: LocationPickerOptions): LocationPickerH
       return
     }
     listEl.innerHTML = `<div class="lp-empty">拖动地图把图钉对准要签到的地方，或搜索地点名称。</div>`
-  }
-
-  function distanceOf(a: GeoPoint, b: GeoPoint): number {
-    // 局部 Haversine，避免为了一个距离再引一次 geo-search 的导出
-    const R = 6371000
-    const toRad = (d: number) => (d * Math.PI) / 180
-    const dLat = toRad(b.lat - a.lat)
-    const dLon = toRad(b.lon - a.lon)
-    const h =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2
-    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)))
   }
 
   // —— 反查中心点地址 ——
@@ -361,4 +383,279 @@ export function openLocationPicker(opts: LocationPickerOptions): LocationPickerH
   }
 
   return { close }
+}
+
+/**
+ * 内嵌选点器：地图直接渲染进 opts.container（表单里的一格），不开全屏遮罩、没有关闭按钮。
+ *
+ * 与全屏版的区别：
+ *   · 全屏是「中心图钉 + 拖地图」，内嵌是「点哪选哪」——容器小，拖动找点太费劲；
+ *   · 反查地址只用来填 onPick 的 address，失败 / 断网 / 超时就留空，绝不抛错；
+ *   · 坐标系不变：WGS-84 直存，不做坐标转换（和全屏版、本机 GPS 是同一套）。
+ * close() 会销毁地图、摘掉事件监听、移除注入的节点，不留泄漏。
+ */
+function openInlineLocationPicker(opts: InlineLocationPickerOptions): LocationPickerHandle {
+  const start: GeoPoint = opts.initial
+    ? { lat: opts.initial.lat, lon: opts.initial.lon }
+    : { ...FALLBACK }
+
+  let closed = false
+  let picked: GeoPoint | null = null
+  let searchResults: GeoPlace[] | null = null
+  let searching = false
+  /** 每次点选自增：只认最后一次点选的反查结果 */
+  let pickToken = 0
+  let pickTimer: ReturnType<typeof setTimeout> | null = null
+  let searchTimer: ReturnType<typeof setTimeout> | null = null
+  let pinRaf = 0
+
+  const root = document.createElement('div')
+  root.className = 'lp-inline'
+  root.style.cssText = 'display:flex;flex-direction:column;gap:8px;min-width:0'
+  root.innerHTML = `
+    <div class="lp-search">
+      ${ICON_SEARCH}
+      <input id="lp-inline-q" type="search" placeholder="搜索地点" autocomplete="off" enterkeyhint="search" />
+    </div>
+    <div class="lp-map lp-inline-map" id="lp-inline-map" style="flex:none;height:${INLINE_MAP_HEIGHT}px;border-radius:12px"></div>
+    <div class="lp-list" id="lp-inline-list" role="listbox" aria-label="地点列表" style="flex:none;margin-top:0;max-height:148px"></div>`
+  // 全屏地图上下那两条渐隐是给悬浮顶栏/底栏做的，内嵌小图上会糊掉大半张图
+  const style = document.createElement('style')
+  style.textContent = '.lp-inline-map::before,.lp-inline-map::after{display:none}'
+  root.appendChild(style)
+  opts.container.appendChild(root)
+
+  const mapEl = root.querySelector('#lp-inline-map') as HTMLElement
+  const listEl = root.querySelector('#lp-inline-list') as HTMLElement
+  const qEl = root.querySelector('#lp-inline-q') as HTMLInputElement
+
+  const map: TileMapHandle = createTileMap(mapEl, {
+    center: start,
+    zoom: ZOOM,
+    onTileError: () => {
+      // 底图挂了不该盖掉已有的搜索结果
+      if (searching || searchResults) return
+      listEl.innerHTML = `<div class="lp-empty">底图加载失败（可能离线）。仍可点地图选点，坐标不受影响。</div>`
+    },
+    onCenterChange: () => syncPin(),
+  })
+
+  // —— 地图上的浮层：选点图钉 / 版权 / 定位按钮（必须挂在 createTileMap 之后，它会清空容器）——
+  const pin = document.createElement('div')
+  pin.className = 'lp-pin'
+  pin.setAttribute('aria-hidden', 'true')
+  pin.innerHTML = PIN_SVG
+  pin.hidden = true
+
+  const attrib = document.createElement('div')
+  attrib.className = 'lp-attrib'
+  attrib.textContent = '© Esri · OSM'
+
+  mapEl.append(pin, attrib)
+
+  let locateBtn: HTMLButtonElement | null = null
+  if (opts.requestDevice) {
+    locateBtn = document.createElement('button')
+    locateBtn.type = 'button'
+    locateBtn.className = 'lp-locate'
+    locateBtn.setAttribute('aria-label', '定位到当前位置')
+    locateBtn.innerHTML = ICON_LOCATE
+    mapEl.appendChild(locateBtn)
+  }
+
+  function paintPin(): void {
+    if (!picked) {
+      pin.hidden = true
+      return
+    }
+    const { x, y } = map.project(picked)
+    pin.hidden = false
+    pin.style.left = `${x}px`
+    pin.style.top = `${y}px`
+  }
+
+  /** 图钉跟着地图走；pointermove 每帧都来，rAF 节流一下 */
+  function syncPin(): void {
+    if (pinRaf) return
+    pinRaf = requestAnimationFrame(() => {
+      pinRaf = 0
+      paintPin()
+    })
+  }
+
+  function renderList(): void {
+    if (searching) {
+      listEl.innerHTML = `<div class="lp-empty">搜索中…</div>`
+      return
+    }
+    if (!searchResults) {
+      listEl.innerHTML = `<div class="lp-empty">点一下地图选位置，或搜索地点名称。</div>`
+      return
+    }
+    if (!searchResults.length) {
+      listEl.innerHTML = `<div class="lp-empty">附近没搜到「${esc(qEl.value.trim())}」。试试更完整的名称，或直接点地图选点。</div>`
+      return
+    }
+    const center = map.getCenter()
+    listEl.innerHTML = searchResults
+      .map((p) => {
+        const isSel = !!picked && picked.lat === p.lat && picked.lon === p.lon
+        return itemHtml(p, isSel, formatDistance(p.distance ?? distanceOf(center, p)))
+      })
+      .join('')
+  }
+
+  const emit = (p: GeoPoint, address: string): void => {
+    if (closed) return
+    opts.onPick({ lat: p.lat, lon: p.lon, address })
+  }
+
+  /**
+   * 落一个点：address 已知（搜索结果）就直接回调；
+   * 否则防抖后走 Nominatim 反查，反查失败 / 断网 / 超时都只是 address 留空。
+   */
+  const commitPick = (p: GeoPoint, knownAddress?: string): void => {
+    picked = p
+    syncPin()
+    if (pickTimer) {
+      clearTimeout(pickTimer)
+      pickTimer = null
+    }
+    const token = ++pickToken
+    if (knownAddress !== undefined) {
+      emit(p, knownAddress)
+      return
+    }
+    pickTimer = setTimeout(async () => {
+      pickTimer = null
+      let address = ''
+      try {
+        const place = await Promise.race([
+          reversePlace(p),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), INLINE_REVERSE_TIMEOUT)),
+        ])
+        address = place?.address || place?.name || ''
+      } catch {
+        address = ''
+      }
+      if (closed || token !== pickToken) return
+      emit(p, address)
+    }, INLINE_PICK_DEBOUNCE)
+  }
+
+  // —— 点哪选哪：按下到抬起几乎没动才算点选，拖动 / 长按不算 ——
+  let downId = -1
+  let downX = 0
+  let downY = 0
+  let downAt = 0
+
+  const onPointerDown = (ev: PointerEvent): void => {
+    // 定位按钮上的按下不算点选
+    if ((ev.target as HTMLElement).closest('button')) {
+      downId = -1
+      return
+    }
+    downId = ev.pointerId
+    downX = ev.clientX
+    downY = ev.clientY
+    downAt = performance.now()
+  }
+
+  const onPointerUp = (ev: PointerEvent): void => {
+    if (ev.pointerId !== downId) return
+    downId = -1
+    if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 8) return
+    if (performance.now() - downAt > 600) return
+    const rect = mapEl.getBoundingClientRect()
+    commitPick(map.unproject(ev.clientX - rect.left, ev.clientY - rect.top))
+    renderList()
+  }
+
+  mapEl.addEventListener('pointerdown', onPointerDown)
+  mapEl.addEventListener('pointerup', onPointerUp)
+  mapEl.addEventListener('pointermove', syncPin)
+
+  qEl.addEventListener('input', () => {
+    if (searchTimer) clearTimeout(searchTimer)
+    const q = qEl.value.trim()
+    if (!q) {
+      searchResults = null
+      searching = false
+      renderList()
+      return
+    }
+    searching = true
+    renderList()
+    searchTimer = setTimeout(async () => {
+      const list = await searchPlaces(q, { near: map.getCenter(), limit: 6 })
+      if (closed) return
+      searching = false
+      searchResults = list
+      renderList()
+    }, SEARCH_DEBOUNCE)
+  })
+
+  listEl.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement).closest('.lp-item') as HTMLElement | null
+    if (!btn) return
+    const id = btn.getAttribute('data-place-id')
+    const place = (searchResults || []).find((p) => p.id === id)
+    if (!place) return
+    map.setCenter({ lat: place.lat, lon: place.lon })
+    // 搜索结果自带地址，不用再反查
+    commitPick({ lat: place.lat, lon: place.lon }, place.address || place.name)
+    renderList()
+  })
+
+  locateBtn?.addEventListener('click', async () => {
+    if (!opts.requestDevice || !locateBtn) return
+    locateBtn.classList.add('is-busy')
+    let pos: GeoPoint | null = null
+    try {
+      pos = await opts.requestDevice()
+    } catch {
+      pos = null
+    }
+    locateBtn.classList.remove('is-busy')
+    if (closed || !pos) return
+    map.setCenter(pos)
+    commitPick({ lat: pos.lat, lon: pos.lon })
+    renderList()
+  })
+
+  function close(): void {
+    if (closed) return
+    closed = true
+    if (pickTimer) clearTimeout(pickTimer)
+    if (searchTimer) clearTimeout(searchTimer)
+    if (pinRaf) cancelAnimationFrame(pinRaf)
+    mapEl.removeEventListener('pointerdown', onPointerDown)
+    mapEl.removeEventListener('pointerup', onPointerUp)
+    mapEl.removeEventListener('pointermove', syncPin)
+    map.destroy()
+    root.remove()
+  }
+
+  renderList()
+  // 容器可能是刚插进 DOM / 刚显示出来的，下一帧再按真实宽高补画一次瓦片
+  requestAnimationFrame(() => {
+    if (closed) return
+    map.render()
+    paintPin()
+  })
+
+  return { close }
+}
+
+/**
+ * 打开选点器，返回句柄（close 用于外部强制关闭）。
+ *   · 传 container：内嵌模式，地图直接渲染进这个容器；
+ *   · 不传 container：全屏选点器（原行为不变）。
+ */
+export function openLocationPicker(opts: LocationPickerOptions): LocationPickerHandle
+export function openLocationPicker(opts: InlineLocationPickerOptions): LocationPickerHandle
+export function openLocationPicker(
+  opts: LocationPickerOptions | InlineLocationPickerOptions,
+): LocationPickerHandle {
+  return 'container' in opts ? openInlineLocationPicker(opts) : openFullscreenLocationPicker(opts)
 }

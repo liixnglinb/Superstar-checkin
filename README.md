@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.1) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.1-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.2) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.2-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,23 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.2（2026-12-08，班级群签到 + 扫码优化 + 设置与关于重构）
+
+当前最新正式版，发布页：[v3.17.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.2)。
+
+- **班级群签到**：新增「枚举环信群 → 按群拉历史消息」链路，班级群里发的签到不再只靠实时推送；课程页新增「班级群」分组。带 `att_chat_group` 的消息不静默丢弃，只记一条只含附件键名与 `atype` 的诊断日志。**该链路尚未用真实班级群消息样本验证。**
+- **修桌面端漏 atype 74**：桌面 IM 回调改为复用与移动端同一套签到判定，atype 74 的签到不再被漏掉。
+- **扫码优化**：解码移进 Web Worker（带背压，不再每帧占主线程），先单次尝试再双解，下采样降到 480px，相机分辨率加上限，保留约 9fps 节流；新增每帧耗时埋点与「连续扫码」开关（扫完一张自动继续扫）。
+- **常用位置**：表单按「标签 / 纬度 / 经度 / 位置」重排，地图直接内嵌在表单里（不点开新页面），标签重名不许添加；沿用免 key 瓦片地图与 WGS-84 坐标口径。
+- **设置项补齐**：连续扫码、折叠签到信息、收到签到响铃、账号别名（≤32 字，显示优先别名）；签到记录列表最多显示最新 80 条；课程详情可复制预设坐标；签到页新增签退入口（签退需在官方学习通 App 内完成）。
+- **头像与课程图**：头像、课程封面改成「图片层 + 首字母/书本图标」双层结构，加载失败不再留空白块；接口字段名未实测，按多字段兼容读取。
+- **位置漂移常开**：GPS 漂移去掉配置门控，所有位置提交路径无条件生效（未引入任何模拟定位机制）。
+- **关于 / 免责声明重构**：关于改成独立页面（图标、版本徽章、GPL-3.0 徽章、简介、检查更新、更新分组、更多分组、贡献者）；设置页底部新增「其他」分组；免责声明页改为引言卡片 + 编号章节。
+- 仍待真机验证：班级群签到是否真能收到、扫码体感与每帧耗时、内嵌地图在真机 WebView 的表现、响铃在 Android 26+ 的实际效果、头像与课程图字段名。
+
 ### v3.17.1（2026-12-08，IM 口令修复 + 设置页更新与免责声明）
 
-当前最新正式版，发布页：[v3.17.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.1)。
+发布页：[v3.17.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.1)。
 
 - **修复「IM 口令解密失败」**：服务端下发的 IM 口令不一定是 DES 十六进制密文（真实账号实测出现过非 hex 的原文短串）。现在先判形状再决定解密还是原文透传，解密失败也会回落原文，不再一律报「口令解密失败」导致 IM 永远连不上。
 - **诊断新增一行**：「IM 口令格式：<类别>，长度 N 字符，口令来源：<DES 解密 / 原文口令>」——只含形状类别与长度，不含任何凭据。
