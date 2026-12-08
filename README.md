@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.0) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.0-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.1) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.1-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,20 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.1（2026-12-08，IM 口令修复 + 设置页更新与免责声明）
+
+当前最新正式版，发布页：[v3.17.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.1)。
+
+- **修复「IM 口令解密失败」**：服务端下发的 IM 口令不一定是 DES 十六进制密文（真实账号实测出现过非 hex 的原文短串）。现在先判形状再决定解密还是原文透传，解密失败也会回落原文，不再一律报「口令解密失败」导致 IM 永远连不上。
+- **诊断新增一行**：「IM 口令格式：<类别>，长度 N 字符，口令来源：<DES 解密 / 原文口令>」——只含形状类别与长度，不含任何凭据。
+- **设置入口只在「我的」页**：右上角三个杠不再出现在签到 / 课程课表页；签到页状态胶囊也不再打开设置。
+- **设置页新增「更新」**：自动检查更新开关（启动后静默查一次 GitHub 正式版）、更新渠道（正式版）、手动检查更新，发现新版可直接跳转下载。
+- **设置页新增「更多」**：项目地址、免责声明（独立整页）。
+- 仍待真机验证：真实账号 IM 是否连上。
+
 ### v3.17.0（2026-12-08，IM 修复 + 移动端重构）
 
-当前最新正式版，发布页：[v3.17.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.0)。
+发布页：[v3.17.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.0)。
 
 - **修复「IM 未联通」**：不再把 `conn.open()` 调用成功误判为连接成功，改为等 `onOpened` 并加 15 秒握手看门狗；任何握手错误都能触发重连，不再卡在「未连接」。
 - **补上 `atype 74` 签到**：官方 APK 协议确认 74 也是签到活动，此前只认 `atype 2`，真实课堂会漏签。

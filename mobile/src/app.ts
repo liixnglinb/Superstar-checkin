@@ -26,6 +26,13 @@ import {
 } from './boot-guard'
 import { backupFsSnapshot } from './mobile-fs'
 import { APP_VERSION } from './version'
+import {
+  checkForUpdate,
+  readAutoUpdate,
+  writeAutoUpdate,
+  REPO_URL,
+  type UpdateCheckResult,
+} from './update'
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
 import { openScanner } from './scanner'
@@ -403,6 +410,9 @@ function applyTabClasses(next: Tab): void {
   // 状态胶囊只在签到页有意义：其它页顶栏只留标题
   const pill = byId('engineStatusPill')
   if (pill) pill.hidden = next !== 'checkin'
+  // 设置入口（三个杠）只在「我的」页出现
+  const setBtn = byId('btnOpenSettings')
+  if (setBtn) setBtn.hidden = next !== 'mine'
 }
 
 function switchTab(next: Tab): void {
@@ -744,6 +754,57 @@ const ICON_SET_ABOUT =
   '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>'
 const ICON_SET_DIAG =
   '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17H7v-2h2zm0-4H7v-2h2zm0-4H7V7h2zm8 8h-6v-2h6zm0-4h-6v-2h6zm0-4h-6V7h6z"/></svg>'
+const ICON_SET_UPDATE =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/></svg>'
+const ICON_SET_CHANNEL =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3.5-6 7.5"/></svg>'
+const ICON_SET_DOWNLOAD =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>'
+const ICON_SET_PROJECT =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/></svg>'
+const ICON_SET_DISCLAIMER =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.9-7 9-4-1.1-7-4.5-7-9V6z"/><path d="M12 9v4"/><path d="M12 16h.01"/></svg>'
+const ICON_EXT =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>'
+
+/** 更新检查状态（设置页「更新」分组用；只影响本次会话） */
+let updateChecking = false
+let updateStatusText = ''
+let updateResult: UpdateCheckResult | null = null
+
+async function runUpdateCheck(manual: boolean): Promise<void> {
+  if (updateChecking) return
+  updateChecking = true
+  updateStatusText = '正在检查…'
+  if (settingsOpen) {
+    renderSettingsPage()
+    bindPanels()
+  }
+  const r = await checkForUpdate()
+  updateChecking = false
+  updateResult = r
+  if (r.status === 'new') {
+    updateStatusText = `发现新版本 ${r.latest}`
+    openConfirm({
+      title: '发现新版本',
+      msg: `最新正式版 ${r.latest}，当前版本 ${buildMeta?.version || APP_VERSION}。`,
+      confirmLabel: '前往下载',
+      onConfirm: () => {
+        window.open(r.apkUrl || r.releaseUrl || REPO_URL, '_blank')
+      },
+    })
+  } else if (r.status === 'latest') {
+    updateStatusText = `已是最新（${r.latest}）`
+    if (manual) toast('已是最新版本')
+  } else {
+    updateStatusText = `检查失败：${r.message || '未知错误'}`
+    if (manual) toast(`检查更新失败：${r.message || '未知错误'}`)
+  }
+  if (settingsOpen) {
+    renderSettingsPage()
+    bindPanels()
+  }
+}
 
 function settingsRowHtml(id: SettingsSection, icon: string, label: string): string {
   return `<button class="set-row" type="button" data-set-section="${id}" aria-expanded="${settingsSection === id}">${icon}<span>${label}</span><span class="chev">${ICON_CHEV_16}</span></button>`
@@ -842,10 +903,101 @@ function renderSettingsPage(): void {
     )}
   </div>
 
+  <div class="group-title">更新</div>
+  <div class="group">
+    <div class="set-line">
+      ${ICON_SET_UPDATE}
+      <div class="grow-main"><div class="grow-t">自动检查更新</div></div>
+      <button class="switch ${readAutoUpdate() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readAutoUpdate()}" data-auto-update aria-label="自动检查更新"></button>
+    </div>
+    <div class="set-line">
+      ${ICON_SET_CHANNEL}
+      <div class="grow-main"><div class="grow-t">更新渠道</div></div>
+      <select id="sel-update-channel" class="set-select" aria-label="更新渠道">
+        <option value="stable" selected>正式版</option>
+      </select>
+    </div>
+    <div class="set-line">
+      ${ICON_SET_DOWNLOAD}
+      <div class="grow-main"><div class="grow-t">检查更新</div><div class="grow-s" id="update-status">${esc(updateStatusText || `当前版本 ${buildMeta?.version || APP_VERSION}`)}</div></div>
+      <button class="btn-text" type="button" id="btn-check-update"${updateChecking ? ' disabled' : ''}>${updateChecking ? '检查中' : '检查'}</button>
+    </div>
+  </div>
+
+  <div class="group-title">更多</div>
+  <div class="group">
+    <button class="set-line set-line-btn" type="button" id="btn-open-project">
+      ${ICON_SET_PROJECT}
+      <div class="grow-main"><div class="grow-t">项目</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div>
+      <span class="ext">${ICON_EXT}</span>
+    </button>
+    <button class="set-line set-line-btn" type="button" id="btn-open-disclaimer">
+      ${ICON_SET_DISCLAIMER}
+      <div class="grow-main"><div class="grow-t">免责声明</div></div>
+      <span class="chev">${ICON_CHEV_16}</span>
+    </button>
+  </div>
+
   <div class="settings-foot">
     <div>版本号：${esc(buildMeta?.version || APP_VERSION)}</div>
     <div><button type="button" id="btn-open-repo">开源地址</button></div>
   </div>`
+}
+
+/** 免责声明正文（通用版，与桌面端一致；独立整页展示） */
+const DISCLAIMER_HTML = `
+  <h3>学习通自动签到助手 免责声明</h3>
+  <p>感谢使用学习通自动签到助手（以下简称"本软件"）。在使用本软件前，请仔细阅读并充分理解以下全部条款。您继续使用本软件，即表示您已阅读、理解并自愿接受本声明的全部内容，并自愿承担使用本软件的全部风险与后果。</p>
+  <h4>一、软件性质与使用范围</h4>
+  <p>1. 本软件是一款免费、开源的个人学习辅助工具，用于协助使用者在本人已选课程中完成学习通平台的签到操作，以减轻重复性操作负担。</p>
+  <p>2. 本软件不提供任何商业服务、不收取任何费用、不附带任何形式的技术支持承诺或可用性承诺。作者与使用者之间不构成任何服务合同关系。</p>
+  <p>3. 本软件仅限使用者本人使用，不得转售、出租、出借，不得用于任何商业用途或任何违反法律法规、平台规则的目的。</p>
+  <h4>二、合规与责任声明</h4>
+  <p>1. 使用者所在学校、学院可能对课堂考勤、签到行为有明确管理规定。使用者应在使用前了解并遵守所在学校、学院及任课教师的相关规定。</p>
+  <p>2. <b>本软件不得用于代替本人到场、伪造出勤记录、规避学校考勤管理或任何形式的学术不端行为。</b>是否使用、如何使用本软件，完全由使用者自行判断并决定，使用者应对自己的行为及其全部后果独立负责。</p>
+  <p>3. 因使用或无法使用本软件而导致的考勤记录异常、课程成绩影响、纪律处分、学业处理、账号受限或其他任何直接或间接后果，<b>均由使用者本人自行承担，本软件作者不承担任何责任</b>。</p>
+  <p>4. 本软件仅辅助完成签到操作，不代替使用者对课程内容的学习与掌握，使用者仍应正常参与课堂学习，按时完成学习任务。</p>
+  <h4>三、平台条款与账号安全</h4>
+  <p>1. 使用者应遵守学习通平台（超星学习通）的用户协议、隐私政策及相关法律法规，不得利用本软件从事违反平台规则的操作，如账号共享、批量注册、恶意刷课等。</p>
+  <p>2. 使用者应妥善保管自己的学习通账号与密码。本软件对账号密码采用本地加密存储，不会明文保存；但使用者仍不得将账号出借给他人，并应对自己账号下的全部操作负责。</p>
+  <p>3. 因账号保管不善、密码泄露或被他人冒用所导致的任何损失，由使用者自行承担；本软件及作者不对账号安全承担担保责任。</p>
+  <p>4. 使用者理解并同意：使用自动化工具访问平台接口，存在被平台风控识别、限流或账号受限的可能性，该风险由使用者自行评估并承担。</p>
+  <h4>四、服务可用性与技术限制</h4>
+  <p>1. 本软件依赖学习通平台的公开接口与网络环境。平台接口变更、网络波动、服务器异常、登录状态失效、课程安排调整等情况均可能导致签到失败或功能异常，<b>本软件不保证签到 100% 成功，也不保证任何成功率</b>。</p>
+  <p>2. 使用者应留意签到结果通知。如发现签到失败或漏签，应及时通过学习通 APP 手动补签，避免影响考勤。<b>本软件不承担漏签导致的任何后果。</b></p>
+  <p>3. 本软件按"现状"提供，不提供任何明示或默示的担保，包括但不限于适销性、特定用途适用性及不侵权担保。</p>
+  <h4>五、数据与隐私</h4>
+  <p>1. 本软件的所有配置数据、签到记录均存储于使用者本地设备，默认不会上传至任何第三方服务器；除使用者主动配置的通知通道外，本软件不向外部发送任何数据。</p>
+  <p>2. 使用者如将本软件安装包、配置文件或软件目录分享给他人，需自行评估风险；本软件及作者不对因分享造成的账号、密码或数据泄露承担任何责任。</p>
+  <h4>六、开源与责任限制</h4>
+  <p>1. 本软件以开源方式发布，使用者可自行审阅全部源代码。下载、安装、运行本软件的行为，即视为使用者已理解并接受其全部功能与风险。</p>
+  <p>2. 在适用法律允许的最大范围内，作者对因本软件产生的任何索赔、损害或其他责任（无论基于合同、侵权或其他）概不负责。</p>
+  <p>3. 若使用者所在地区的法律不允许上述部分免责内容，则该部分以法律规定为准，其余条款仍然有效。</p>
+  <h4>七、其他</h4>
+  <p>1. 本声明内容可能随软件功能更新而调整，更新后以软件内展示的最新版本为准。</p>
+  <p>2. 如使用者不同意本声明的任何条款，请停止使用并卸载本软件。</p>
+`
+
+let disclaimerOpen = false
+
+function openDisclaimer(): void {
+  disclaimerOpen = true
+  const page = byId('disclaimerPage')
+  const body = byId('disclaimerBody')
+  if (body && !body.innerHTML.trim()) body.innerHTML = `<div class="disclaimer-doc">${DISCLAIMER_HTML}</div>`
+  if (page) {
+    page.classList.add('is-open')
+    page.setAttribute('aria-hidden', 'false')
+  }
+}
+
+function closeDisclaimer(): void {
+  disclaimerOpen = false
+  const page = byId('disclaimerPage')
+  if (page) {
+    page.classList.remove('is-open')
+    page.setAttribute('aria-hidden', 'true')
+  }
 }
 
 function openSettings(): void {
@@ -1434,6 +1586,10 @@ document.addEventListener('keydown', (ev) => {
     closeSheet()
     return
   }
+  if (disclaimerOpen) {
+    closeDisclaimer()
+    return
+  }
   if (settingsOpen) closeSettings()
 })
 
@@ -1521,11 +1677,12 @@ function bindPanels(): void {
     })
   })
 
-  // 签到页：安全模式提示条 → 直接跳到设置页的诊断分组
+  // 签到页：安全模式提示条 → 先回到「我的」再打开设置页的诊断分组
   byId('checkinNotice')
     ?.querySelector('#btn-safe-diag')
     ?.addEventListener('click', () => {
       settingsSection = 'diag'
+      switchTab('mine')
       openSettings()
     })
 
@@ -1597,6 +1754,18 @@ function bindPanels(): void {
       window.open('https://github.com/liixnglinb/Superstar-checkin', '_blank')
     }),
   )
+  // 设置页「更新」分组：自动检查更新开关 / 手动检查
+  q('[data-auto-update]').forEach((b) =>
+    b.addEventListener('click', () => {
+      writeAutoUpdate(!readAutoUpdate())
+      renderSettingsPage()
+      bindPanels()
+    }),
+  )
+  q('#btn-check-update').forEach((b) => b.addEventListener('click', () => void runUpdateCheck(true)))
+  // 设置页「更多」分组：项目地址 / 免责声明（独立整页）
+  q('#btn-open-project').forEach((b) => b.addEventListener('click', () => window.open(REPO_URL, '_blank')))
+  q('#btn-open-disclaimer').forEach((b) => b.addEventListener('click', () => openDisclaimer()))
   // 我的：诊断（复制诊断信息；剪贴板不可用时退化为选中原文手动复制）
   q('#btn-copy-diag').forEach((b) =>
     b.addEventListener('click', async () => {
@@ -1639,7 +1808,7 @@ function bindShell(): void {
   byId('btnClearHistory')?.addEventListener('click', () => openSheet({ kind: 'history' }))
   byId('btnOpenSettings')?.addEventListener('click', () => openSettings())
   byId('btnSettingsBack')?.addEventListener('click', () => closeSettings())
-  byId('engineStatusPill')?.addEventListener('click', () => openSettings())
+  byId('btnDisclaimerBack')?.addEventListener('click', () => closeDisclaimer())
   byId('btnReconnect')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement
     if (btn.dataset['action'] === 'add') {
@@ -1818,6 +1987,10 @@ async function boot(): Promise<void> {
   // 首屏没有账号：直接把「添加账号」对话框弹在屏幕正中（这是唯一能做的事，不该让用户自己找入口）
   if (!fatalError && !demoVariant && engine.getStatus().booted && engine.getStatus().accounts === 0) {
     openAddAccount()
+  }
+  // 自动检查更新：启动完成后静默查一次（开关关闭则不查；失败不打扰）
+  if (!fatalError && !demoVariant && readAutoUpdate()) {
+    void runUpdateCheck(false)
   }
 }
 

@@ -22,7 +22,7 @@
           <span class="status-text">正在准备</span>
         </button>
       </div>
-      <button class="circle-btn" id="btnOpenSettings" type="button" aria-label="设置">
+      <button class="circle-btn" id="btnOpenSettings" type="button" aria-label="设置" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
     </header>
@@ -109,6 +109,18 @@
       <span class="settings-top-spacer"></span>
     </header>
     <div class="settings-body" id="settingsBody"></div>
+  </div>
+
+  <!-- 免责声明：独立整页（设置页「更多」里进入），内容由 app.ts 渲染 -->
+  <div class="settings-page" id="disclaimerPage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnDisclaimerBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">免责声明</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="disclaimerBody"></div>
   </div>
 
   <script type="module" src="./app.js"></script>

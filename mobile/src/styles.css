@@ -207,6 +207,7 @@ button { cursor: pointer; }
   transition: transform var(--dur-short) var(--ease-standard);
 }
 .circle-btn:active { transform: scale(0.92); }
+.circle-btn[hidden] { display: none; }
 .circle-btn svg { width: 20px; height: 20px; }
 
 .avatar-chip {
@@ -1259,6 +1260,82 @@ button.set-row:active { background: var(--bg-surface-alt); }
   animation: panel-in var(--dur-medium) var(--ease-decelerate);
 }
 .set-panel:last-child { border-bottom: 0; }
+
+/* 设置页「更新 / 更多」分组里的行：图标 + 文字 + 右侧控件 */
+.set-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+}
+.set-line:last-child { border-bottom: 0; }
+button.set-line:active { background: var(--bg-surface-alt); }
+.set-line > svg { width: 22px; height: 22px; flex-shrink: 0; color: var(--text-primary); }
+.set-line .grow-main { flex: 1; min-width: 0; }
+.set-line .chev,
+.set-line .ext {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.set-line .chev svg,
+.set-line .ext svg { width: 100%; height: 100%; display: block; }
+
+/* 开关（自动检查更新） */
+.switch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-alt);
+  flex-shrink: 0;
+  transition: background-color var(--dur-short) var(--ease-standard);
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+  transition: transform var(--dur-short) var(--ease-standard);
+}
+.switch.is-on { background: var(--accent); }
+.switch.is-on::after { transform: translateX(20px); }
+
+/* 更新渠道下拉：只占内容宽度，不撑满整行 */
+.set-select {
+  width: auto;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 15px;
+}
+
+/* 免责声明整页正文 */
+.disclaimer-doc {
+  padding: 4px 2px 8px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--text-primary);
+}
+.disclaimer-doc h3 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
+.disclaimer-doc h4 { margin: 16px 0 6px; font-size: 14px; font-weight: 650; color: var(--accent); }
+.disclaimer-doc p { margin: 6px 0; text-align: justify; }
 
 .settings-foot {
   margin-top: 8px;
