@@ -134,6 +134,169 @@ export function base64ToBytes(b64: string): Uint8Array {
   return Uint8Array.from(out)
 }
 
+// ===================== 内置最小 Protobuf 解码（不依赖环信连接的 pbRoot） =====================
+
+/**
+ * 字段号取自 Easemob Web SDK 的 easemob.pb 定义（2026-12-08 从 SDK 导出核对）：
+ *   Meta        1 id 2 from(JID) 3 to(JID) 4 timestamp(uint64) 5 ns(enum) 6 payload(bytes) 7 routetype(enum)
+ *   MessageBody 1 type 2 from 3 to 4 contents(repeated) 5 ext(repeated KeyValue) 6 ackMessageId 7 msgConfig 8 ackContent
+ *   KeyValue    1 key(string) 2 type(enum) 3 varintValue 4 floatValue 5 doubleValue 6 stringValue
+ *
+ * 为什么要自己解：原来只复用环信连接的 `context.root`，一旦 IM 长连接没连上（握手失败 / 被系统掐断），
+ * 班级群漫游消息就完全解不出来，群里发的签到永久漏掉（2026-12-08 用户实测：群里发二维码签到，App 毫无反应）。
+ * 这里只解用得到的字段，其余按线格式跳过；解不出来返回 null，不抛错。
+ */
+const WIRE_VARINT = 0
+const WIRE_FIXED64 = 1
+const WIRE_LEN = 2
+const WIRE_FIXED32 = 5
+
+class WireReader {
+  private pos = 0
+
+  constructor(private buf: Uint8Array, private limit: number = buf.length) {}
+
+  done(): boolean {
+    return this.pos >= this.limit
+  }
+
+  /** 读一个 tag：field = tag >>> 3，wire = tag & 7 */
+  tag(): number {
+    return this.readVarint()
+  }
+
+  readVarint(): number {
+    let result = 0
+    let shift = 0
+    while (this.pos < this.limit) {
+      const b = this.buf[this.pos++]
+      result += (b & 0x7f) * Math.pow(2, shift)
+      if ((b & 0x80) === 0) return result
+      shift += 7
+      if (shift > 63) throw new Error('varint 过长')
+    }
+    throw new Error('varint 截断')
+  }
+
+  readBytes(): Uint8Array {
+    const len = this.readVarint()
+    if (len < 0 || this.pos + len > this.limit) throw new Error('长度越界')
+    const out = this.buf.slice(this.pos, this.pos + len)
+    this.pos += len
+    return out
+  }
+
+  readString(): string {
+    return new TextDecoder().decode(this.readBytes())
+  }
+
+  readFixed32(): number {
+    if (this.pos + 4 > this.limit) throw new Error('fixed32 截断')
+    const v = new DataView(this.buf.buffer, this.buf.byteOffset + this.pos, 4).getUint32(0, true)
+    this.pos += 4
+    return v
+  }
+
+  readFixed64(): number {
+    if (this.pos + 8 > this.limit) throw new Error('fixed64 截断')
+    const v = new DataView(this.buf.buffer, this.buf.byteOffset + this.pos, 8).getFloat64(0, true)
+    this.pos += 8
+    return v
+  }
+
+  skip(wire: number): void {
+    if (wire === WIRE_VARINT) this.readVarint()
+    else if (wire === WIRE_FIXED64) this.readFixed64()
+    else if (wire === WIRE_LEN) this.readBytes()
+    else if (wire === WIRE_FIXED32) this.readFixed32()
+    else throw new Error(`未知线格式 ${wire}`)
+  }
+}
+
+/** KeyValue 的解码结果（形状与 protobufjs 解出来的一致，keyValueToJs 能直接用） */
+function parseKeyValueLite(bytes: Uint8Array): any | null {
+  try {
+    const r = new WireReader(bytes)
+    let key = ''
+    let type = 0
+    let varintValue: number | undefined
+    let floatValue: number | undefined
+    let doubleValue: number | undefined
+    let stringValue: string | undefined
+    while (!r.done()) {
+      const t = r.tag()
+      const field = Math.floor(t / 8)
+      const wire = t % 8
+      if (field === 1 && wire === WIRE_LEN) key = r.readString()
+      else if (field === 2 && wire === WIRE_VARINT) type = r.readVarint()
+      else if (field === 3 && wire === WIRE_VARINT) varintValue = r.readVarint()
+      else if (field === 4 && wire === WIRE_FIXED32) floatValue = r.readFixed32()
+      else if (field === 5 && wire === WIRE_FIXED64) doubleValue = r.readFixed64()
+      else if (field === 6 && wire === WIRE_LEN) stringValue = r.readString()
+      else r.skip(wire)
+    }
+    const value =
+      stringValue !== undefined ? 'stringValue'
+        : varintValue !== undefined ? 'varintValue'
+          : doubleValue !== undefined ? 'doubleValue'
+            : floatValue !== undefined ? 'floatValue'
+              : undefined
+    return { key, type, value, stringValue, varintValue, floatValue, doubleValue }
+  } catch {
+    return null
+  }
+}
+
+function parseMessageBodyLite(bytes: Uint8Array): any | null {
+  try {
+    const r = new WireReader(bytes)
+    const ext: any[] = []
+    while (!r.done()) {
+      const t = r.tag()
+      const field = Math.floor(t / 8)
+      const wire = t % 8
+      if (field === 5 && wire === WIRE_LEN) {
+        const kv = parseKeyValueLite(r.readBytes())
+        if (kv) ext.push(kv)
+      } else {
+        r.skip(wire)
+      }
+    }
+    return { ext }
+  } catch {
+    return null
+  }
+}
+
+function parseMetaLite(bytes: Uint8Array): any | null {
+  try {
+    const r = new WireReader(bytes)
+    let timestamp = 0
+    let payload: Uint8Array | null = null
+    while (!r.done()) {
+      const t = r.tag()
+      const field = Math.floor(t / 8)
+      const wire = t % 8
+      if (field === 4 && wire === WIRE_VARINT) timestamp = r.readVarint()
+      else if (field === 6 && wire === WIRE_LEN) payload = r.readBytes()
+      else r.skip(wire)
+    }
+    return { timestamp, payload }
+  } catch {
+    return null
+  }
+}
+
+/** 一条漫游消息：Base64 → Meta → payload → MessageBody（内置解码，不依赖 pbRoot）；失败返回 null */
+export function decodeRoamingMessageLite(msgBase64: string): { meta: any; body: any } | null {
+  if (!msgBase64) return null
+  const meta = parseMetaLite(base64ToBytes(msgBase64))
+  if (!meta || !meta.payload) return null
+  const body = parseMessageBodyLite(meta.payload)
+  if (!body) return null
+  return { meta, body }
+}
+
 // ===================== Protobuf 解码（复用 Easemob Web SDK 自带的 pb 根） =====================
 
 /**
@@ -456,9 +619,9 @@ export async function fetchGroupHistory(
     otherAttachmentCount: 0,
     decodeFailedCount: 0,
   }
+  // 取不到环信连接的 pbRoot 也不跳过：内置最小解码器照常能解（IM 长连接没连上时也要能发现群里的签到）
   if (!deps.pbRoot) {
-    logger.warn(`群 ${group.name}（${group.groupId}）：取不到环信 Protobuf 根，跳过按群拉历史`)
-    return result
+    logger.info(`群 ${group.name}（${group.groupId}）：没有环信 Protobuf 根，改用内置解码器`)
   }
   const fetchJson = deps.fetchJson || defaultFetchJson
   // 2026-12-08 抓包确认：POST + JSON 体（不是 GET 查询串），Content-Type 照官方写法用 text/plain
@@ -475,7 +638,7 @@ export async function fetchGroupHistory(
   for (const item of collectRoamingItems(data)) {
     const b64 = pickRoamingMsg(item)
     if (!b64) continue
-    const decoded = decodeRoamingMessage(b64, deps.pbRoot)
+    const decoded = decodeRoamingMessageLite(b64) || (deps.pbRoot ? decodeRoamingMessage(b64, deps.pbRoot) : null)
     if (!decoded) {
       result.decodeFailedCount++
       continue

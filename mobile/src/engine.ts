@@ -581,6 +581,7 @@ async function processActivity(
 }
 
 function stopListeners(): void {
+  stopGroupScanLoop()
   for (const l of imListeners.values()) {
     try {
       l.dispose()
@@ -737,6 +738,8 @@ async function startIm(): Promise<void> {
   void scanClassGroups().catch((e: any) => {
     pushLog(`班级群扫描异常: ${e?.message || e}`)
   })
+  // 之后每分钟扫一次：群里发的签到没有实时推送保障，不轮询就会漏
+  startGroupScanLoop()
 }
 
 /**
@@ -759,10 +762,44 @@ function normalizeTimestamp(ts: number): number {
 }
 
 /**
+ * 班级群定时扫描：群里发的签到没有实时推送保障（实测收不到），
+ * 只能靠轮询漫游历史发现 —— 以前只在启动时扫一次，之后群里再发签到就永远收不到。
+ */
+const GROUP_SCAN_INTERVAL_MS = 60_000
+let groupScanTimer: ReturnType<typeof setInterval> | null = null
+
+function startGroupScanLoop(): void {
+  stopGroupScanLoop()
+  groupScanTimer = setInterval(() => {
+    void scanClassGroups().catch((e: any) => {
+      pushLog(`班级群定时扫描异常: ${e?.message || e}`)
+    })
+  }, GROUP_SCAN_INTERVAL_MS)
+}
+
+function stopGroupScanLoop(): void {
+  if (groupScanTimer) {
+    clearInterval(groupScanTimer)
+    groupScanTimer = null
+  }
+}
+
+// 切回前台时立刻补扫一次（后台期间定时器会被系统掐掉）
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    if (!accountManager || !imListeners.size) return
+    void scanClassGroups().catch((e: any) => {
+      pushLog(`班级群前台补扫异常: ${e?.message || e}`)
+    })
+  })
+}
+
+/**
  * 扫描班级群：枚举已加入的群 → 按群拉漫游历史 → 解析出的签到活动走现有 processActivity。
  *
- * 环信 Protobuf 取自本账号 IM 监听器的连接（`conn.context.root`）；取不到时只枚举群、
- * 不拉历史（不自己造解析器）。
+ * 漫游消息用内置最小 Protobuf 解码器解析（im-groups.ts 的 decodeRoamingMessageLite），
+ * 不再依赖 IM 长连接的 `conn.context.root` —— 长连接没连上时也能发现群里的签到。
  */
 export async function scanClassGroups(): Promise<ClassGroup[]> {
   if (!accountManager) return []

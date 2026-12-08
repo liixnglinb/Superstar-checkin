@@ -18,6 +18,7 @@ const {
   keyValueToJs,
   extToObject,
   decodeRoamingMessage,
+  decodeRoamingMessageLite,
   parseGroupMessageBody,
   parseGroupDescriptionCourseName,
   normalizeGroup,
@@ -144,6 +145,19 @@ test('decodeRoamingMessage：SDK 的 Protobuf 能解出 MessageBody', () => {
   assert.ok(decoded, '应能解码')
   assert.ok(decoded.body, '应能解出 MessageBody')
   assert.strictEqual(extToObject(decoded.body.ext).attachment.attachmentType, 15)
+})
+
+test('decodeRoamingMessageLite：内置解码器不依赖 pbRoot 也能解出 attachment', () => {
+  const b64 = encodeRoamingMessage(signAttachment({ atype: 2 }), 1700000000000)
+  const decoded = decodeRoamingMessageLite(b64)
+  assert.ok(decoded, '应能解出 Meta + MessageBody')
+  assert.strictEqual(Number(decoded.meta.timestamp), 1700000000000)
+  const att = extToObject(decoded.body.ext).attachment
+  assert.strictEqual(att.attachmentType, 15)
+  assert.strictEqual(att.att_chat_course.aid, 123456)
+  // 坏数据不抛错
+  assert.strictEqual(decodeRoamingMessageLite('!!!'), null)
+  assert.strictEqual(decodeRoamingMessageLite(''), null)
 })
 
 test('decodeRoamingMessage：拿不到 Protobuf 根时返回 null（不自己造解析器）', () => {
@@ -304,13 +318,17 @@ test('fetchGroupHistory：响应是 data.msgs[] 时也能解出签到', async ()
   assert.strictEqual(result.activities[0].aid, '123456')
 })
 
-test('fetchGroupHistory：没有 Protobuf 根时不发请求、返回空结果', async () => {
+test('fetchGroupHistory：没有 Protobuf 根时改用内置解码器，照常解出签到', async () => {
   let called = 0
   const result = await fetchGroupHistory(42, 'tok', { groupId: 'g1', name: 'g' }, {
-    fetchJson: async () => { called++; return {} },
+    fetchJson: async () => {
+      called++
+      return { data: { msgs: [{ msg: encodeRoamingMessage(signAttachment()) }] } }
+    },
   })
-  assert.strictEqual(called, 0)
-  assert.deepStrictEqual(result.activities, [])
+  assert.strictEqual(called, 1, '没有 pbRoot 也要发请求')
+  assert.strictEqual(result.activities.length, 1)
+  assert.strictEqual(result.activities[0].aid, '123456')
 })
 
 // ===================== 群 ↔ 课程拼接 =====================

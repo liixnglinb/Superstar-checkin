@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.2) |
-| 🤖 安卓 | [**SuperstarCheckin-3.18.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.18.2-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.3) |
+| 🤖 安卓 | [**SuperstarCheckin-3.18.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.18.3-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,15 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.18.3（2026-12-08，修正班级群里发的签到收不到）
+
+当前最新正式版，发布页：[v3.18.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.3)。
+
+- **修正班级群签到漏收（实测复现）**：班级群链路以前只在启动时扫描一次，之后群里再发签到就永远发现不了（2026-12-08 实测：群里 23:01 发二维码签到，App 毫无反应）。现在每分钟自动扫一次，切回前台还会立刻补扫一次。
+- **群漫游消息不再依赖 IM 长连接**：原来解析群历史要用环信连接里的 Protobuf 根，长连接没连上（握手失败 / 被系统掐断）时整条链路直接跳过。现在内置了最小 Protobuf 解码器（字段号按 SDK 导出核对），不依赖长连接也能解出群里的签到活动。
+- 发现群里的二维码签到会推送「二维码签到」通知，提示打开扫码页识别。
+- 其余内容与 v3.18.2 完全一致。
 
 ### v3.18.2（2026-12-08，修正上下大空白 + 扫码改全屏 + 弹窗去掉多余说明）
 
