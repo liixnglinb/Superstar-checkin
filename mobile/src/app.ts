@@ -127,7 +127,7 @@ function applyTheme(mode: ThemeMode): void {
   const meta = document.querySelector('meta[name="color-scheme"]')
   if (meta) meta.setAttribute('content', d)
   const themeColor = document.querySelector('meta[name="theme-color"]')
-  if (themeColor) themeColor.setAttribute('content', d === 'dark' ? '#090B10' : '#F4F6FB')
+  if (themeColor) themeColor.setAttribute('content', d === 'dark' ? '#131314' : '#FFFFFF')
   applySystemBars(d)
   try {
     localStorage.setItem('voyra-theme', mode)
@@ -580,7 +580,7 @@ function bindBootLayer(): void {
 // —— 签到页（Tab 1，核心） ——
 function activityHtml(): string {
   const st = data.getStatus()
-  const history = data.getHistory().slice(0, 3)
+  const history = data.getHistory().slice(0, 5)
   if (!history.length) {
     return `<div class="empty-state"><p>${st.accounts > 0 ? '还没有签到记录' : '添加账号后开始监听'}</p></div>`
   }
@@ -791,7 +791,7 @@ function renderMine(): void {
     <div class="empty">${ICON_EMPTY_COURSES}<div class="t">还没有账号</div><div class="s">添加学习通账号后，自动开始监听签到</div></div>
   </div>`
   }
-  <button class="btn btn-solid btn-block mine-cta" id="btn-open-add-account" type="button">${accounts.length ? '添加另一个账号' : '添加账号'}</button>`
+  <button class="btn btn-tonal btn-block mine-cta" id="btn-open-add-account" type="button">${accounts.length ? '添加另一个账号' : '添加账号'}</button>`
 }
 
 // —— 设置页（三个杠打开；分组卡片 + 图标行，点行在下方展开） ——
@@ -1002,9 +1002,6 @@ function renderSettingsPage(): void {
         <button class="switch ${cfg?.notify?.ringOnNewSignin ? 'is-on' : ''}" type="button" role="switch" aria-checked="${!!cfg?.notify?.ringOnNewSignin}" data-ring aria-label="收到签到响铃"></button>
       </div>`,
     )}
-  </div>
-
-  <div class="group">
     ${settingsRowHtml('diag', ICON_SET_DIAG, '诊断')}
     ${panel(
       'diag',
@@ -1953,6 +1950,8 @@ function bindPanels(): void {
     b.addEventListener('click', () => {
       const g = b.getAttribute('data-goto')
       if (g === 'checkin' || g === 'courses' || g === 'mine') switchTab(g)
+      // 课程页「去添加账号」：没有账号时唯一能做的就是打开添加账号对话框
+      else if (g === 'settings') openAddAccount()
     })
   })
   q('#btn-refresh-courses').forEach((b) => {

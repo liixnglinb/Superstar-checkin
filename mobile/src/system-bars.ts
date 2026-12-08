@@ -17,8 +17,8 @@ interface SystemBarsPlugin {
 const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
 
 /** 与 styles.css 的 --bg-canvas 保持一致 */
-export const CANVAS_LIGHT = '#F4F6FB'
-export const CANVAS_DARK = '#090B10'
+export const CANVAS_LIGHT = '#FFFFFF'
+export const CANVAS_DARK = '#131314'
 
 export function applySystemBars(theme: 'light' | 'dark'): void {
   if (!Capacitor.isNativePlatform()) return

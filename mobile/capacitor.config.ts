@@ -5,15 +5,15 @@ const config: CapacitorConfig = {
   appId: 'com.liixnglinb.chaoxingcheckin',
   appName: '学习通自动签到',
   webDir: 'www',
-  backgroundColor: '#F4F6FB',
+  backgroundColor: '#FFFFFF',
   android: {
     allowMixedContent: false,
     adjustMarginsForEdgeToEdge: 'auto',
-    backgroundColor: '#F4F6FB',
+    backgroundColor: '#FFFFFF',
   },
   ios: {
     contentInset: 'never',
-    backgroundColor: '#F4F6FB',
+    backgroundColor: '#FFFFFF',
     preferredContentMode: 'mobile',
     scrollEnabled: true,
   },
@@ -24,7 +24,7 @@ const config: CapacitorConfig = {
     StatusBar: {
       overlaysWebView: true,
       style: 'LIGHT',
-      backgroundColor: '#F4F6FB',
+      backgroundColor: '#FFFFFF',
     },
     Keyboard: {
       resize: KeyboardResize.Native,

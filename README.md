@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.3) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.3-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.4) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.4-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,22 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.4（2026-12-08，真机实测修复 + 排版细节）
+
+当前最新正式版，发布页：[v3.17.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.4)。
+
+- **设置页 / 关于页卡片被压扁截断**：纵向 flex 容器里的卡片统一 `flex-shrink: 0`，内容超一屏时正常滚动，不再把文字与选项裁掉。
+- **课程 / 我的页顶栏不再挂着「监听中」**：`[hidden]` 现在能盖过 `.engine-status` 的 `inline-flex`。
+- **签到页顶栏下方多余灰线**：没有提示内容时 `#checkinNotice` 不再渲染。
+- **开关对比度**：关闭态轨道加深并加描边；深色模式开启态改 `#4285F4`，白圆点不再发虚。
+- **弹窗层次与死按钮**：弹层 / 对话框改纯白（深色 `#1E1F20`），弹窗内输入框与背景拉开层次；课程页无账号时「去添加账号」不再点了没反应。
+- **冷启动状态栏颜色**：主题色统一为 `#FFFFFF`（浅）/ `#131314`（深）。
+- **Android 8+ 桌面图标**：删掉仓库里两个无人引用的旧矢量图标，桌面不再有回落到旧图的可能。
+- **排版细节**：状态胶囊与标题同行并排（顶栏更矮，「我的」页设置按钮与标题对齐）；「添加另一个账号」改柔和 Tonal 胶囊；设置页「通用设置」与「诊断」合进同一张卡片、副标题单行省略；首页「最近签到」默认展示从 3 条放宽到 5 条。
+
 ### v3.17.3（2026-12-08，Gemini 风格界面 + 新图标 + 更新测速选源）
 
-当前最新正式版，发布页：[v3.17.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.3)。
+发布页：[v3.17.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.3)。
 
 - **界面重做（Gemini 风格）**：浅 / 深色 Tonal 色彩系统；签到主界面状态卡改无边框 28px 圆角 + 蓝紫光晕；底部导航改磨砂玻璃悬浮胶囊 + 新双色图标 + 弹性滑动指示器。
 - **交互手感**：Tab 切换带方向性滑入动画；支持左右滑动切页；导航、开关、进出设置页都有原生轻震；弹层统一 Material 3 缓动。

@@ -2276,3 +2276,73 @@ body.lp-open { overflow: hidden; }
 }
 /* 更新弹窗等多行文案：保留 \n 换行（测速结果逐行展示） */
 .modal-card p { white-space: pre-line; }
+
+/* ==========================================================================
+   真机实测修复（v3.17.3 之后）：卡片压扁 / 胶囊隐藏 / 空提示灰线 / 开关对比度 / 弹窗层次
+   ========================================================================== */
+
+/* 1) 纵向 flex 容器里的卡片按内容自然高度展开，不许被压扁截断 */
+.settings-body > *,
+.tab-panel > *,
+.mine-container > *,
+.courses-container > * { flex-shrink: 0; }
+
+/* 2) [hidden] 必须能盖掉 .engine-status 的 inline-flex（否则课程 / 我的页顶栏还挂着「监听中」） */
+.engine-status[hidden] { display: none; }
+
+/* 3) 没有提示内容时不要渲染成一条 2px 灰线 */
+#checkinNotice:empty { display: none; }
+
+/* 4) 开关对比度：关闭态轨道边界清晰；深色开启态不再浅蓝底配白圆点 */
+.switch {
+  background: var(--bg-surface-high);
+  border: 1px solid var(--border-strong);
+}
+.switch.is-on { border-color: transparent; }
+[data-theme="dark"] .switch.is-on { background: #4285F4; }
+
+/* 5) 弹窗与输入框拉开层次：弹窗纯白（深色 #1E1F20），弹窗里的输入框浅色纯白 / 深色更深 */
+.sheet,
+.dialog,
+.modal-card { background: #FFFFFF; }
+[data-theme="dark"] .sheet,
+[data-theme="dark"] .dialog,
+[data-theme="dark"] .modal-card { background: #1E1F20; }
+.sheet input, .sheet select, .sheet textarea,
+.dialog input, .dialog select, .dialog textarea,
+.modal-card input, .modal-card select, .modal-card textarea { background: #FFFFFF; }
+[data-theme="dark"] .sheet input, [data-theme="dark"] .sheet select, [data-theme="dark"] .sheet textarea,
+[data-theme="dark"] .dialog input, [data-theme="dark"] .dialog select, [data-theme="dark"] .dialog textarea,
+[data-theme="dark"] .modal-card input, [data-theme="dark"] .modal-card select, [data-theme="dark"] .modal-card textarea { background: #131314; }
+
+/* ==========================================================================
+   排版细节（真机反馈）：顶栏并排 / Tonal 次要按钮 / 设置页副标题单行省略
+   ========================================================================== */
+
+/* 1) 状态胶囊与标题同一行并排：顶栏高度收窄，「我的」页右上角设置按钮与标题水平对齐 */
+.header-left {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.header-left .engine-status { flex-shrink: 0; }
+
+/* 2) 「添加另一个账号」是低频操作：柔和 Tonal 胶囊，高饱和渐变只留给扫码签到 */
+.btn-tonal {
+  background: #D3E3FD;
+  color: #0B57D0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: none;
+}
+[data-theme="dark"] .btn-tonal {
+  background: rgba(168, 199, 250, 0.16);
+  color: #A8C7FA;
+}
+
+/* 3) 设置行副标题单行省略：长 GitHub 地址不再折成两行 */
+.set-line .grow-s {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

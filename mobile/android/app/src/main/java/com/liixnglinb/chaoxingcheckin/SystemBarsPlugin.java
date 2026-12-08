@@ -33,7 +33,7 @@ public class SystemBarsPlugin extends Plugin {
      */
     @PluginMethod
     public void setStyle(PluginCall call) {
-        final String background = call.getString("background", "#F4F6FB");
+        final String background = call.getString("background", "#FFFFFF");
         final boolean darkIcons = Boolean.TRUE.equals(call.getBoolean("darkIcons", true));
         final Activity activity = getActivity();
         if (activity == null) {
@@ -46,7 +46,7 @@ public class SystemBarsPlugin extends Plugin {
                 try {
                     color = Color.parseColor(background);
                 } catch (IllegalArgumentException e) {
-                    color = Color.parseColor("#F4F6FB");
+                    color = Color.parseColor("#FFFFFF");
                 }
                 Window window = activity.getWindow();
                 window.setStatusBarColor(color);
