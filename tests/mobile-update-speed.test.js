@@ -102,6 +102,13 @@ test('位置签到：没有预设位置先提醒选位置、保存后重放；�
   assert.ok(!core.includes('降级为普通签到'), '又变回「降级为普通签到」了')
 })
 
+test('更新：跨版本直接装最新版，并提示跳过的版本', () => {
+  assert.ok(updateSrc.includes('/releases/latest'), '不是读最新版（会变成逐版本递进）')
+  assert.ok(updateSrc.includes('export async function fetchNewerReleases'), '缺少 fetchNewerReleases')
+  assert.ok(appSrc.includes('fetchNewerReleases('), '弹窗没有查跳过的版本')
+  assert.ok(appSrc.includes('将跳过中间版本'), '没有提示跳过的版本')
+})
+
 test('更新：原生插件已注册且声明了安装权限', () => {
   const plugin = fs.readFileSync(
     path.join(repoRoot, 'mobile', 'android', 'app', 'src', 'main', 'java', 'com', 'liixnglinb', 'chaoxingcheckin', 'AppUpdaterPlugin.java'),

@@ -41,6 +41,7 @@ import {
   fileNameFromUrl,
   formatBytes,
   fetchUpdateNotes,
+  fetchNewerReleases,
   REPO_URL,
   type UpdateCheckResult,
   type SourceProbe,
@@ -1046,10 +1047,16 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     }
     openConfirm(dlg)
     if (asset) {
-      const [probes, notes] = await Promise.all([
+      const [probes, notes, newer] = await Promise.all([
         rankSources(asset),
         fetchUpdateNotes(current, String(r.latest || ''), r.body),
+        fetchNewerReleases(current),
       ])
+      // 跨版本更新：中间漏掉的版本列出来，明确告诉用户「直接装最新版」
+      const skipped = newer.filter((v) => v !== String(r.latest || ''))
+      const skipLine = skipped.length
+        ? `\n将跳过中间版本：${skipped.slice(0, 5).join('、')}${skipped.length > 5 ? ' 等' : ''}，直接更新到最新版`
+        : ''
       const best = pickFastest(probes)
       const lines = probes
         .filter((p: SourceProbe) => p.ok)
@@ -1061,7 +1068,7 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
         target = best.url
         updateStatusText = `发现新版本 ${r.latest}（${best.label} 最快）`
       }
-      dlg.msg = `${versionBlock}${notes ? `\n\n更新内容：\n${notes}` : ''}\n\n${speedBlock}`
+      dlg.msg = `${versionBlock}${skipLine}${notes ? `\n\n更新内容：\n${notes}` : ''}\n\n${speedBlock}`
       dlg.confirmLabel = '立即更新'
       dlg.confirmDisabled = false
       // 用户已经关掉弹窗就别再改它

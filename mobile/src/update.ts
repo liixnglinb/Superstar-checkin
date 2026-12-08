@@ -102,6 +102,28 @@ export function compareVersion(a: string, b: string): number {
   return 0
 }
 
+/**
+ * 当前版本之后发布的所有正式版（新的在前）。
+ * 用来告诉用户「中间跳过了哪几个版本」——更新永远直接装最新版，不逐版本递进。
+ */
+export async function fetchNewerReleases(current: string): Promise<string[]> {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    })
+    if (!res.ok) return []
+    const list: any = await res.json()
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((r: any) => !r?.draft && !r?.prerelease)
+      .map((r: any) => String(r?.tag_name || '').replace(/^v/i, ''))
+      .filter((v: string) => !!v && compareVersion(v, current) > 0)
+  } catch {
+    return []
+  }
+}
+
 /** 向 GitHub 查最新正式版；网络异常统一归为 failed，不抛错 */
 export async function checkForUpdate(current: string = APP_VERSION): Promise<UpdateCheckResult> {
   try {
