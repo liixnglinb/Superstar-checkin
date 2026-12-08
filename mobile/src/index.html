@@ -13,7 +13,7 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- 顶栏：标题 + 状态在左，设置入口（三个杠）在右 -->
+    <!-- 顶栏：标题 + 状态在左，设置入口在右 -->
     <header class="app-header">
       <div class="header-left">
         <h1 class="app-title" id="appTitle">签到助手</h1>
@@ -23,12 +23,16 @@
         </button>
       </div>
       <button class="circle-btn" id="btnOpenSettings" type="button" aria-label="设置" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="12" cy="5.5" r="1.75"/>
+          <circle cx="12" cy="12" r="1.75"/>
+          <circle cx="12" cy="18.5" r="1.75"/>
+        </svg>
       </button>
     </header>
 
     <main class="app-main" id="appMain">
-      <!-- 签到页：一屏看完，不滚动 -->
+      <!-- 签到页 -->
       <section class="tab-panel is-active" data-tab="checkin" id="panelCheckin">
         <div class="status-card" id="statusCard">
           <div class="status-head">
@@ -60,47 +64,60 @@
 
         <div class="section-head">
           <h3 class="section-title">最近签到</h3>
-          <button class="text-btn" id="btnClearHistory" type="button">全部</button>
-          <button class="text-btn" id="btnSignOut" type="button">签退</button>
+          <div class="section-actions">
+            <button class="text-btn" id="btnClearHistory" type="button">全部</button>
+            <button class="text-btn" id="btnSignOut" type="button">签退</button>
+          </div>
         </div>
         <div class="activity-list" id="checkinActivityList"></div>
       </section>
 
-      <!-- 课程页：只有课程列表 -->
+      <!-- 课程页 -->
       <section class="tab-panel" data-tab="courses" id="panelCourses">
         <div id="coursesContainer" class="courses-container"></div>
       </section>
 
-      <!-- 我的：账号信息与签到概览（设置功能收在右上角三个杠里） -->
+      <!-- 我的 -->
       <section class="tab-panel" data-tab="mine" id="panelMine">
         <div id="mineContainer" class="mine-container"></div>
       </section>
     </main>
 
-    <!-- 底部导航：悬浮胶囊（图标 + 文字，激活项整块药丸底） -->
-    <nav class="bottom-nav" aria-label="主导航">
+    <!-- 底部导航：磨砂悬浮胶囊 + 滑动指示器 -->
+    <nav class="bottom-nav" aria-label="主导航" style="--nav-idx: 0">
+      <span class="nav-indicator" aria-hidden="true"></span>
       <button class="nav-item is-active" data-target="checkin" type="button">
         <span class="nav-pill">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8.6 12.6L6.8 12l1.4-1.4 2.2 2.2 5.4-5.4 1.4 1.4-6.8 6.8z"/></svg>
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="ico-fill" d="M12 2.8l7.2 3v5.4c0 4.9-3.1 9-7.2 10.3-4.1-1.3-7.2-5.4-7.2-10.3V5.8l7.2-3z"/>
+            <path d="M9.1 12.2l2 2 3.9-4.1"/>
+          </svg>
           <span class="nav-label">签到</span>
         </span>
       </button>
       <button class="nav-item" data-target="courses" type="button">
         <span class="nav-pill">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 4h5v8l-2.5-1.5L6 12V4zm12 14H6v-2h12v2zm0-4H6v-2h12v2z"/></svg>
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="ico-fill" d="M4.5 5.2A2.2 2.2 0 0 1 6.7 3H18.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6.7a2.2 2.2 0 0 0-2.2 2.2V5.2z"/>
+            <path d="M4.5 17.8A2.2 2.2 0 0 1 6.7 15.6H20"/>
+            <path d="M9 7.5h6.5M9 11h4.5"/>
+          </svg>
           <span class="nav-label">课程</span>
         </span>
       </button>
       <button class="nav-item" data-target="mine" type="button">
         <span class="nav-pill">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle class="ico-fill" cx="12" cy="8.2" r="3.6"/>
+            <path class="ico-fill" d="M5.2 19.6a6.8 6.8 0 0 1 13.6 0"/>
+          </svg>
           <span class="nav-label">我的</span>
         </span>
       </button>
     </nav>
   </div>
 
-  <!-- 设置页：从右侧滑入的整页（三个杠打开），内容由 app.ts 渲染 -->
+  <!-- 设置页 -->
   <div class="settings-page" id="settingsPage" aria-hidden="true">
     <header class="settings-top">
       <button class="circle-btn" id="btnSettingsBack" type="button" aria-label="返回">
@@ -112,8 +129,8 @@
     <div class="settings-body" id="settingsBody"></div>
   </div>
 
-  <!-- 免责声明：独立整页（设置页「更多」里进入），内容由 app.ts 渲染 -->
-  <div class="settings-page" id="disclaimerPage" aria-hidden="true">
+  <!-- 免责声明页 -->
+  <div class="settings-page settings-subpage" id="disclaimerPage" aria-hidden="true">
     <header class="settings-top">
       <button class="circle-btn" id="btnDisclaimerBack" type="button" aria-label="返回">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -124,8 +141,8 @@
     <div class="settings-body" id="disclaimerBody"></div>
   </div>
 
-  <!-- 关于：独立整页（设置页「其他」里进入），内容由 app.ts 渲染 -->
-  <div class="settings-page" id="aboutPage" aria-hidden="true">
+  <!-- 关于页 -->
+  <div class="settings-page settings-aboutpage" id="aboutPage" aria-hidden="true">
     <header class="settings-top">
       <button class="circle-btn" id="btnAboutBack" type="button" aria-label="返回">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>

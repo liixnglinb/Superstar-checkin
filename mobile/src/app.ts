@@ -36,7 +36,7 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
 import { openScanner } from './scanner'
-import { bindMobileShellNavigation, type MainTab } from './ui-navigation'
+import { bindMobileShellNavigation, hapticLight, type MainTab } from './ui-navigation'
 import { openLocationPicker, type LocationPickerHandle } from './location-picker'
 import { SLOTS, WEEKDAYS } from '../../src/providers/timetable'
 
@@ -400,13 +400,25 @@ function fmtBuildMeta(): string {
 
 // —— Tab 切换（与 ui-navigation 的类名口径一致，程序内跳转用） ——
 const TAB_TITLE: Record<Tab, string> = { checkin: '签到助手', courses: '课程', mine: '我的' }
+/** Tab 顺序：决定切换方向（向右切 / 向左切）与底部指示器位置 */
+const TAB_ORDER: Record<Tab, number> = { checkin: 0, courses: 1, mine: 2 }
+const TAB_LIST: Tab[] = ['checkin', 'courses', 'mine']
+let prevTabIdx = 0
 
 function applyTabClasses(next: Tab): void {
+  const nextIdx = TAB_ORDER[next] ?? 0
+  const dirClass = nextIdx > prevTabIdx ? 'anim-right' : nextIdx < prevTabIdx ? 'anim-left' : ''
+  prevTabIdx = nextIdx
+  const nav = document.querySelector<HTMLElement>('.bottom-nav')
+  if (nav) nav.style.setProperty('--nav-idx', String(nextIdx))
   document.querySelectorAll<HTMLElement>('.bottom-nav .nav-item').forEach((n) => {
     n.classList.toggle('is-active', (n.dataset['target'] || 'checkin') === next)
   })
   document.querySelectorAll<HTMLElement>('.app-main .tab-panel').forEach((p) => {
-    p.classList.toggle('is-active', p.dataset['tab'] === next)
+    const active = p.dataset['tab'] === next
+    p.classList.remove('anim-right', 'anim-left')
+    p.classList.toggle('is-active', active)
+    if (active && dirClass) p.classList.add(dirClass)
   })
   const title = byId('appTitle')
   if (title) title.textContent = TAB_TITLE[next]
@@ -858,6 +870,8 @@ function settingsRowHtml(id: SettingsSection, icon: string, label: string): stri
 function renderSettingsPage(): void {
   const box = byId('settingsBody')
   if (!box) return
+  // 整页重绘会丢滚动位置：点开关 / 折叠分组时不能把用户弹回顶部
+  const prevScroll = box.scrollTop
   const cfg = data.getConfig()
   const st = data.getStatus()
   const logs = data.getLogs().slice(0, 30)
@@ -998,6 +1012,7 @@ function renderSettingsPage(): void {
       <span class="chev">${ICON_CHEV_16}</span>
     </button>
   </div>`
+  box.scrollTop = prevScroll
 }
 
 /** 连续扫码开关（扫描器读同一个 localStorage 键） */
@@ -2093,10 +2108,106 @@ function bindShell(): void {
     toast('签退需在官方学习通 App 内完成')
     window.open('https://mooc1.chaoxing.com/mycourse', '_blank')
   })
-  byId('btnOpenSettings')?.addEventListener('click', () => openSettings())
-  byId('btnSettingsBack')?.addEventListener('click', () => closeSettings())
-  byId('btnDisclaimerBack')?.addEventListener('click', () => closeDisclaimer())
-  byId('btnAboutBack')?.addEventListener('click', () => closeAbout())
+  byId('btnOpenSettings')?.addEventListener('click', () => {
+    hapticLight()
+    openSettings()
+  })
+  byId('btnSettingsBack')?.addEventListener('click', () => {
+    hapticLight()
+    closeSettings()
+  })
+  byId('btnDisclaimerBack')?.addEventListener('click', () => {
+    hapticLight()
+    closeDisclaimer()
+  })
+  byId('btnAboutBack')?.addEventListener('click', () => {
+    hapticLight()
+    closeAbout()
+  })
+  // 开关切换的轻触反馈（事件委托：设置页整页重绘后不用重新绑定）
+  document.addEventListener('click', (ev) => {
+    const t = ev.target as HTMLElement | null
+    if (t?.closest?.('.switch')) hapticLight()
+  })
+  // 左右滑动手势切换主界面 Tab（与垂直滚动互不干扰）
+  const mainEl = main()
+  if (mainEl) {
+    let sx = 0
+    let sy = 0
+    let tracking = false
+    mainEl.addEventListener(
+      'touchstart',
+      (ev) => {
+        if (settingsOpen || aboutOpen || disclaimerOpen || sheetState || modalState || ev.touches.length !== 1) return
+        sx = ev.touches[0].clientX
+        sy = ev.touches[0].clientY
+        tracking = true
+      },
+      { passive: true },
+    )
+    mainEl.addEventListener(
+      'touchend',
+      (ev) => {
+        if (!tracking || ev.changedTouches.length !== 1) return
+        tracking = false
+        const dx = ev.changedTouches[0].clientX - sx
+        const dy = ev.changedTouches[0].clientY - sy
+        if (Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.6) return
+        const idx = TAB_ORDER[tab] ?? 0
+        const nextIdx = dx < 0 ? Math.min(TAB_LIST.length - 1, idx + 1) : Math.max(0, idx - 1)
+        if (nextIdx !== idx) {
+          hapticLight()
+          switchTab(TAB_LIST[nextIdx])
+        }
+      },
+      { passive: true },
+    )
+  }
+  // Android 硬件返回键：按层级栈依次关闭（扫码层 → 地图选点 → 弹窗 → 弹层 → 关于 → 免责 → 设置 → 回签到页 → 退出）
+  try {
+    const capApp = (window as any).Capacitor?.Plugins?.App
+    if (capApp && typeof capApp.addListener === 'function') {
+      capApp.addListener('backButton', () => {
+        const scanClose = document.querySelector<HTMLElement>('.scan-layer #scan-close')
+        if (scanClose) {
+          scanClose.click()
+          return
+        }
+        const lpCancel = document.querySelector<HTMLElement>('.lp-cancel')
+        if (lpCancel) {
+          lpCancel.click()
+          return
+        }
+        if (modalState) {
+          closeModal()
+          return
+        }
+        if (sheetState) {
+          closeSheet()
+          return
+        }
+        if (aboutOpen) {
+          closeAbout()
+          return
+        }
+        if (disclaimerOpen) {
+          closeDisclaimer()
+          return
+        }
+        if (settingsOpen) {
+          closeSettings()
+          return
+        }
+        if (tab !== 'checkin') {
+          switchTab('checkin')
+          return
+        }
+        if (typeof capApp.exitApp === 'function') capApp.exitApp()
+      })
+    }
+  } catch {
+    /* 无 App 插件（Web 预览）：忽略 */
+  }
   byId('btnReconnect')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement
     if (btn.dataset['action'] === 'add') {
