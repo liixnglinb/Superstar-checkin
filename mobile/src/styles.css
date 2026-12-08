@@ -1528,56 +1528,19 @@ button.set-line:active { background: var(--bg-surface-alt); }
   z-index: 2;
   flex: 1;
   display: grid;
-  place-items: center;
-  padding: 0 24px;
+  place-items: end center;
+  padding: 0 24px 8px;
 }
 
-.scan-frame {
-  position: relative;
-  width: min(72vw, 300px);
-  aspect-ratio: 1;
-  border-radius: 24px;
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.52);
-  animation: frame-in var(--dur-long) var(--ease-emphasized);
-}
-@keyframes frame-in {
-  from { opacity: 0; transform: scale(0.9); }
-  to { opacity: 1; transform: none; }
-}
-
-.scan-corner {
-  position: absolute;
-  width: 34px;
-  height: 34px;
-  border: 3px solid #FFFFFF;
-  border-radius: 4px;
-}
-.scan-corner.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 20px; }
-.scan-corner.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 20px; }
-.scan-corner.bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 20px; }
-.scan-corner.br { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 20px; }
-
-.scan-line {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, #FFFFFF, transparent);
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.8);
-  animation: scan-sweep 2.1s var(--ease-standard) infinite;
-}
-@keyframes scan-sweep {
-  0% { top: 12px; opacity: 0; }
-  12% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { top: calc(100% - 14px); opacity: 0; }
-}
+/* 全屏扫码：不要取景框 / 圆圈，整个屏幕都是识别区（解码本来就是整帧识别） */
+.scan-frame { display: none; }
+.scan-corner,
+.scan-line { display: none; }
 
 .scan-hint {
   position: relative;
   z-index: 2;
-  margin-top: 20px;
+  margin-top: 0;
   text-align: center;
   font-size: 13.5px;
   color: rgba(255, 255, 255, 0.86);

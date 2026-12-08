@@ -97,7 +97,7 @@ export function openScanner(opts: ScannerOptions): void {
         <span class="scan-corner bl"></span><span class="scan-corner br"></span>
         <div class="scan-line"></div>
       </div>
-      <div class="scan-hint" id="scan-hint">把签到码放进取景框</div>
+      <div class="scan-hint" id="scan-hint">把签到码对准屏幕任意位置</div>
     </div>
     <div class="scan-foot">
       <button type="button" class="scan-tool" id="scan-album"><span>${ICON_ALBUM}</span><span>相册</span></button>
@@ -369,7 +369,7 @@ export function openScanner(opts: ScannerOptions): void {
     session++
     busy = false
     scanning = true
-    setHint('把签到码放进取景框')
+    setHint('把签到码对准屏幕任意位置')
     try {
       const s = await openStream()
       if (closed) {

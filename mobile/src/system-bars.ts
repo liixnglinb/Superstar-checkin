@@ -27,9 +27,13 @@ export function applySystemBars(theme: 'light' | 'dark'): void {
   void SystemBars.setStyle({ background, darkIcons: theme === 'light' })
     .then((r) => {
       // 全面屏后内容画到系统栏下面：把真实系统栏高度写进 CSS 变量，
-      // 顶栏 / 底部导航 / 设置页据此留出内边距（WebView 的 env() 在安卓上量不到状态栏）
-      const top = Number(r?.top || 0)
-      const bottom = Number(r?.bottom || 0)
+      // 顶栏 / 底部导航 / 设置页据此留出内边距（WebView 的 env() 在安卓上量不到状态栏）。
+      // ⚠️ 插件返回的是安卓物理像素，CSS 里用的是 CSS 像素，必须除以 devicePixelRatio，
+      // 否则高密度屏上内边距会被放大好几倍（2026-12-08 用户截图：上下各一大条空白）。
+      const dpr = window.devicePixelRatio || 1
+      const clamp = (v: number, max: number) => Math.min(Math.max(0, Math.round(v / dpr)), max)
+      const top = clamp(Number(r?.top || 0), 64)
+      const bottom = clamp(Number(r?.bottom || 0), 48)
       const el = document.documentElement
       if (top > 0) el.style.setProperty('--safe-top', `${top}px`)
       if (bottom > 0) el.style.setProperty('--safe-bottom', `${bottom}px`)

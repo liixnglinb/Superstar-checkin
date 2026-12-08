@@ -1886,7 +1886,6 @@ function sheetHtml(s: SheetState): string {
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-title">位置签到 · 常用位置<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="note-card" style="margin-top:12px">位置签到由监听自动完成：活动自带教师坐标时用教师的（最准）；没带坐标时用这门课的预设位置。常用位置用来快速填预设坐标。</div>
       <div class="group" style="margin-top:12px">
         ${
           locs
@@ -1928,7 +1927,7 @@ function sheetHtml(s: SheetState): string {
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-title">全部签到记录<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="note-card" style="margin-top:12px">本地记录，仅供参考；官方结果以学习通 App 为准。共 ${total.length} 条${total.length > 80 ? '，显示最新 80 条' : ''}。</div>
+      <div class="note-card" style="margin-top:12px">共 ${total.length} 条${total.length > 80 ? '，显示最新 80 条' : ''}</div>
       <div class="subpanel" style="margin-top:12px">
         ${
           all
@@ -1956,7 +1955,6 @@ function sheetHtml(s: SheetState): string {
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-title">${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="note-card" style="margin-top:12px">预设位置：位置签到时，活动本身没带教师坐标就用这个位置签到（教师发了坐标就用教师的，那个最准）。保存后会替换这门课原有的全部配置坐标。</div>
       <label>从常用位置选</label>
       <select id="preset-loc-select">
         <option value="">手动输入…</option>
@@ -2000,7 +1998,6 @@ function sheetHtml(s: SheetState): string {
     <div class="kv"><span>签到观测</span><span>${esc(w?.text || '暂无观测')}</span></div>
     <div class="kv"><span>预设位置</span><span>${preset ? `${esc(preset.address || '已设位置')}（${preset.lat}, ${preset.lon}）` : '未设置'}</span></div>
     ${preset ? `<div class="kv"><span>坐标</span><span>${preset.lat}, ${preset.lon} <button class="btn-text" data-copy-coord="${preset.lat},${preset.lon}">复制</button></span></div>` : ''}
-    <div class="note-card" style="margin-top:10px">位置签到时，活动本身没带教师坐标就用预设位置签到；教师发了坐标就用教师的，那个最准。</div>
     <div class="sheet-foot">
       <button class="btn btn-solid btn-block" data-sheet-preset-edit>设置位置</button>
       ${preset ? `<button class="btn btn-danger btn-block" data-sheet-preset-del>删除预设位置</button>` : ''}
