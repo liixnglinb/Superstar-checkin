@@ -114,8 +114,20 @@ export async function getCourseList(cookie: string): Promise<CourseInfo[]> {
         classId,
         courseName: data.name || data.courseName || '未知课程',
         teacherName: data.teacherfactor || data.teacherName || '',
-        // 课程图字段名未实测：按 imageUrl / imageURL / image_url / imageurl 多候选键名兼容读取
-        imageUrl: firstNonEmpty(data.imageurl, data.imageUrl, data.imageURL, data.image_url),
+        // 课程封面字段名未实测：深扫 data 与 channel.content 里所有像「图片」的键（协议相对地址补 https:）
+        imageUrl: (() => {
+          const pick = (node: any): string => {
+            if (!node || typeof node !== 'object') return ''
+            for (const [k, v] of Object.entries(node)) {
+              if (typeof v !== 'string' || !/image|img|pic|photo|cover|logo|thumb/i.test(k)) continue
+              const s = v.trim()
+              if (!/^(https?:)?\/\//i.test(s) || /\.svg(\?|$)/i.test(s)) continue
+              return s.startsWith('//') ? `https:${s}` : s
+            }
+            return ''
+          }
+          return pick(data) || pick(channel.content) || firstNonEmpty(data.imageurl, data.imageUrl, data.imageURL, data.image_url)
+        })(),
         isRetired: channel.content.isretire === 1,
         // 班级群 / 论坛 ID：clazz（channel.content）自带，字段名未实测，按多候选键名兼容读取
         chatId: firstNonEmpty(
@@ -139,6 +151,8 @@ export async function getCourseList(cookie: string): Promise<CourseInfo[]> {
   }
 
   logger.info(`获取到 ${courses.length} 门课程`)
+  // 封面字段名未实测：统计一下到底取到多少张，方便判断是「没字段」还是「字段名不对」
+  logger.info(`课程封面：${courses.filter((c) => c.imageUrl).length}/${courses.length} 门取到图片`)
   for (const c of courses) {
     logger.debug(`  - ${c.courseName} (ID: ${c.courseId}, Class: ${c.classId})`)
   }

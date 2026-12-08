@@ -281,10 +281,10 @@ export class CheckinEngine {
     }
 
     if (isNaN(lat) || lat === 0) {
-      logger.warn(`课程 ${courseId} 无可用坐标，降级为普通签到`)
-      return (await this.submitSign(client, account.cookie, {
-        name: account.name, activeId, uid: account.uid,
-      })) + '\n[警告: 无坐标，降级为普通签到]'
+      // 没有教师坐标、地理编码也查不到、这门课又没设预设位置：不能瞎签。
+      // （旧实现会降级成「普通签到」把活动签掉，用户没设地点也被签了）
+      logger.warn(`课程 ${courseId} 无可用坐标：不自动签到（需要教师坐标或课程预设位置）`)
+      return '未签到：活动没有教师坐标，这门课也没设预设位置。请在「签到 → 位置签到」里给该课程设置位置后再试。'
     }
 
     const radiusM = radius && radius > 0 ? radius : DEFAULTS.GEO_RADIUS

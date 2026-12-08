@@ -8,7 +8,9 @@ const config: CapacitorConfig = {
   backgroundColor: '#FFFFFF',
   android: {
     allowMixedContent: false,
-    adjustMarginsForEdgeToEdge: 'auto',
+    // 全面屏：不要让 Capacitor 把 WebView 挤在系统栏之间（那样上下会各留一条窗口背景色白带）。
+    // 内边距改由 SystemBarsPlugin 把真实系统栏高度写进 --safe-top / --safe-bottom。
+    adjustMarginsForEdgeToEdge: 'disable',
     backgroundColor: '#FFFFFF',
   },
   ios: {

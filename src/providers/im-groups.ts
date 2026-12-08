@@ -237,8 +237,15 @@ export function parseGroupMessageBody(
   const attachmentKeys = Object.keys(att)
   const hasAttChatGroup = attachmentKeys.includes('att_chat_group')
 
-  const c = att.att_chat_course
-  if (!c || typeof c !== 'object') {
+  // 班级群里也可能直接发签到：优先课程附件，没有就按同形状兜底解析群附件
+  //（att_chat_group 的真实结构未实测，解析不出 aid 就只记诊断，不会静默丢弃）
+  const c =
+    att.att_chat_course && typeof att.att_chat_course === 'object'
+      ? att.att_chat_course
+      : att.att_chat_group && typeof att.att_chat_group === 'object'
+        ? att.att_chat_group
+        : null
+  if (!c) {
     return { attachmentKeys, atype: hasAttChatGroup ? toAtype(att.att_chat_group) : undefined, hasAttChatGroup }
   }
 
@@ -257,7 +264,7 @@ export function parseGroupMessageBody(
       aid,
       courseId: Number(info.courseid || 0),
       classId: Number(info.classid || 0),
-      courseName: String(info.coursename || ''),
+      courseName: String(info.coursename || c.courseName || group.name || ''),
       atypeName: String(c.atypeName || ''),
       title: String(c.title || ''),
       groupId: group.groupId,

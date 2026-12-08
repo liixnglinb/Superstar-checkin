@@ -62,6 +62,8 @@
           </button>
         </div>
 
+        <div class="signin-stats" id="signinStats"></div>
+
         <div class="section-head">
           <h3 class="section-title">最近签到</h3>
           <div class="section-actions">
@@ -151,6 +153,18 @@
       <span class="settings-top-spacer"></span>
     </header>
     <div class="settings-body" id="aboutBody"></div>
+  </div>
+
+  <!-- 主题页：顶部实时预览 + 主题模式 / 底栏 / 选项卡动画 -->
+  <div class="settings-page settings-themepage" id="themePage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnThemeBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">主题</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="themeBody"></div>
   </div>
 
   <script type="module" src="./app.js"></script>

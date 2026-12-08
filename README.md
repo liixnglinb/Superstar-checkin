@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.5) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.5-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.5-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.6) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.6-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.6-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,23 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.6（2026-12-08，全面屏 + 启动提示 + 我的页重排 + 头像/封面/班级群加固）
+
+当前最新正式版，发布页：[v3.17.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.6)。
+
+- **上下白边**：改成全面屏（edge-to-edge），内容画到系统栏下面；系统栏高度由原生插件量出来写进 `--safe-top` / `--safe-bottom`，不再靠 Capacitor 把 WebView 挤在中间留出窗口背景色白带。
+- **启动提示**：正在连接时显示「正在连接签到通道」，不再一打开就报「收不到签到推送」；底层英文异常一律翻译成中文（认不出来的英文不往界面上放）。
+- **位置签到不再瞎签**：活动没有教师坐标、这门课也没设预设位置时**不自动签到**并明确提示（旧版会降级成「普通签到」把活动签掉）。
+- **我的页只管账号**：改成多账号列表（头像 + 名称/别名 + 手机号 · 学校 + 在线色点）+ 添加账号；「签到监听中」这类内容不再放这里。
+- **今日签到成功 / 失败**移到「签到」页。
+- **头像 / 课程封面**：改成深扫（最多 4 层找头像类、图片类键名，支持协议相对地址），并在日志里输出用户信息字段名与「取到封面的课程数」，便于定位真实字段。
+- **班级群**：`att_chat_group` 附件也按同形状兜底解析（解析不出课程/班级 ID 时只展示不提交），班级群里发的签到不再只记诊断日志。
+- **关于页**：去掉 GPL-3.0 徽章。
+- 仍待真机验证：全面屏内边距、班级群真实消息样本、头像与封面的真实字段名。
+
 ### v3.17.5（2026-12-08，应用内更新：下载 + 直接安装）
 
-当前最新正式版，发布页：[v3.17.5](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.5)。
+发布页：[v3.17.5](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.5)。
 
 - **应用内更新**：点「立即更新」不再跳浏览器——先按实测速度挑最快线路，再由系统下载器在后台下载（通知栏可看进度），下完直接拉起系统安装器。
 - **安装权限引导**：Android 8+ 首次需要「安装未知应用」授权，没授权时自动打开授权页并提示回来再点一次。

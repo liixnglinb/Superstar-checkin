@@ -11,7 +11,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
 interface SystemBarsPlugin {
-  setStyle(options: { background: string; darkIcons: boolean }): Promise<void>
+  setStyle(options: { background: string; darkIcons: boolean }): Promise<{ top?: number; bottom?: number }>
 }
 
 const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
@@ -24,7 +24,17 @@ export function applySystemBars(theme: 'light' | 'dark'): void {
   if (!Capacitor.isNativePlatform()) return
   const background = theme === 'dark' ? CANVAS_DARK : CANVAS_LIGHT
   // 浅色画布配深色图标；深色画布配浅色图标
-  void SystemBars.setStyle({ background, darkIcons: theme === 'light' }).catch(() => {
-    /* 插件不可用（iOS / 旧包）时静默跳过：系统栏颜色只是外观，不影响功能 */
-  })
+  void SystemBars.setStyle({ background, darkIcons: theme === 'light' })
+    .then((r) => {
+      // 全面屏后内容画到系统栏下面：把真实系统栏高度写进 CSS 变量，
+      // 顶栏 / 底部导航 / 设置页据此留出内边距（WebView 的 env() 在安卓上量不到状态栏）
+      const top = Number(r?.top || 0)
+      const bottom = Number(r?.bottom || 0)
+      const el = document.documentElement
+      if (top > 0) el.style.setProperty('--safe-top', `${top}px`)
+      if (bottom > 0) el.style.setProperty('--safe-bottom', `${bottom}px`)
+    })
+    .catch(() => {
+      /* 插件不可用（iOS / 旧包）时静默跳过：系统栏颜色只是外观，不影响功能 */
+    })
 }

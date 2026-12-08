@@ -750,6 +750,11 @@ export async function scanClassGroups(): Promise<ClassGroup[]> {
         // 时间戳拿不到、或早于 6 小时前的历史活动：只展示，不自动签（避免对已结束的活动
         // 提交出一堆失败记录与通知）。
         if (!ts || now - ts > GROUP_ACTIVITY_MAX_AGE_MS) continue
+        // 群附件里可能拿不到课程 / 班级 ID：这种只展示，不去提交（提交必然失败）
+        if (!a.courseId || !a.classId) {
+          pushLog(`[${meta.name}] 群 ${g.name} 的活动 ${a.aid} 缺课程/班级 ID，只展示不自动签`)
+          continue
+        }
         await processActivity(a.aid, a.courseId, a.classId, a.courseName || g.name, 'im')
       }
     }

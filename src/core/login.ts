@@ -73,31 +73,46 @@ export function extractImEncryptedPassword(msg: any): string | undefined {
  *   userPic / userpic / faceUrl / face_url / faceurl / logo / img / imgUrl / img_url /
  *   image / imageUrl / image_url
  */
-const AVATAR_KEYS = [
-  'avatar', 'avatarUrl', 'avatar_url',
-  'headPic', 'headpic', 'head_pic', 'headImg', 'headimg', 'head_img', 'headImage',
-  'photo', 'photoUrl', 'photo_url',
-  'pic', 'picUrl', 'pic_url', 'userPic', 'userpic',
-  'faceUrl', 'face_url', 'faceurl',
-  'logo', 'img', 'imgUrl', 'img_url', 'image', 'imageUrl', 'image_url',
-]
+/**
+ * 头像地址（纯函数，可单元测试）。
+ *
+ * 字段名**一直未实测**：接口返回里到底有没有头像、叫什么名字，代码层面无法确认，
+ * 之前只按 26 个固定候选键名读，猜不中就永远没有头像。
+ * 现在改成「深扫」：最多 4 层，把所有键名像头像/图片的字符串值都找出来，
+ * 先认头像类键名（avatar/head/face/portrait/photo），再退化到图片类键名（pic/img/image/logo/icon）。
+ * 只认 http(s) 与协议相对地址（// 开头补 https:）。
+ */
+const AVATAR_STRONG_RE = /avatar|head|face|portrait|userpic|photo/i
+const AVATAR_WEAK_RE = /pic|img|image|logo|icon|thumb/i
 
-function pickAvatarUrl(source: any): string | undefined {
-  if (!source || typeof source !== 'object') return undefined
-  for (const k of AVATAR_KEYS) {
-    const v = source[k]
-    if (typeof v === 'string' && /^https?:\/\//i.test(v.trim())) return v.trim()
+function normalizeUrl(v: string): string | undefined {
+  const s = String(v || '').trim()
+  if (!/^(https?:)?\/\//i.test(s)) return undefined
+  if (/\.svg(\?|$)/i.test(s)) return undefined
+  return s.startsWith('//') ? `https:${s}` : s
+}
+
+function scanForUrl(node: any, depth: number, seen: Set<any>, strong: boolean): string | undefined {
+  if (!node || typeof node !== 'object' || depth > 4 || seen.has(node)) return undefined
+  seen.add(node)
+  const re = strong ? AVATAR_STRONG_RE : AVATAR_WEAK_RE
+  for (const [k, v] of Object.entries(node)) {
+    if (typeof v === 'string' && re.test(k)) {
+      const url = normalizeUrl(v)
+      if (url) return url
+    }
+  }
+  for (const v of Object.values(node)) {
+    if (v && typeof v === 'object') {
+      const hit = scanForUrl(v, depth + 1, seen, strong)
+      if (hit) return hit
+    }
   }
   return undefined
 }
 
 export function extractAvatarUrl(msg: any): string | undefined {
-  return (
-    pickAvatarUrl(msg) ||
-    pickAvatarUrl(msg?.accountInfo) ||
-    pickAvatarUrl(msg?.userInfo) ||
-    pickAvatarUrl(msg?.user)
-  )
+  return scanForUrl(msg, 0, new Set(), true) || scanForUrl(msg, 0, new Set(), false)
 }
 
 /**
@@ -115,6 +130,12 @@ export async function getUserInfo(cookie: string): Promise<UserInfo> {
   }
 
   const msg = res.data.msg
+  // 头像字段名未实测：把 msg 的键名（只含键名、不含任何值）记进日志，方便下次定位真实字段
+  try {
+    logger.info(`用户信息字段：${Object.keys(msg || {}).join(',')}`)
+  } catch {
+    /* 诊断失败不影响登录 */
+  }
   return {
     uid: msg.uid,
     name: msg.name,
