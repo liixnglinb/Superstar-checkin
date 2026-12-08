@@ -2,9 +2,7 @@ package com.liixnglinb.chaoxingcheckin.spike
 
 import android.content.Context
 import com.hyphenate.EMCallBack
-import com.hyphenate.EMMessageListener
 import com.hyphenate.chat.EMClient
-import com.hyphenate.chat.EMGroupReadAck
 import com.hyphenate.chat.EMMessage
 import com.hyphenate.chat.EMOptions
 import org.json.JSONObject
@@ -28,18 +26,10 @@ object EmSdkSpike {
     private var inited = false
     private var log: (String) -> Unit = {}
 
-    private val listener = object : EMMessageListener {
+    private val listener = object : EmMessageListenerAdapter() {
         override fun onMessageReceived(list: MutableList<EMMessage>?) {
             list?.forEach { dump(it) }
         }
-
-        override fun onCmdMessageReceived(list: MutableList<EMMessage>?) = Unit
-        override fun onMessageRead(list: MutableList<EMMessage>?) = Unit
-        override fun onMessageDelivered(list: MutableList<EMMessage>?) = Unit
-        override fun onMessageChanged(message: EMMessage?, change: Any?) = Unit
-        override fun onGroupMessageRead(list: MutableList<EMGroupReadAck>?) = Unit
-        override fun onMessageRecalled(list: MutableList<EMMessage>?) = Unit
-        override fun onReadAckForGroupMessageUpdated(list: MutableList<EMGroupReadAck>?) = Unit
     }
 
     fun init(context: Context, logger: (String) -> Unit) {
@@ -125,7 +115,7 @@ object EmSdkSpike {
     /** 收到一条实时消息：只打安全字段（from/to/会话类型/ext 键名/签到活动），不打正文与凭据 */
     private fun dump(msg: EMMessage) {
         try {
-            val ext: Map<*, *>? = try { msg.ext } catch (_: Exception) { null }
+            val ext = readExt(msg)
             val keys = ext?.keys?.joinToString(",") ?: "（取不到 ext）"
             log("收到消息 from=${msg.from} to=${msg.to} 会话类型=${msg.chatType} ext键=[$keys]")
             val raw: String? = when (val v = ext?.get("attachment")) {
@@ -146,5 +136,16 @@ object EmSdkSpike {
         } catch (e: Exception) {
             log("解析实时消息异常：${e.javaClass.simpleName}")
         }
+    }
+
+    /** ext 在 3.8.0 里既可能是字段也可能是无参方法，用反射取，编译期不绑定签名 */
+    private fun readExt(msg: EMMessage): Map<*, *>? = try {
+        val method = msg.javaClass.methods.firstOrNull { it.name == "ext" && it.parameterCount == 0 }
+        (method?.invoke(msg) as? Map<*, *>) ?: run {
+            val field = msg.javaClass.fields.firstOrNull { it.name == "ext" }
+            field?.get(msg) as? Map<*, *>
+        }
+    } catch (_: Exception) {
+        null
     }
 }
