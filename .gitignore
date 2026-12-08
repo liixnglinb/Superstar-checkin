@@ -42,6 +42,8 @@
 
 # Portable Network Graphics
 *.png
+# 原生安卓工程（android-native/）的应用图标必须入库：缺了 CI 构建会报资源不存在
+!android-native/app/src/main/res/mipmap-*/ic_launcher*.png
 
 # Animated Portable Network Graphics
 *.apng

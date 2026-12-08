@@ -1,0 +1,108 @@
+# 原生安卓包（Kotlin + Jetpack Compose，android-native/ 目录）
+#
+# 与 build-android.yml（Capacitor WebView 版）并行存在：
+#   · 包名、签名、versionCode 完全一致（mobile/debug.keystore），可以直接覆盖安装；
+#   · 产物名用 -native- 区分，发布时挂到同一个 Release。
+#
+# 本地没有 JDK / Android SDK，所以构建与单测都只能在这里跑。
+name: Build Android (Native)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android-native/**'
+      - '.github/workflows/build-android-native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-native:
+    name: 构建原生 Android 包
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 仓库里不放 Gradle Wrapper（没有二进制 jar），这里直接下载 Gradle 发行版。
+      - name: 安装 Gradle
+        run: |
+          GRADLE_VERSION=8.9
+          curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o gradle.zip
+          unzip -q gradle.zip
+          echo "$PWD/gradle-${GRADLE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      # 不要用 android-actions/setup-android@v3：它会跑 `sdkmanager tools`，
+      # 而 tools 包早已下架，必失败（2026-12-06 实测）。runner 自带 SDK，直接用。
+      - name: 确认 Android SDK（runner 自带）
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -n "$ANDROID_HOME" || { echo "::error::runner 未预装 Android SDK"; exit 1; }
+          test -d "$ANDROID_HOME/cmdline-tools" || { echo "::error::缺少 cmdline-tools"; exit 1; }
+
+      - name: 读取版本号（与 Capacitor 版共用）
+        id: ver
+        run: |
+          CODE=$(node -p "require('./mobile/version.json').versionCode")
+          NAME=$(node -p "require('./mobile/src/version.ts').match(/'([^']+)'/)[1]")
+          echo "versionCode=$CODE versionName=$NAME"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: 单元测试
+        working-directory: android-native
+        run: |
+          gradle --version
+          gradle :app:testDebugUnitTest --no-daemon --stacktrace \
+            -PversionCode=${{ steps.ver.outputs.code }} \
+            -PversionName=${{ steps.ver.outputs.name }}
+
+      - name: 构建 debug APK（固定 debug 签名）
+        working-directory: android-native
+        run: |
+          gradle :app:assembleDebug --no-daemon --stacktrace \
+            -PversionCode=${{ steps.ver.outputs.code }} \
+            -PversionName=${{ steps.ver.outputs.name }} \
+            -PkeystorePath=../../mobile/debug.keystore
+
+      - name: 校验包名、版本与签名
+        working-directory: android-native
+        run: |
+          APK=$(find app/build/outputs/apk -name '*.apk' | head -1)
+          test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find app/build/outputs -name '*.apk'; exit 1; }
+          ls -la "$APK"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          test -n "$AAPT2" || { echo "::error::找不到 aapt2"; exit 1; }
+          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='${{ steps.ver.outputs.code }}' versionName='${{ steps.ver.outputs.name }}'" || {
+            echo "::error::APK 包名/versionCode/versionName 不对"
+            "$AAPT2" dump badging "$APK" | head -2
+            exit 1
+          }
+          # 签名必须是仓库里固定 debug keystore 的指纹，否则覆盖安装会静默失败
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$APKSIGNER" || { echo "::error::找不到 apksigner"; exit 1; }
+          "$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | head -30
+          EXPECTED=$(keytool -list -v -keystore ../mobile/debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          ACTUAL=$("$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | grep 'certificate SHA-256 digest:' | head -1 | awk '{print $NF}' | tr 'A-F' 'a-f')
+          echo "期望签名指纹: $EXPECTED"
+          echo "实际签名指纹: $ACTUAL"
+          test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL" || {
+            echo "::error::APK 签名指纹与固定 debug keystore 不一致"
+            exit 1
+          }
+          cp "$APK" "SuperstarCheckin-${{ steps.ver.outputs.name }}-native-android.apk"
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperstarCheckin-${{ steps.ver.outputs.name }}-native-android
+          path: android-native/SuperstarCheckin-${{ steps.ver.outputs.name }}-native-android.apk
+          if-no-files-found: error

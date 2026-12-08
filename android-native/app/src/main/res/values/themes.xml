@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose 自带主题体系，这里只要一个无 ActionBar 的基础主题 -->
+    <style name="Theme.SuperstarCheckin" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
