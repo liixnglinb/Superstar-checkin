@@ -44,6 +44,6 @@ public class EmMessageListenerAdapter implements EMMessageListener {
     }
 
     @Override
-    public void onReadAckForGroupMessageUpdated(List<EMGroupReadAck> list) {
+    public void onReadAckForGroupMessageUpdated() {
     }
 }
