@@ -830,9 +830,11 @@ async function main() {
         return
       }
 
-      // 位置签到：没有可用位置就先提醒用户去设置，选完再签（与安卓端一致：不提交、不报失败）
+      // 位置签到：没有可用位置就先提醒用户去设置，选完再签（与安卓端一致：不提交、不报失败）。
+      // 「可用位置」= 这门课的预设 / 通配 '*' 预设（config.example.yaml 里文档化的用法，不能漏）/ 常用位置。
       if (checkinInfo.type === 'location') {
         const hasLocation = !!findCourseLocation(config.geo.locations, courseId)
+          || (config.geo.locations || []).some((l: any) => String(l.courseId) === '*')
           || listCommonLocations(config.storage.dataDir).length > 0
         if (!hasLocation) {
           queueNeedLocation(aid, courseId, classId, courseName)

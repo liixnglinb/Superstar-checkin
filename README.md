@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.8) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.8-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.8-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.9) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.9-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.9-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,16 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.9（2026-12-08，修正 v3.17.8 的位置通配判断）
+
+当前最新正式版，发布页：[v3.17.9](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.9)。
+
+- **修正**：v3.17.8 新增的「位置签到有没有可用位置」判断漏了 `config.yaml` 里的**通配预设**（`geo.locations` 里 `courseId: "*"`，`config.example.yaml` 有文档）。只配了通配位置、没配常用位置的用户，在 v3.17.8 上会被误判成「没有位置」而只提醒、不签到；现在通配预设同样算「有位置」。
+- 其余内容与 v3.17.8 完全一致（改名「学习通签到助手」+ Windows 数据目录迁移 + 位置坐标兜底 + 封面带登录态加载 + Windows 端班级群扫描与位置签到规则对齐）。
+
 ### v3.17.8（2026-12-08，改名「学习通签到助手」+ Windows 端功能对齐 + 抓包实测修正）
 
-当前最新正式版，发布页：[v3.17.8](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.8)。
+发布页：[v3.17.8](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.8)。
 
 - **改名**：软件名由「学习通自动签到」改为「**学习通签到助手**」（Windows 安装包 / 快捷方式 / 托盘提示、控制台标题与侧栏、安卓桌面图标与应用名、更新下载通知标题）。
 - **Windows 数据自动迁移**：改名后数据目录变成 `%APPDATA%\学习通签到助手`，首次启动会把旧目录 `%APPDATA%\学习通自动签到` 的配置与签到记录整体复制过来（旧目录保留作备份，配置不会「消失」）。
