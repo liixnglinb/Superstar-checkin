@@ -115,8 +115,8 @@ async function decodeViaTencentOcr(
   }
 }
 
-/** 提取 jsQR 解码文本中的 aid + enc 参数 */
-function extractPayload(text: string): { aid?: string; enc: string } | null {
+/** 提取 jsQR 解码文本中的 aid + enc 参数（纯函数，可单元测试；移动端实时扫码直接复用） */
+export function extractPayload(text: string): { aid?: string; enc: string } | null {
   const content = String(text || '').trim()
   try {
     const url = new URL(content)

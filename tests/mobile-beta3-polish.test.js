@@ -58,10 +58,12 @@ test('beta.3 打磨：色值精确化（靛蓝品牌 #4F46E5/#6366F1、警告 #F
   }
 })
 
-test('beta.3 打磨：底部导航药丸指示器（3 栏 + 52×30 药丸 + 11.5px 标签）', () => {
+test('beta.3 打磨：底部导航悬浮胶囊（3 栏 + 激活药丸 + 11.5px 标签）', () => {
   assert.ok(out.css.includes('.bottom-nav'), '缺少 .bottom-nav 底部导航')
   assert.ok(out.css.includes('.nav-pill'), '缺少 .nav-pill 药丸样式')
-  assert.ok(out.css.includes('width: 52px') && out.css.includes('height: 30px'), '药丸不是 52×30')
+  // 2026-12-08：导航改成悬浮胶囊（图标 + 文字，激活项整块药丸底），不再是 52×30 的小药丸
+  assert.ok(out.css.includes('position: fixed'), '底部导航不是悬浮胶囊（缺 position: fixed）')
+  assert.ok(out.css.includes('border-radius: var(--radius-pill)'), '导航容器没有做成胶囊圆角')
   // 药丸背景用主色柔和色（--accent-soft）
   assert.ok(
     out.css.includes('.nav-item.is-active .nav-pill {') && out.css.includes('background: var(--accent-soft)'),
@@ -90,5 +92,5 @@ test('beta.3 打磨：BootGuard 接进启动流程（beginBoot / markRunning / �
   assert.ok(out.js.includes('安全模式'), 'bundle 里没有安全模式文案')
   assert.ok(out.js.includes('autoStartListeners'), '启动没有接 autoStartListeners（安全模式不自动起监听）')
   // 版本号跟随当前版本走（见 tests/mobile-beta4-boot.test.js 的版本断言）
-  assert.ok(out.js.includes('3.16.1'), 'APP_VERSION 不是 3.16.1')
+  assert.ok(out.js.includes('3.17.0'), 'APP_VERSION 不是 3.17.0')
 })

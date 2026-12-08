@@ -91,7 +91,10 @@ export class CheckinHandler {
   }
 
   /**
-   * 处理一次签到事件（所有账号）
+   * 处理一次签到事件（所有账号，或只处理指定的账号）
+   *
+   * @param usernames 只给这些账号签（手机端「多账号同时在线」用：只有选了这门课的账号才签）。
+   *                  不传或传空数组 = 全部账号（桌面端原有行为）。
    */
   async handle(
     aid: string,
@@ -99,6 +102,7 @@ export class CheckinHandler {
     classId: number,
     courseName: string,
     checkinInfo: CheckinInfo,
+    usernames?: string[],
   ): Promise<CheckinResult[]> {
     const startTime = Date.now()
     const results: CheckinResult[] = []
@@ -110,8 +114,10 @@ export class CheckinHandler {
       await randomDelay(min, max)
     }
 
+    const wanted = Array.isArray(usernames) ? new Set(usernames.map((u) => String(u))) : null
     // 遍历所有账号
     for (const account of this.accountManager.getAccounts()) {
+      if (wanted && wanted.size > 0 && !wanted.has(String(account.username))) continue
       const meta = this.accountManager.getMeta(account.username)
 
       try {

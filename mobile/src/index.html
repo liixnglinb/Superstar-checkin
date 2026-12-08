@@ -13,155 +13,102 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- 顶部状态栏（适配刘海屏 / 灵动岛 / Android Edge-to-Edge） -->
+    <!-- 顶栏：标题 + 状态在左，设置入口（三个杠）在右 -->
     <header class="app-header">
       <div class="header-left">
-        <div class="brand-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" />
-          </svg>
-        </div>
-        <div class="header-titles">
-          <h1 class="app-title">签到助手</h1>
-          <div class="engine-status" id="engineStatusPill">
-            <span class="status-dot is-pulse"></span>
-            <span class="status-text">IM 实时监听中</span>
-          </div>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button class="icon-btn" id="btnAccountQuick" type="button" aria-label="切换账号">
-          <span class="avatar-chip" id="headerAccountInitial">签</span>
-        </button>
-        <button class="icon-btn" id="btnThemeToggle" type="button" aria-label="切换深浅主题">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-          </svg>
+        <h1 class="app-title" id="appTitle">签到助手</h1>
+        <button class="engine-status" id="engineStatusPill" type="button" aria-label="查看连接状态">
+          <span class="status-dot is-pulse"></span>
+          <span class="status-text">正在准备</span>
         </button>
       </div>
+      <button class="circle-btn" id="btnOpenSettings" type="button" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
     </header>
 
-    <!-- 主内容滚动区 -->
     <main class="app-main" id="appMain">
-      <!-- 首屏骨架屏：JS 挂载后替换为真实视图 -->
+      <!-- 签到页：一屏看完，不滚动 -->
       <section class="tab-panel is-active" data-tab="checkin" id="panelCheckin">
-        <!-- 核心状态 Hero 卡 -->
-        <div class="hero-card">
-          <div class="hero-top">
-            <span class="hero-eyebrow">实时签到雷达</span>
-            <span class="hero-badge" id="heroModeBadge">IM + 轮询双通道</span>
+        <div class="status-card" id="statusCard">
+          <div class="status-head">
+            <span class="status-icon" id="statusIcon" aria-hidden="true"></span>
+            <div class="status-texts">
+              <h2 class="status-title" id="heroStatusTitle">正在启动签到引擎</h2>
+              <p class="status-desc" id="heroStatusDesc">本地数据就绪后即可使用。</p>
+            </div>
           </div>
-          <h2 class="hero-heading" id="heroStatusTitle">正在守护您的课堂签到</h2>
-          <p class="hero-desc" id="heroStatusDesc">收到老师发起的位置签到或二维码签到时，将第一时间自动响应或弹窗提醒。</p>
-          <div class="hero-actions">
-            <button class="btn-primary btn-lg" id="btnScanNow" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-              <span>立即检测待签任务</span>
-            </button>
-          </div>
+          <button class="status-action" id="btnReconnect" type="button" hidden>重新连接</button>
         </div>
 
-        <!-- 三大核心签到方式（重点突出） -->
-        <div class="section-header">
-          <h3 class="section-title">核心签到方式</h3>
-          <span class="section-subtitle">点击快速发起或预设参数</span>
-        </div>
-
-        <div class="checkin-grid">
-          <button class="mode-card mode-location" id="btnModeLocation" type="button">
-            <div class="mode-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-            </div>
-            <div class="mode-body">
-              <div class="mode-title">位置签到</div>
-              <div class="mode-meta">GPS 定位 / 常用坐标预设</div>
-            </div>
-            <span class="mode-tag tag-sky">定位</span>
+        <div class="action-row">
+          <button class="action-tile" id="btnModeLocation" type="button">
+            <span class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <span class="action-title">位置签到</span>
+            <span class="action-sub">常用坐标</span>
           </button>
-
-          <button class="mode-card mode-qr" id="btnModeQr" type="button">
-            <div class="mode-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
-            </div>
-            <div class="mode-body">
-              <div class="mode-title">扫码 / 签到码</div>
-              <div class="mode-meta">拍照识别签到码 · 连续扫码</div>
-            </div>
-            <span class="mode-tag tag-emerald">扫码</span>
+          <button class="action-tile action-primary" id="btnModeQr" type="button">
+            <span class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+            </span>
+            <span class="action-title">扫码签到</span>
+            <span class="action-sub">对准签到码</span>
           </button>
         </div>
 
-        <div class="note-card">本应用只自动处理位置签到与二维码签到；普通签到请在学习通 App 内自行完成。</div>
-
-        <!-- 快捷位置与扫码工具条 -->
-        <div class="quick-strip">
-          <button class="pill-action" id="btnQuickQr" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zm4 0h3v7h-7v-3"/></svg>
-            <span>打开连续扫码</span>
-          </button>
-          <button class="pill-action" id="btnQuickLocationPreset" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
-            <span>管理常用位置</span>
-          </button>
+        <div class="section-head">
+          <h3 class="section-title">最近签到</h3>
+          <button class="text-btn" id="btnClearHistory" type="button">全部</button>
         </div>
-
-        <!-- 最近签到动态 -->
-        <div class="section-header">
-          <h3 class="section-title">最近签到记录</h3>
-          <button class="text-btn" id="btnClearHistory" type="button">导出/查看全部</button>
-        </div>
-        <div class="activity-list" id="checkinActivityList">
-          <div class="empty-state">
-            <p>暂无最新签到动态，监听服务运行正常</p>
-          </div>
-        </div>
+        <div class="activity-list" id="checkinActivityList"></div>
       </section>
 
-      <!-- 次要功能 Tab：课程与课表（清晰退居二线） -->
+      <!-- 课程页：只有课程列表 -->
       <section class="tab-panel" data-tab="courses" id="panelCourses">
-        <div class="segmented-control" role="tablist">
-          <button class="seg-btn is-active" data-subtab="schedule" type="button">今日课表</button>
-          <button class="seg-btn" data-subtab="allcourses" type="button">全部课程</button>
-        </div>
-        <div id="coursesContainer" class="courses-container">
-          <div class="empty-state">
-            <p>登录后将自动同步您的学习通课表与课程列表</p>
-          </div>
-        </div>
+        <div id="coursesContainer" class="courses-container"></div>
       </section>
 
-      <!-- 我的与系统设置 Tab -->
-      <section class="tab-panel" data-tab="settings" id="panelSettings">
-        <div class="section-header">
-          <h3 class="section-title">账号与通知设置</h3>
-        </div>
-        <div id="settingsContainer" class="settings-container">
-          <!-- 由 app.ts 渲染账号列表、检测模式、通知渠道、BootGuard 诊断 -->
-        </div>
+      <!-- 我的：账号信息与签到概览（设置功能收在右上角三个杠里） -->
+      <section class="tab-panel" data-tab="mine" id="panelMine">
+        <div id="mineContainer" class="mine-container"></div>
       </section>
     </main>
 
-    <!-- 底部导航栏（3 栏极简结构 + iOS Home Indicator / Android 手势条安全区适配） -->
+    <!-- 底部导航：悬浮胶囊（图标 + 文字，激活项整块药丸底） -->
     <nav class="bottom-nav" aria-label="主导航">
       <button class="nav-item is-active" data-target="checkin" type="button">
         <span class="nav-pill">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8.6 12.6L6.8 12l1.4-1.4 2.2 2.2 5.4-5.4 1.4 1.4-6.8 6.8z"/></svg>
+          <span class="nav-label">签到</span>
         </span>
-        <span class="nav-label">签到</span>
       </button>
       <button class="nav-item" data-target="courses" type="button">
         <span class="nav-pill">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 4h5v8l-2.5-1.5L6 12V4zm12 14H6v-2h12v2zm0-4H6v-2h12v2z"/></svg>
+          <span class="nav-label">课程课表</span>
         </span>
-        <span class="nav-label">课程课表</span>
       </button>
-      <button class="nav-item" data-target="settings" type="button">
+      <button class="nav-item" data-target="mine" type="button">
         <span class="nav-pill">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 1 0-16 0"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>
+          <span class="nav-label">我的</span>
         </span>
-        <span class="nav-label">我的</span>
       </button>
     </nav>
+  </div>
+
+  <!-- 设置页：从右侧滑入的整页（三个杠打开），内容由 app.ts 渲染 -->
+  <div class="settings-page" id="settingsPage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnSettingsBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">设置</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="settingsBody"></div>
   </div>
 
   <script type="module" src="./app.js"></script>

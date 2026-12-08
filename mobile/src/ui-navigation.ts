@@ -1,8 +1,8 @@
 /**
- * 移动端极简 3-Tab 导航与主题切换控制器
- * 重点分离：签到（核心） > 课程课表（次要） > 我的（设置）
+ * 移动端 3-Tab 导航控制器：签到（核心） > 课程课表 > 我的（账号信息）。
+ * 主题切换与各项设置不在这里：全部收在右上角「三个杠」打开的设置页里。
  */
-export type MainTab = 'checkin' | 'courses' | 'settings';
+export type MainTab = 'checkin' | 'courses' | 'mine';
 
 export function bindMobileShellNavigation(onTabChange?: (tab: MainTab) => void): void {
   const navItems = document.querySelectorAll<HTMLButtonElement>('.bottom-nav .nav-item');
@@ -15,22 +15,5 @@ export function bindMobileShellNavigation(onTabChange?: (tab: MainTab) => void):
       panels.forEach((p) => p.classList.toggle('is-active', p.dataset.tab === target));
       onTabChange?.(target);
     });
-  });
-
-  const segBtns = document.querySelectorAll<HTMLButtonElement>('.segmented-control .seg-btn');
-  segBtns.forEach((seg) => {
-    seg.addEventListener('click', () => {
-      segBtns.forEach((s) => s.classList.toggle('is-active', s === seg));
-    });
-  });
-
-  const themeBtn = document.getElementById('btnThemeToggle');
-  themeBtn?.addEventListener('click', () => {
-    const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-    const next = current === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem('voyra-theme', next);
-    const metaColor = document.querySelector('meta[name="theme-color"]');
-    if (metaColor) metaColor.setAttribute('content', next === 'dark' ? '#090B10' : '#F4F6FB');
   });
 }

@@ -60,7 +60,23 @@ acquireLock()
 function writeAtomic(file, data) {
   const tmp = `${file}.tmp-${process.pid}`
   fs.writeFileSync(tmp, data)
-  fs.renameSync(tmp, file)
+  // Windows 上即便持有 www.lock，并发测试进程仍可能正打开目标文件，
+  // rename 会抛 EPERM / EBUSY / EACCES。短暂退避后重试（累计约 3 秒）。
+  let lastErr
+  for (let i = 0; i < 30; i++) {
+    try {
+      fs.renameSync(tmp, file)
+      return
+    } catch (e) {
+      lastErr = e
+      if (e.code !== 'EPERM' && e.code !== 'EBUSY' && e.code !== 'EACCES') break
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
+  }
+  try {
+    fs.rmSync(tmp, { force: true })
+  } catch {}
+  throw lastErr
 }
 
 // index.html / 样式拷贝进 www/

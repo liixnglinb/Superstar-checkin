@@ -1,18 +1,14 @@
 /**
- * 引擎接线（移动端）：把桌面引擎跑在 Capacitor WebView 里。
+ * 起监听器（移动端只走 IM 推送）。
  *
  * 启动顺序：initMobileFs（fs 镜像）→ registerMobileCrypto（MOB-AES 后端）
  * → loadConfig / initStorage / initSignState / initTimetable / initWindowStore /
- * initLocationStore → AccountManager + CheckinHandler → 按检测模式起监听器。
+ * initLocationStore → AccountManager + CheckinHandler → 起 IM 监听。
  *
- * 检测模式（Preferences `mob-mode`，UI 可切换，不锁死）：
- * - hybrid：IM 推送 + 轮询兜底（默认，与桌面一致）
- * - im：仅 IM 推送（环信直连，未经真实账号验证，UI 会标注）
- * - poll：仅轮询（唯一已验证通道）
- * - timetable：课表定时触发（到上课时段才扫描，30s 检查一次）
- *
- * processCheckin 与桌面 src/index.ts 保持同一语义：markProcessed 跨监听器去重、
- * 二维码活动只挂起 pending 等用户拍照（不自动签）、失败允许有限次重试。
+ * 签到来源只有 IM 推送（环信直连）：收到签到消息后处理——
+ * 位置签到自动签、二维码只挂起 pending 等用户扫码（不自动签）、
+ * 普通签到与拍照 / 手势签到一律不处理（用户自己在学习通里签）。
+ * 不做轮询、不做课表定时触发。
  */
 import YAML from 'yaml'
 import { Buffer } from 'buffer'
@@ -31,10 +27,9 @@ import { initStorage } from '../../src/providers/storage'
 import { AccountManager } from '../../src/providers/account-manager'
 import { CheckinHandler } from '../../src/handlers/checkin-handler'
 import { CheckinEngine } from '../../src/core/checkin-engine'
-import { getCourseList, getCourseActivities, type CourseInfo } from '../../src/core/course'
+import { getCourseList, type CourseInfo } from '../../src/core/course'
 import { login, getUserInfo } from '../../src/core/login'
-import { PollListener } from '../../src/listeners/poll-listener'
-import { ImListener } from '../../src/listeners/im-listener'
+import { ImListener, isImCheckinActivity } from '../../src/listeners/im-listener'
 import {
   initSignState,
   markProcessed,
@@ -50,7 +45,6 @@ import {
   getTimetable,
   saveTimetable,
   slotAt,
-  coursesToScanNow,
   getTimetableStatus,
 } from '../../src/providers/timetable'
 import { initWindowStore, getWindowSummary } from '../../src/providers/signin-window'
@@ -62,7 +56,7 @@ import {
   type CommonLocation,
 } from '../../src/providers/common-locations'
 import { PendingQrStore, maskEnc } from '../../src/server/mobile-qr'
-import { decodeQrFromBuffer } from '../../src/utils/qr-decoder'
+import { decodeQrFromBuffer, extractPayload } from '../../src/utils/qr-decoder'
 import {
   findCourseLocation,
   upsertCourseLocation,
@@ -71,25 +65,8 @@ import {
 } from '../../src/providers/course-locations'
 import type { AppConfig, CheckinResult, Account, ImMessage, GeoLocation } from '../../src/types'
 
+/** 历史遗留的模式名（UI 已不提供切换，仅保留类型以兼容旧调用方与历史记录文案）。 */
 export type DetectionMode = 'hybrid' | 'im' | 'poll' | 'timetable'
-
-/** 检测模式说明：IM 是首选实时通道（环信直连），轮询是兜底。
- *  轮询绝不能删：IM 未经真实账号验证通过前，轮询是唯一已验证通道；
- *  等 Kai 在真实课堂上看到“IM 协议连接成功”+“IM 收到签到”后，下一步再删轮询。 */
-export const MODE_LABEL: Record<DetectionMode, string> = {
-  hybrid: '混合（IM 优先 + 轮询兜底）',
-  im: '仅 IM 推送（未验证）',
-  poll: '仅轮询（已验证）',
-  timetable: '课表定时触发',
-}
-
-/** 各模式一句话说明（首页展示用） */
-export const MODE_DESC: Record<DetectionMode, string> = {
-  hybrid: 'IM 推送到了就立刻签，IM 没连上或没收到时轮询兜底。默认推荐。',
-  im: '只等 IM 推送。IM 未经真实账号验证，收不到签到时不会有任何兜底。',
-  poll: '只靠轮询扫描活动列表。唯一已验证通道，最稳，但发现签到比 IM 慢一点。',
-  timetable: '只在课表里的上课时段扫描，其余时间不扫，省电省流量。',
-}
 
 export const DATA_DIR = '/app-data'
 export const CONFIG_FILE = '/app-data/config.yaml'
@@ -98,6 +75,7 @@ export const MODE_KEY = 'mob-mode'
 export interface EngineStatus {
   booted: boolean
   mode: DetectionMode
+  /** 至少一个账号的 IM 长连接已建立 */
   imConnected: boolean
   imAvailable: boolean
   pollRunning: boolean
@@ -109,6 +87,19 @@ export interface EngineStatus {
   /** 最近一次签到是哪个通道发现的（首页“当前生效通道”展示用） */
   lastFoundVia: 'im' | 'poll' | 'timetable' | 'manual' | null
   lastFoundAt: number | null
+  /** 每个账号的 IM 连接明细（多账号同时监听；界面按账号展示） */
+  imAccounts: ImAccountState[]
+  /** 汇总后的 IM 故障原因（没有账号 / 全部失败时给一句话），无故障为 null */
+  imError: string | null
+}
+
+export interface ImAccountState {
+  username: string
+  name: string
+  /** 'connecting' 握手中 | 'connected' 已连接 | 'failed' 失败 */
+  state: 'connecting' | 'connected' | 'failed'
+  /** 失败原因（不含任何凭据）；已连接时为 null */
+  reason: string | null
 }
 
 /**
@@ -261,15 +252,16 @@ export function getDiagnosticsText(): string {
 let config: AppConfig | null = null
 let accountManager: AccountManager | null = null
 let handler: CheckinHandler | null = null
-let pollListeners: PollListener[] = []
-let imListener: ImListener | null = null
-let timetableTimer: any = null
+/** 每个账号一个 IM 监听器：学习通同一台设备只能登一个号，但本应用要同时给多个账号收推送 */
+const imListeners = new Map<string, ImListener>()
+/** 每个账号的 IM 状态（界面按账号展示） */
+const imStates = new Map<string, ImAccountState>()
 let courses: CourseInfo[] = []
 let imConnected = false
 let imAvailable = true
 let lastScanAt: number | null = null
 let lastScanError: string | null = null
-let mode: DetectionMode = 'hybrid'
+let mode: DetectionMode = 'im'
 let booted = false
 let notifGranted = false
 let lastFoundVia: EngineStatus['lastFoundVia'] = null
@@ -278,13 +270,21 @@ let lastFoundAt: number | null = null
 /** 扫码上传流程的内存暂存（与桌面 /upload 页同款 PendingQrStore） */
 const pendingQr = new PendingQrStore()
 
+function imErrorSummary(): string | null {
+  if (!imStates.size) return '尚未添加账号'
+  const failed = [...imStates.values()].filter((s) => s.state === 'failed')
+  if (!failed.length) return null
+  if (failed.length === imStates.size) return failed[0].reason || 'IM 连接失败'
+  return `${failed.length} 个账号的 IM 未连接：${failed[0].reason || '连接失败'}`
+}
+
 export function getStatus(): EngineStatus {
   return {
     booted,
     mode,
     imConnected,
     imAvailable,
-    pollRunning: pollListeners.length > 0,
+    pollRunning: false,
     accounts: config?.accounts?.length || 0,
     courses: courses.length,
     lastScanAt,
@@ -292,6 +292,8 @@ export function getStatus(): EngineStatus {
     hasPendingQr: hasPendingQr(),
     lastFoundVia,
     lastFoundAt,
+    imAccounts: [...imStates.values()].map((s) => ({ ...s })),
+    imError: imErrorSummary(),
   }
 }
 
@@ -375,15 +377,7 @@ function allowRetryOnFailure(aid: string): void {
   }
 }
 
-function getConfiguredMetas(): Array<{ cookie: string }> {
-  if (!accountManager) return []
-  return accountManager
-    .getAccounts()
-    .map((a) => accountManager!.getMeta(a.username))
-    .filter((m) => m.cookie)
-}
-
-/** 统一处理一次签到事件（IM 与轮询共用，与桌面 processCheckin 同语义） */
+/** 统一处理一次签到事件（与桌面 processCheckin 同语义） */
 async function processActivity(
   aid: string,
   courseId: number,
@@ -399,8 +393,11 @@ async function processActivity(
   lastFoundAt = Date.now()
 
   try {
-    const metas = getConfiguredMetas()
-    if (!metas.length) {
+    const accounts = accountManager.getAccounts()
+    const withCookie = accounts
+      .map((a) => ({ username: a.username, meta: accountManager!.getMeta(a.username) }))
+      .filter((x) => !!x.meta?.cookie)
+    if (!withCookie.length) {
       // 本地没有可用登录态（storage 里没有 cookie）：这是系统性问题，不是某个活动的问题。
       // 只提醒一次、不重试（否则每条 IM 消息都会各弹一条「签到异常」），并后台尝试恢复登录态。
       if (Date.now() - noCookieNotifiedAt > NOTIFY_DEDUPE_MS) {
@@ -413,17 +410,20 @@ async function processActivity(
       }
       return []
     }
-    let checkinInfo: Awaited<ReturnType<typeof CheckinEngine.getDetail>> | null = null
+
+    // 逐账号读活动详情：只有「这门课里真的有这个账号」才签。
+    // 多账号同时在线时，一条推送会同时覆盖所有选了这门课的账号；没选这门课的账号
+    // 读不到详情，直接跳过（以前会把所有账号都提交一遍，失败一堆还刷通知）。
+    const enrolled: Array<{ username: string; info: Awaited<ReturnType<typeof CheckinEngine.getDetail>> }> = []
     let detailError: Error | null = null
-    for (const meta of metas) {
+    for (const { username, meta } of withCookie) {
       try {
-        checkinInfo = await CheckinEngine.getDetail(meta.cookie, aid)
-        break
+        enrolled.push({ username, info: await CheckinEngine.getDetail(meta.cookie, aid) })
       } catch (e: any) {
         detailError = e
       }
     }
-    if (!checkinInfo) {
+    if (!enrolled.length) {
       const msg = String((detailError as any)?.message || '')
       // 拍照 / 手势签到：本应用不处理，也不推送提醒（用户自己在学习通里签）
       if (msg.includes('拍照签到') || msg.includes('手势签到')) {
@@ -432,7 +432,8 @@ async function processActivity(
       }
       throw detailError || new Error('无法读取签到详情')
     }
-    pushLog(`发现签到：${courseName}（${checkinInfo.type === 'qr' ? '二维码' : checkinInfo.type === 'location' ? '位置' : '普通'}）`)
+    const checkinInfo = enrolled[0].info
+    pushLog(`发现签到：${courseName}（${checkinInfo.type === 'qr' ? '二维码' : checkinInfo.type === 'location' ? '位置' : '普通'}）· ${enrolled.length} 个账号`)
 
     // 普通签到：彻底不处理（不签、不提醒），用户自己在学习通里签
     if (checkinInfo.type === 'normal') {
@@ -440,12 +441,12 @@ async function processActivity(
       return []
     }
 
-    // 二维码签到不自动签：挂起 pending，等用户到「扫码」页拍照（与桌面一致）
+    // 二维码签到不自动签：挂起 pending，等用户扫码（与桌面一致）
     if (checkinInfo.type === 'qr') {
       setPendingQr(aid, { courseName })
       clearFail(aid)
-      pushLog(`${courseName} 是二维码签到，请到「扫码」页拍照`)
-      await notify('二维码签到', `${courseName} 需要拍照，请打开 App 扫码页`)
+      pushLog(`${courseName} 是二维码签到，请打开扫码页识别`)
+      await notify('二维码签到', `${courseName} 需要扫码，请打开 App 扫码`)
       emit()
       return []
     }
@@ -459,7 +460,14 @@ async function processActivity(
       await new Promise((r) => setTimeout(r, delay * 1000))
     }
 
-    const results = await handler.handle(aid, courseId, classId, courseName, checkinInfo)
+    const results = await handler.handle(
+      aid,
+      courseId,
+      classId,
+      courseName,
+      checkinInfo,
+      enrolled.map((e) => e.username),
+    )
     for (const r of results) {
       pushLog(`${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
     }
@@ -486,105 +494,44 @@ async function processActivity(
   }
 }
 
-/** 扫描一轮：拉课程活动列表，发现新签到即处理；onlyCourseIds 为空 = 全部课程 */
-export async function scanOnce(
-  reason: string,
-  onlyCourseIds?: string[],
-  via: Exclude<EngineStatus['lastFoundVia'], null> = 'manual',
-): Promise<number> {
-  if (!accountManager || !config) return 0
-  const accounts = accountManager.getAccounts()
-  if (!accounts.length) {
-    pushLog('扫描跳过：尚未添加账号')
-    return 0
-  }
-  lastScanError = null
-  lastScanAt = Date.now()
-  let found = 0
-  const targets = onlyCourseIds?.length
-    ? courses.filter((c) => onlyCourseIds.includes(String(c.courseId)))
-    : courses
-  for (const course of targets) {
-    if (config.watchCourses?.length && !config.watchCourses.includes(course.courseId)) continue
-    // 每个账号各扫一遍自己的课表（桌面同款：每账号一个 PollListener）
-    for (const account of accounts) {
-      try {
-        const acts = await getCourseActivities(
-          accountManager.getMeta(account.username).cookie,
-          course.courseId,
-          course.classId,
-        )
-        for (const act of acts) {
-          found++
-          await processActivity(
-            String(act.activeId),
-            Number(course.courseId),
-            Number(course.classId),
-            course.courseName,
-            via,
-          )
-        }
-      } catch (e: any) {
-        lastScanError = `${course.courseName}: ${e.message}`
-        pushLog(`扫描 ${course.courseName}（${account.username}）失败: ${e.message}`)
-      }
-    }
-  }
-  if (found === 0) pushLog(`扫描完成（${reason}）：暂无新签到`)
-  emit()
-  return found
-}
-
 function stopListeners(): void {
-  for (const pl of pollListeners) {
+  for (const l of imListeners.values()) {
     try {
-      pl.stop()
+      l.dispose()
     } catch {
       /* ignore */
     }
   }
-  pollListeners = []
-  if (imListener) {
-    try {
-      imListener.dispose()
-    } catch {
-      /* ignore */
+  imListeners.clear()
+  imStates.clear()
+  imConnected = false
+}
+
+/** 把监听器回调同步进状态表与汇总位 */
+function refreshImState(): void {
+  let any = false
+  for (const [username, listener] of imListeners) {
+    const st = imStates.get(username)
+    if (!st) continue
+    if (listener.isConnected()) {
+      st.state = 'connected'
+      st.reason = null
+      any = true
+    } else if (st.state === 'connected') {
+      st.state = 'failed'
+      st.reason = listener.getLastDiagnostic()?.message || '连接中断，正在重连'
     }
-    imListener = null
   }
-  if (timetableTimer) {
-    clearInterval(timetableTimer)
-    timetableTimer = null
-  }
+  imConnected = any
+  emit()
 }
 
-/** 轮询：每账号一个 PollListener（与桌面一致） */
-function startPoll(): void {
-  if (!config || !accountManager) return
-  const interval = config.listener?.pollInterval || 30000
-  const jitter = (config.listener?.pollJitter || 0) * 1000
-  for (const account of accountManager.getAccounts()) {
-    const pl = new PollListener(interval, jitter)
-    pl.onActivity((aid, courseId, classId, courseName) => {
-      void processActivity(String(aid), courseId, classId, courseName, 'poll')
-    })
-    pl.onHealth((_courseId, ok) => {
-      if (!ok) pushLog('轮询：某课程扫描异常')
-    })
-    pl.start(
-      () => accountManager!.getMeta(account.username).cookie,
-      courses,
-      (c) => {
-        if (!config!.watchCourses?.length) return true
-        return config!.watchCourses.includes(c.courseId)
-      },
-    )
-    pollListeners.push(pl)
-  }
-  if (pollListeners.length) pushLog(`轮询已启动（间隔 ${interval / 1000}s，${pollListeners.length} 个账号）`)
-}
-
-/** IM：环信直连，与桌面 src/index.ts 的接线一致 */
+/**
+ * IM：环信直连，每个账号一条独立长连接（与桌面 src/index.ts 的接线一致）。
+ *
+ * 学习通 App 同一台设备只能登一个账号，但本应用要「一次登录多个账号都能签到」，
+ * 所以这里给每个账号各起一个 ImListener（各自持有独立的 conn 实例）。
+ */
 async function startIm(): Promise<void> {
   if (!config || !accountManager) return
   const accs = accountManager.getAccounts()
@@ -592,103 +539,129 @@ async function startIm(): Promise<void> {
     pushLog('IM 未启动：尚未添加账号')
     return
   }
-  try {
-    imListener = new ImListener()
-  } catch (e: any) {
-    imAvailable = false
-    pushLog(`IM 监听器初始化失败: ${e.message}，已降级为轮询`)
-    return
+  for (const acc of accs) {
+    const username = acc.username
+    const meta = accountManager.getMeta(username)
+    const name = (meta as any)?.name || username
+    imStates.set(username, { username, name, state: 'connecting', reason: null })
   }
-  imListener.onStatusChange = (connected: boolean) => {
-    imConnected = connected
-    pushLog(connected ? 'IM 已连接' : 'IM 已断开（轮询兜底继续）')
-    emit()
-  }
-  imListener.onMessage(async (message: ImMessage, _cookie: string) => {
-    try {
-      const att: any = (message as any)?.ext?.attachment
-      if (!att || att.attachmentType !== 15) return
-      const c = att.att_chat_course
-      if (!c) return
-      const aid = String(c.aid)
-      const courseName = c.courseInfo?.coursename || 'IM 推送签到'
-      const courseId = Number(c.courseInfo?.courseid || 0)
-      const classId = Number(c.courseInfo?.classid || 0)
-      const isCheckin =
-        c.atype === 2 ||
-        (c.atype === 0 &&
-          (String(c.pcUrl || '').toLowerCase().includes('sign') ||
-            String(c.url || '').toLowerCase().includes('sign') ||
-            String(c.logo || '').toLowerCase().includes('qd3.png') ||
-            String(c.title || '').includes('签到')))
-      if (!isCheckin) return
-      pushLog(`IM 收到签到: ${courseName} (aid: ${aid})`)
-      await processActivity(aid, courseId, classId, courseName, 'im')
-    } catch (e: any) {
-      pushLog(`处理 IM 消息异常: ${e.message}`)
-    }
-  })
-  // IM 口令：启动时从 userLogin4Uname.do 拉一次（内存保存，不落盘）；拿不到不致命
-  let primaryImPassword: string | null = null
-  try {
-    const primaryInfo = await withTimeout(
-      getUserInfo(accountManager.getMeta(accs[0].username).cookie),
-      10000,
-      '拉取 IM 加密口令',
-    )
-    primaryImPassword = primaryInfo.imEncryptedPassword || null
-    if (!primaryImPassword) pushLog('未从学习通取到 IM 加密口令，IM 实时通道暂不可用，签到检测由轮询承担')
-  } catch (e: any) {
-    pushLog(`拉取 IM 加密口令失败（${e.message}），IM 实时通道暂不可用`)
-  }
-  try {
-    await imListener.connect(
-      accountManager.getMeta(accs[0].username).cookie,
-      accountManager.getMeta(accs[0].username).uid,
-      () => primaryImPassword,
-    )
-    pushLog('IM 监听已启动（环信直连，未经真实账号验证）')
-  } catch (e: any) {
-    imAvailable = false
-    pushLog(`IM 连接失败（轮询仍可用）: ${e.message}`)
-  }
+  emit()
+
+  await Promise.all(
+    accs.map(async (acc) => {
+      const username = acc.username
+      const meta = accountManager!.getMeta(username)
+      const st = imStates.get(username)!
+      if (!meta.cookie) {
+        st.state = 'failed'
+        st.reason = '本地没有这个账号的登录态，请重新登录一次'
+        pushLog(`[${st.name}] IM 未启动：本地没有登录态`)
+        return
+      }
+      let listener: ImListener
+      try {
+        listener = new ImListener()
+      } catch (e: any) {
+        imAvailable = false
+        st.state = 'failed'
+        st.reason = `IM 监听器初始化失败：${e.message}`
+        pushLog(`[${st.name}] IM 监听器初始化失败: ${e.message}`)
+        return
+      }
+      listener.onStatusChange = () => {
+        refreshImState()
+        pushLog(listener.isConnected() ? `[${st.name}] IM 已连接` : `[${st.name}] IM 已断开，签到推送暂停（重连中）`)
+      }
+      listener.onDiagnostic = (d) => {
+        recordDiag(`im:${d.code}`, `${st.name} ${d.message}`)
+        if (d.code !== 'opened' && d.code !== 'token-ok') {
+          st.reason = d.message
+          if (st.state !== 'connected') st.state = 'failed'
+          emit()
+        }
+      }
+      listener.onMessage(async (message: ImMessage) => {
+        try {
+          const att: any = (message as any)?.ext?.attachment
+          if (!att || att.attachmentType !== 15) return
+          const c = att.att_chat_course
+          if (!c) return
+          const aid = String(c.aid)
+          const courseName = c.courseInfo?.coursename || 'IM 推送签到'
+          const courseId = Number(c.courseInfo?.courseid || 0)
+          const classId = Number(c.courseInfo?.classid || 0)
+          if (!isImCheckinActivity(c)) return
+          pushLog(`IM 收到签到: ${courseName} (aid: ${aid})`)
+          await processActivity(aid, courseId, classId, courseName, 'im')
+        } catch (e: any) {
+          pushLog(`处理 IM 消息异常: ${e.message}`)
+        }
+      })
+      imListeners.set(username, listener)
+
+      // IM 口令：登录态下从 userLogin4Uname.do 拉一次（内存保存，不落盘）；拿不到不致命
+      let imPassword: string | null = null
+      try {
+        const info = await withTimeout(getUserInfo(meta.cookie), 10000, '拉取 IM 加密口令')
+        imPassword = info.imEncryptedPassword || null
+        if (!imPassword) {
+          st.state = 'failed'
+          st.reason = '学习通没有下发 IM 口令，重新登录一次账号即可恢复'
+          pushLog(`[${st.name}] 未从学习通取到 IM 加密口令，IM 实时通道暂不可用`)
+        }
+      } catch (e: any) {
+        st.state = 'failed'
+        st.reason = `拉取 IM 口令失败：${e.message}`
+        pushLog(`[${st.name}] 拉取 IM 加密口令失败（${e.message}）`)
+      }
+
+      try {
+        await listener.connect(meta.cookie, meta.uid, () => imPassword)
+        // connect() 只等到「已调用 conn.open」，真正连上要等 onOpened：
+        // 这里再等一次握手，超时就把原因落到状态里（界面直接显示，不再只显示「IM 未连接」）
+        const opened = await listener.waitUntilOpen(15000)
+        if (opened) {
+          st.state = 'connected'
+          st.reason = null
+          pushLog(`[${st.name}] IM 监听已启动（环信直连）`)
+        } else {
+          st.state = 'failed'
+          st.reason = listener.getLastDiagnostic()?.message || '握手超时：环信网关没有响应'
+          pushLog(`[${st.name}] IM 握手失败：${st.reason}`)
+        }
+      } catch (e: any) {
+        imAvailable = false
+        st.state = 'failed'
+        st.reason = `IM 连接失败：${e.message}`
+        pushLog(`[${st.name}] IM 连接失败: ${e.message}`)
+      }
+      emit()
+    }),
+  )
+  refreshImState()
 }
 
-/** 课表定时触发：每 30s 检查当前时段，只扫该时段的课 */
-function startTimetable(): void {
-  if (!config) return
-  const tick = async () => {
-    const { allowed, configured, courseIds, slot } = coursesToScanNow(new Date())
-    if (!allowed) return
-    if (configured && courseIds.length === 0) return
-    pushLog(`课表触发：当前时段 ${slot}，扫描${configured ? ` ${courseIds.length} 门课` : '全部课程'}`)
-    await scanOnce('课表触发', configured ? courseIds : undefined, 'timetable')
-  }
-  timetableTimer = setInterval(() => {
-    void tick()
-  }, 30 * 1000)
-  void tick()
-  pushLog('课表定时触发已启动（每 30s 检查时段）')
+/** 手动重连 IM（「我的」页的「重新连接」用）：全部账号重新走一遍握手 */
+export async function reconnectIm(): Promise<void> {
+  stopListeners()
+  await startIm()
 }
 
 /**
- * 切换检测模式并重启监听器。
- * persist=false 时不写 Preferences：启动期先按默认模式起监听、后台读到
- * 已存模式再切换——那两次是内部调用，写盘会把默认模式覆盖掉用户已存的模式。
- * UI 手动切换用默认 persist=true。
+ * 起监听器。移动端只走 IM 推送：不做轮询、不做课表定时触发
+ * （用户明确要求「不是我们去检测，是 IM 推送过来告诉我们然后签到」）。
+ * 参数 next 只为兼容旧调用方（启动期 / 保存设置时会调），实际一律按 IM 处理。
  */
-export async function setMode(next: DetectionMode, opts?: { persist?: boolean }): Promise<void> {
-  mode = next
+export async function setMode(_next: DetectionMode, opts?: { persist?: boolean }): Promise<void> {
+  mode = 'im'
   if (opts?.persist !== false) {
-    await Preferences.set({ key: MODE_KEY, value: next })
+    await Preferences.set({ key: MODE_KEY, value: 'im' })
   }
   stopListeners()
   imConnected = false
   if (!accountManager) return
-  if (next === 'hybrid' || next === 'poll') startPoll()
-  if (next === 'hybrid' || next === 'im') await startIm()
-  if (next === 'timetable') startTimetable()
-  pushLog(`检测模式已切换：${MODE_LABEL[next]}`)
+  await startIm()
+  pushLog('检测方式：IM 推送（移动端不轮询、不课表触发）')
   emit()
 }
 
@@ -773,6 +746,17 @@ export interface QrPreview {
 export async function decodeQrImage(arrayBuffer: ArrayBuffer): Promise<QrPreview> {
   const payload = await decodeQrFromBuffer(Buffer.from(arrayBuffer))
   if (!payload) throw new Error('未识别到二维码（请对准学习通签到码，避开反光）')
+  const token = pendingQr.create(payload.aid || '', payload.enc)
+  return { token, aid: payload.aid, encMasked: maskEnc(payload.enc) }
+}
+
+/**
+ * 实时扫码用：直接把取景框里解出来的文本换成签到会话。
+ * 不是学习通签到码时抛错——调用方据此继续扫描并提示用户。
+ */
+export function decodeQrText(text: string): QrPreview {
+  const payload = extractPayload(text)
+  if (!payload) throw new Error('这不是学习通的签到码')
   const token = pendingQr.create(payload.aid || '', payload.enc)
   return { token, aid: payload.aid, encMasked: maskEnc(payload.enc) }
 }
@@ -868,9 +852,12 @@ export function saveTimetableInput(input: any): { ok: boolean; message: string }
   return { ok: r.ok, message: r.message }
 }
 
-export function addCommonLocationInput(input: { name: string; address: string; lat: number; lon: number }): void {
-  addCommonLocation(DATA_DIR, input)
+export function addCommonLocationInput(input: { name: string; address: string; lat: number; lon: number }): { ok: boolean; message?: string } {
+  const r = addCommonLocation(DATA_DIR, input)
+  // 校验/落盘失败时把原因交回 UI —— 早先这里直接 emit() 丢弃返回值，用户看不到任何提示
+  if (!r.ok) return { ok: false, message: r.message }
   emit()
+  return { ok: true }
 }
 
 export function removeCommonLocation(id: string): void {
@@ -888,8 +875,7 @@ export function removeCommonLocation(id: string): void {
  *     本地段做完就置 booted，首页立刻可渲染。
  *  2. 网络段（后台 fire-and-forget，不阻塞 bootEngine 返回）：检查登录、
  *     拉课程、起监听——哪步失败只在进度里标错并记日志，界面照常能用。
- *  3. 检测模式读 Preferences 不在关键路径上：先按默认 hybrid 起监听，
- *     后台读到已存模式不同再切换（setMode 会重启监听器）。
+ *  3. 检测方式固定为 IM 推送，启动期不再读 Preferences 切换模式。
  * 通知权限不阻塞启动（不等弹窗结果）。
  */
 export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promise<void> {
@@ -974,7 +960,7 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
 
     accountManager = new AccountManager(config!.accounts)
     // config.yaml 里的 cookie 必须灌进本地存储：getMeta() 读的是 storage（superstar-data.json）
-    // 而不是 config，不灌的话 getConfiguredMetas() 为空，每条签到都会以「无法读取签到详情」
+    // 而不是 config，不灌的话每个账号都读不到活动详情，每条签到都会以「无法读取签到详情」
     // 失败并各弹一条通知（2026-12-07 实测：手机通知栏被「签到异常」刷屏）。
     for (const a of config!.accounts) {
       if (a.cookie && !accountManager.getMeta(a.username).cookie) {
@@ -1011,7 +997,7 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
 
   booted = true
   recordDiag('booted', `${Date.now() - t0}ms mode=${mode}`)
-  pushLog(`引擎已启动（${MODE_LABEL[mode]}）`)
+  pushLog('引擎已启动（IM 推送）')
   emit()
 
   // 网络段后台跑，不阻塞 bootEngine 返回（D3：首屏渲染与引擎初始化解耦）
@@ -1019,7 +1005,7 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
 }
 
 /**
- * 网络段（后台 fire-and-forget）：检查登录 → 拉课程 → 起监听 → 补读已存检测模式。
+ * 网络段（后台 fire-and-forget）：检查登录 → 拉课程 → 起 IM 监听。
  * 每步 20 秒超时，失败只标 error + 记日志，界面照常能用。
  * 调用方不 await 它；内部所有 await 都有 try/catch，绝不抛未捕获异常。
  */
@@ -1063,27 +1049,7 @@ async function runNetworkPhase(opts?: { autoStartListeners?: boolean }): Promise
       }
     }
 
-    // 已存检测模式移出关键路径：后台读，读到不同再切换
-    try {
-      const { value } = await withTimeout(Preferences.get({ key: MODE_KEY }), 5000, '读取已存检测模式')
-      if (value === 'im' || value === 'poll' || value === 'timetable' || value === 'hybrid') {
-        if (value !== mode) {
-          pushLog(`已存检测模式是 ${MODE_LABEL[value]}，从默认 ${MODE_LABEL[mode]} 切换过去`)
-          mode = value
-          if (opts?.autoStartListeners !== false) {
-            try {
-              // 已存值本来就在 Preferences 里，不用再写一遍
-              await setMode(mode, { persist: false })
-            } catch (e: any) {
-              pushLog(`切换到已存检测模式失败: ${e.message}`)
-            }
-          }
-          emit()
-        }
-      }
-    } catch (e: any) {
-      pushLog(`读取已存检测模式失败（${e.message}），继续用默认 ${MODE_LABEL[mode]}`)
-    }
+    // 移动端只走 IM 推送：不再读取 / 切换已存检测模式（Preferences 里的旧值原样留着）
   } catch (e: any) {
     // 最后一道防线：网络段任何未预料的异常都不应炸掉启动流程
     pushLog(`网络段异常（不影响首页）: ${e.message}`)

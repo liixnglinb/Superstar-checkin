@@ -1,0 +1,30 @@
+/**
+ * 系统栏跟随主题（状态栏 + 导航栏）。
+ *
+ * Android 上 Capacitor 把 WebView 用 margin 挤在系统栏之间，系统栏后面露的是窗口背景，
+ * 而窗口背景跟着「系统」深浅色走——用户在设置里手动选了深色、系统还是浅色时，
+ * 顶栏和底栏就会各有一条白边（2026-12-08 用户截图反馈）。
+ * 这里在每次主题变化时把两个系统栏与窗口背景刷成当前主题的画布色。
+ *
+ * 插件实现见 android/.../SystemBarsPlugin.java；非原生环境（浏览器预览）静默跳过。
+ */
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+interface SystemBarsPlugin {
+  setStyle(options: { background: string; darkIcons: boolean }): Promise<void>
+}
+
+const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
+
+/** 与 styles.css 的 --bg-canvas 保持一致 */
+export const CANVAS_LIGHT = '#F4F6FB'
+export const CANVAS_DARK = '#090B10'
+
+export function applySystemBars(theme: 'light' | 'dark'): void {
+  if (!Capacitor.isNativePlatform()) return
+  const background = theme === 'dark' ? CANVAS_DARK : CANVAS_LIGHT
+  // 浅色画布配深色图标；深色画布配浅色图标
+  void SystemBars.setStyle({ background, darkIcons: theme === 'light' }).catch(() => {
+    /* 插件不可用（iOS / 旧包）时静默跳过：系统栏颜色只是外观，不影响功能 */
+  })
+}

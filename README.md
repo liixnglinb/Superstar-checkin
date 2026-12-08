@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.1) |
-| 🤖 安卓 | [**SuperstarCheckin-3.16.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.16.1-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.0) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.0-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,22 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.0（2026-12-08，IM 修复 + 移动端重构）
+
+当前最新正式版，发布页：[v3.17.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.0)。
+
+- **修复「IM 未联通」**：不再把 `conn.open()` 调用成功误判为连接成功，改为等 `onOpened` 并加 15 秒握手看门狗；任何握手错误都能触发重连，不再卡在「未连接」。
+- **补上 `atype 74` 签到**：官方 APK 协议确认 74 也是签到活动，此前只认 `atype 2`，真实课堂会漏签。
+- **多账号 IM 并行**：每个账号一条独立环信长连接，不再共用全局 `WebIM.conn` 互相覆盖；收到活动后逐账号读详情，只给看得到的账号签到，避免无效提交与通知刷屏。
+- **移动端重做**：Google/Material 风格，首页一屏收纳；底部悬浮胶囊导航；新增「我的」页展示已登录账号；设置全部移到右上角菜单，带分组白卡与滑入动效；主题切换淡入淡出。
+- **扫码改为微信式**：点击扫码直接全屏取景自动识别，相册降为次要入口，去掉原来的三个按钮。
+- **深色模式系统栏**：补原生插件让状态栏 / 导航栏 / 窗口背景跟随应用主题，解决上下白边；补齐相机、定位、通知权限。
+- **诊断可见**：设置页直接展示每个账号的 IM 连接状态与失败原因，便于定位真机问题。
+- 仍待真机验证：真实账号 IM 是否连上、扫码取景对焦与识别速度、深色系统栏实际效果。
+
 ### v3.15.2（2026-12-07，移动端重设计）
 
-当前最新正式版，发布页：[v3.16.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.1)。
+发布页：[v3.16.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.16.1)。
 
 - **移动端全部重设计**：首页 / 课程 / 扫码 / 我的四页重做——首页状态 Hero + 今日时间轴、课程页分组课程卡、扫码页扫码台、「我的」页 iOS 分组列表，深浅主题三档、底部弹层。
 - **安全模式只留一条常驻横幅**：点横幅可跳转到「我的」→ 诊断组查看详情，不再弹 transient Toast。

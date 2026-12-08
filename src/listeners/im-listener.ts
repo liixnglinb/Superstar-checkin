@@ -58,6 +58,68 @@ export function detectPlatformDownPage(html: string): boolean {
 }
 
 /**
+ * 判断一条 IM 课程活动消息是否为签到（纯函数，可单元测试）。
+ *
+ * 判定规则（与 src/index.ts 的 onMessage 回调、mobile/src/engine.ts 共用）：
+ * - `atype === 2`：签到；
+ * - `atype === 74`：签到。2026-12-08 反编译核对（docs/IM-PROTOCOL.md §5.1）：
+ *   官方 App 包的字符串表含 `atype` / `att_chat_course` / `atypeName`；同类开源项目
+ *   aquamarine5/ChaoxingSignFaker 的 parseIMSignActivityInfo（公开代码）把 atype 2 与 74
+ *   一并当作签到处理。官方 App 的 dex 经 Bangcle 加壳，74 的 App 代码级确认仍待真实课堂
+ *   出现 74 消息时最终验证；在此之前按「74 是签到」处理——漏签到的代价远大于误判
+ *   （误判的活动仍会进统一签到处理，由服务端 preSign 返回的类型决定实际行为）。
+ * - `atype === 0`：启发式——pcUrl / url 含 `sign`，或 logo 含 `qd3.png`，或 title 含“签到”。
+ * 其余 atype 一律不是签到。
+ */
+export function isImCheckinActivity(att: {
+  atype: number
+  atypeName?: string
+  pcUrl?: string
+  url?: string
+  logo?: string
+  title?: string
+}): boolean {
+  if (!att) return false
+  if (att.atype === 2 || att.atype === 74) return true
+  if (att.atype === 0) {
+    return !!(
+      att.pcUrl?.toLowerCase().includes('sign') ||
+      att.url?.toLowerCase().includes('sign') ||
+      att.logo?.toLowerCase().includes('qd3.png') ||
+      att.title?.includes('签到')
+    )
+  }
+  return false
+}
+
+/** IM 通道诊断事件（供界面与启动诊断日志定位「IM 未连接」的真实原因）。 */
+export interface ImDiagnostic {
+  /** 机器可读的事件码 */
+  code:
+    | 'token-ok'
+    | 'no-password'
+    | 'token-rejected'
+    | 'token-error'
+    | 'open-called'
+    | 'opened'
+    | 'closed'
+    | 'error'
+    | 'handshake-timeout'
+    | 'reconnect'
+  /** 面向用户的一句话原因（不含任何凭据） */
+  message: string
+  at: number
+}
+
+/**
+ * 握手看门狗超时：`conn.open()` 是异步的，调用返回不代表连上了。
+ * 若超时内没收到 `onOpened`，判定本次握手失败并重连——否则连接会永远停在
+ * 「已调用 open 但从未连上」的静默状态（2026-12-08 手机端「IM 未连接」的
+ * 直接成因：没有任何回调会触发重连）。
+ */
+const HANDSHAKE_TIMEOUT_MS = 15000
+
+/**
  * 环信 IM 监听器
  *
  * Token 来源（2026-12-06 重构）：不再抓取已下线的 https://im.chaoxing.com/webim/me
@@ -75,22 +137,35 @@ export function detectPlatformDownPage(html: string): boolean {
 export class ImListener {
   private cookie = ''
   private uid = 0
-  /** 取主账号 IM 加密口令的回调（启动时从 userLogin4Uname.do 拉取，内存保存）。 */
+  /** 取本账号 IM 加密口令的回调（启动时从 userLogin4Uname.do 拉取，内存保存）。 */
   private getImPassword: (() => string | null | undefined) | null = null
   private handler: MessageHandler | null = null
   private connected = false
   private reconnectTimer: NodeJS.Timeout | null = null
   private refreshTimer: NodeJS.Timeout | null = null
+  /** 握手看门狗：conn.open() 之后等 onOpened，超时判失败并重连 */
+  private handshakeTimer: NodeJS.Timeout | null = null
   private reconnectAttempt = 0
   private reconnectFailCount = 0
-  /** 平台侧是否明确未开放（如 /webim/me 返回「系统维护中」）。
+  /** 平台侧是否明确未开放（口令拿不到 / token 被拒）。
    *  为 true 时所有重连路径（含环信握手失败触发的 onError）都走低频探测，不再高频重试。 */
   private platformDown = false
   /** 平台侧确认未开放的起始时间（毫秒时间戳），供界面展示「IM 已离线 X 小时」 */
   private platformDownSince: number | null = null
   private tokenRefreshMs: number
+  /**
+   * 本监听器自己的连接实例。
+   * 以前直接写在 `window.WebIM.conn` 上——多账号同时监听时后创建的会覆盖先创建的，
+   * 先创建的监听器在 onError 里 `WebIM.conn.close()` 就会关掉别人的连接。
+   * SDK 内部不引用全局 `WebIM.conn`（已核对 vendor 源码），每个监听器持有自己的实例是安全的。
+   */
+  private conn: any = null
+  /** 最近一次诊断事件（界面展示「为什么没连上」用） */
+  private lastDiag: ImDiagnostic | null = null
   /** 连接状态回调（看门狗用） */
   onStatusChange: ((connected: boolean) => void) | null = null
+  /** 诊断回调（界面 / 启动诊断日志用；只带原因，不带任何凭据） */
+  onDiagnostic: ((d: ImDiagnostic) => void) | null = null
 
   constructor(tokenRefreshMs = 20 * 60 * 1000) {
     this.tokenRefreshMs = tokenRefreshMs
@@ -125,6 +200,63 @@ export class ImListener {
     this.platformDownSince = null
   }
 
+  /** 记一条诊断（界面与启动诊断日志共用；message 里绝不包含凭据） */
+  private diag(code: ImDiagnostic['code'], message: string): void {
+    const d: ImDiagnostic = { code, message, at: Date.now() }
+    this.lastDiag = d
+    try {
+      this.onDiagnostic?.(d)
+    } catch {
+      /* 诊断回调抛错不能影响连接本身 */
+    }
+  }
+
+  /** 最近一次诊断事件；从未连接过时为 null */
+  getLastDiagnostic(): ImDiagnostic | null {
+    return this.lastDiag
+  }
+
+  /** 等握手结果：连上返回 true，超时返回 false（不抛错，供调用方决定怎么提示） */
+  waitUntilOpen(timeoutMs = HANDSHAKE_TIMEOUT_MS): Promise<boolean> {
+    if (this.connected) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const started = Date.now()
+      const timer = setInterval(() => {
+        if (this.connected) {
+          clearInterval(timer)
+          resolve(true)
+        } else if (Date.now() - started >= timeoutMs) {
+          clearInterval(timer)
+          resolve(false)
+        }
+      }, 250)
+    })
+  }
+
+  private clearHandshakeWatchdog(): void {
+    if (this.handshakeTimer) {
+      clearTimeout(this.handshakeTimer)
+      this.handshakeTimer = null
+    }
+  }
+
+  /** open 之后挂看门狗：超时还没 onOpened 就判失败并重连（否则会永远静默停在「未连接」） */
+  private armHandshakeWatchdog(): void {
+    this.clearHandshakeWatchdog()
+    this.handshakeTimer = setTimeout(() => {
+      this.handshakeTimer = null
+      if (this.connected) return
+      this.diag('handshake-timeout', `握手超时：${Math.round(HANDSHAKE_TIMEOUT_MS / 1000)} 秒内没有收到环信「连接成功」回调`)
+      logger.warn('IM 握手超时，判定本次连接失败并重连')
+      try {
+        this.conn?.close()
+      } catch {
+        /* SDK 内部状态异常时 close 可能抛错，忽略 */
+      }
+      this.scheduleReconnect(3000)
+    }, HANDSHAKE_TIMEOUT_MS)
+  }
+
   private setupWebIM() {
     const W: any = window as any
 
@@ -147,7 +279,7 @@ export class ImListener {
       delivery: false,
     }
 
-    W.WebIM.conn = new W.WebIM.connection({
+    this.conn = new W.WebIM.connection({
       appKey: W.WebIM.config.appkey,
       isHttpDNS: W.WebIM.config.isHttpDNS,
       isMultiLoginSessions: W.WebIM.config.isMultiLoginSessions,
@@ -162,19 +294,25 @@ export class ImListener {
       delivery: W.WebIM.config.delivery,
       isDebug: W.WebIM.config.isDebug,
     })
+    // 兼容旧调用方（个别 SDK 辅助函数会读全局 conn）；每个监听器仍然用 this.conn 操作自己的连接
+    W.WebIM.conn = this.conn
 
-    W.WebIM.conn.listen({
+    this.conn.listen({
       onOpened: () => {
+        this.clearHandshakeWatchdog()
         this.connected = true
         this.reconnectAttempt = 0
         this.reconnectFailCount = 0
         this.clearPlatformDown()
         logger.success('IM 协议连接成功')
+        this.diag('opened', '已连接')
         this.onStatusChange?.(true)
       },
       onClosed: () => {
+        this.clearHandshakeWatchdog()
         this.connected = false
         logger.warn('IM 协议连接关闭，准备重连')
+        this.diag('closed', '连接被关闭，正在重连')
         this.onStatusChange?.(false)
         this.scheduleReconnect()
       },
@@ -196,15 +334,27 @@ export class ImListener {
       onOffline: () => logger.warn('IM 下线'),
       onError: async (message: any) => {
         logger.warn('IM 协议错误', message)
+        this.clearHandshakeWatchdog()
         // 任何错误都先标记断开，保证看门狗状态一致
         this.connected = false
         this.onStatusChange?.(false)
-        if (message.type === 40) {
+        const type = Number(message?.type)
+        const detail = String(message?.msg || message?.data?.message || message?.data || '').slice(0, 120)
+        this.diag('error', `环信报错（type=${Number.isFinite(type) ? type : '未知'}）${detail ? `：${detail}` : ''}`)
+        if (type === 40) {
           // 身份验证失败：重新获取 token 并重连
-          W.WebIM.conn.close()
+          try {
+            this.conn?.close()
+          } catch {
+            /* ignore */
+          }
           logger.warn('IM 身份验证失败，重新获取 token 并重连...')
           this.scheduleReconnect(2000)
+          return
         }
+        // 旧实现只对 type 40 重连，其它错误一律放任不管——连接会永远停在「未连接」。
+        // 现在所有错误都走退避重连（平台确认不可用时自动降为低频探测）。
+        this.scheduleReconnect(5000)
       },
       onBlacklistUpdate: () => {},
     })
@@ -233,13 +383,15 @@ export class ImListener {
   /** 重新拉取 IM token 并打开连接 */
   private async openWithFreshToken(): Promise<void> {
     const token = await this.fetchToken()
-    const W: any = window as any
-    W.WebIM.conn.open({
+    this.diag('token-ok', '已换取环信 token，正在建立长连接')
+    this.conn.open({
       apiUrl: EASEMOB.API_URL,
       user: this.uid,
       accessToken: token,
       appKey: EASEMOB.APP_KEY,
     })
+    // conn.open 是异步的：调用返回 ≠ 连上。挂看门狗，超时没 onOpened 就判失败重连。
+    this.armHandshakeWatchdog()
   }
 
   /** 断线后按退避间隔重连，避免雪崩。
@@ -321,6 +473,7 @@ export class ImListener {
     if (!imPassword) {
       this.platformDown = true
       if (this.platformDownSince === null) this.platformDownSince = Date.now()
+      this.diag('no-password', '学习通没有下发 IM 口令（重新登录一次账号即可恢复）')
       const err: any = new Error('未拿到 IM 加密口令（需登录后从 userLogin4Uname.do 拉取），IM 暂不可用')
       err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
       throw err
@@ -333,10 +486,12 @@ export class ImListener {
       if (e?.message?.includes('被拒') || e?.message?.includes('解密失败')) {
         this.platformDown = true
         if (this.platformDownSince === null) this.platformDownSince = Date.now()
+        this.diag('token-rejected', `环信拒绝了这个账号的 token：${e.message}`)
         const err: any = new Error(e.message)
         err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
         throw err
       }
+      this.diag('token-error', `换取环信 token 失败：${e?.message || '未知错误'}`)
       throw e
     }
   }
@@ -344,7 +499,15 @@ export class ImListener {
   dispose() {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.refreshTimer) clearInterval(this.refreshTimer)
+    this.clearHandshakeWatchdog()
     this.reconnectTimer = null
     this.refreshTimer = null
+    try {
+      this.conn?.close()
+    } catch {
+      /* SDK 内部状态异常时 close 可能抛错，忽略 */
+    }
+    this.conn = null
+    this.connected = false
   }
 }

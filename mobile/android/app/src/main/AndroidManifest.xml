@@ -38,4 +38,17 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 扫码签到：应用内取景框（WebView getUserMedia）需要相机权限 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 位置签到 / 地图选点 / 「用本机 GPS 填充」需要定位权限 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android 13+ 发通知必须显式申请；否则签到成功 / 失败提醒一条都发不出来 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 扫码成功时的一次轻震动 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- 相机与定位都声明为「非必需」：没有硬件的设备照样能装（平板 / 模拟器） -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 </manifest>

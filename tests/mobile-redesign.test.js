@@ -67,19 +67,31 @@ test('重设计：靛蓝 token 与课程配色', () => {
     assert.ok(out.css.toLowerCase().includes(c), `styles.css 缺少色值 ${c}`)
   }
   assert.ok(out.js.includes('--course-c'), 'bundle 里没有课程色变量 --course-c')
-  assert.ok(out.js.includes('data-countdown'), 'bundle 里没有下一节课倒计时 data-countdown')
-  assert.ok(out.js.includes('今日课表'), 'bundle 里没有「今日课表」')
-  assert.ok(out.js.includes('今天没课'), 'bundle 里没有「今天没课」空状态')
-  assert.ok(out.js.includes('分钟后开始'), 'bundle 里没有带单位的倒计时文案「分钟后开始」')
-  assert.ok(out.js.includes('本地记录'), 'bundle 里没有「本地记录」说明（本地记录与官方结果要区分）')
+  // 2026-12-08：课程页只留课程列表，「今日课表」整块删掉（用户明确要求）
+  for (const gone of ['今日课表', '今天没课', 'data-countdown', '分钟后开始', '编辑课表']) {
+    assert.ok(!out.js.includes(gone), `bundle 里还残留「${gone}」（今日课表应已删除）`)
+  }
   assert.ok(out.js.includes('查看运行日志'), 'bundle 里没有归入诊断的「查看运行日志」')
-  // 签到优先：首页两大签到入口在壳里，监听状态与手动检测在 bundle 里
-  for (const s of ['位置签到', '扫码 / 签到码', '立即检测待签任务']) {
+  // 签到优先：首页两大签到入口在壳里，监听状态在 bundle 里
+  for (const s of ['位置签到', '扫码签到']) {
     assert.ok(out.html.includes(s), `index.html 缺少签到页关键入口：${s}`)
   }
-  for (const s of ['IM 实时监听中', '立即检测待签任务', 'scanOnce']) {
+  for (const s of ['正在守护签到', '收不到签到推送']) {
     assert.ok(out.js.includes(s), `bundle 里缺少签到页关键逻辑：${s}`)
   }
+  // 扫码：全屏取景框 + 自动识别（微信式），不再是三个按钮
+  assert.ok(out.js.includes('getUserMedia'), 'bundle 里没有实时取景（getUserMedia）')
+  assert.ok(out.js.includes('scan-confirm'), 'bundle 里没有识别成功后的确认卡')
+  assert.ok(!out.js.includes('收起扫码台'), 'bundle 里还有「收起扫码台」（旧的三按钮扫码台应已删除）')
+  // 添加账号：居中对话框 + 密码显隐
+  assert.ok(out.js.includes('btn-pass-toggle'), 'bundle 里没有密码显隐切换')
+  assert.ok(out.css.includes('.dialog'), 'styles.css 没有居中对话框 .dialog')
+  // 只走 IM 推送：不轮询、不课表触发，也没有「立即检测待签任务」
+  assert.ok(!out.html.includes('立即检测待签任务'), 'index.html 还有「立即检测待签任务」按钮')
+  assert.ok(!out.js.includes('立即检测待签任务'), 'bundle 里还有「立即检测待签任务」')
+  assert.ok(!out.js.includes('PollListener'), 'bundle 里还打包了轮询监听器（移动端应只走 IM）')
+  assert.ok(!out.js.includes('scanOnce'), 'bundle 里还有手动扫描入口')
+  assert.ok(out.js.includes('检测方式：IM 推送'), 'bundle 里没有 IM-only 的启动日志')
   // 普通签到与拍照签到已彻底去掉：界面与包里都不许再有入口或引导
   assert.ok(!out.html.includes('拍照签到'), 'index.html 还有拍照签到入口')
   assert.ok(!out.html.includes('普通 / 扫码 / 签到码'), 'index.html 还有普通签到入口')
@@ -89,6 +101,27 @@ test('重设计：靛蓝 token 与课程配色', () => {
   assert.ok(out.js.includes('是普通签到，本应用不处理'), 'bundle 里没有普通签到拦截逻辑')
   assert.ok(out.js.includes('是拍照/手势签到，本应用不处理'), 'bundle 里没有拍照/手势签到拦截逻辑')
   assert.ok(!out.js.includes('立即扫描'), 'bundle 里还有「立即扫描」（应用内自动签到流程没拆掉）')
+})
+
+test('位置预设：全屏地图选点（对齐微信「发送位置」）', () => {
+  // 两个表单（课程预设 / 常用位置）都有打开选点器的入口
+  assert.ok(out.js.includes('data-loc-pick'), 'bundle 里没有「打开地图选点」入口')
+  assert.ok(out.js.includes('openLocationPicker'), 'bundle 里没有全屏选点器')
+  // 全屏骨架：顶部取消 / 完成、中心图钉、底部搜索与列表
+  for (const s of ['lp-cancel', 'lp-done', 'lp-pin', 'lp-search', 'lp-list', 'lp-device-dot']) {
+    assert.ok(out.js.includes(s), `bundle 里缺少全屏选点器的 ${s}`)
+  }
+  // 深色底图 + 搜索/反查数据源
+  assert.ok(out.js.includes('World_Dark_Gray_Base'), 'bundle 里没有深色地图瓦片源')
+  assert.ok(!out.js.includes('basemaps.cartocdn.com'), 'bundle 里还在用 CARTO（现在返回 API KEY REQUIRED 占位图）')
+  assert.ok(out.js.includes('nominatim.openstreetmap.org'), 'bundle 里没有地点搜索服务')
+  // 经纬度输入框收进「备用」折叠里，选点 / GPS 会写回它们
+  assert.ok(out.js.includes('手动输入经纬度（备用）'), 'bundle 里没有手动输入的备用入口')
+  // 旧的内嵌小地图已彻底移除
+  assert.ok(!out.js.includes('createMapPicker'), 'bundle 里还有旧的内嵌小地图 createMapPicker')
+  assert.ok(out.css.includes('.lp-pin'), 'styles.css 没有全屏选点器的图钉样式')
+  assert.ok(out.css.includes('.lp-sheet'), 'styles.css 没有全屏选点器的底部面板样式')
+  assert.ok(!out.css.includes('.map-picker'), 'styles.css 还有旧内嵌地图样式')
 })
 
 test('回归：登录态缺失与通知刷屏（2026-12-07 手机通知栏被「签到异常」刷屏）', () => {
@@ -108,12 +141,14 @@ test('重设计：带连字符的 data-* 属性必须用 getAttribute 读（data
   // （dataset 只认驼峰名 delLoc），导致 beta.4 的删除账号/位置、预设编辑、
   // 扫码选账号全部静默失效。属性名本身是契约不能改，改的是读取方式。
   // 注意：esbuild 打包后字符串统一用双引号，所以断言里也用双引号形式
-  for (const a of ['data-theme-val', 'data-course-day', 'data-course-detail', 'data-preset-edit', 'data-del-acc', 'data-del-loc', 'data-qr-acc']) {
+  // 2026-12-08：今日课表与扫码台已删，data-course-day / data-qr-acc 随之消失；
+  // 扫码选账号改在 scanner.ts 里用 data-acc（同样走 getAttribute）。
+  for (const a of ['data-theme-val', 'data-course-detail', 'data-preset-edit', 'data-del-acc', 'data-del-loc', 'data-acc']) {
     assert.ok(out.js.includes(`getAttribute("${a}")`), `bundle 里没有 getAttribute("${a}")`)
     assert.ok(!out.js.includes(`dataset["${a}"]`), `bundle 里还有 dataset["${a}"]（浏览器里读出来是 undefined）`)
   }
-  // 单字属性用 dataset 没问题，不动它们（esbuild 输出双引号）
-  assert.ok(out.js.includes('dataset["watch"]'), 'bundle 里找不到 dataset["watch"]')
+  // 单字属性也统一走 getAttribute（2026-12-08 起不再混用 dataset，避免以后再踩坑）
+  assert.ok(out.js.includes('getAttribute("data-watch")'), 'bundle 里找不到 getAttribute("data-watch")')
 })
 
 test('重设计：Tab 与页眉（签到/课程课表/我的，3 栏 + 监听状态胶囊）', () => {
@@ -124,10 +159,14 @@ test('重设计：Tab 与页眉（签到/课程课表/我的，3 栏 + 监听状
   assert.ok(out.html.includes('id="engineStatusPill"'), 'index.html 没有 #engineStatusPill 监听状态胶囊')
   assert.ok(out.js.includes('bindMobileShellNavigation'), 'bundle 里没有接入 bindMobileShellNavigation')
   // 版本与 D1–D5 启动修复原样保留
-  assert.ok(out.js.includes('3.16.1'), 'APP_VERSION 不是 3.16.1')
+  assert.ok(out.js.includes('3.17.0'), 'APP_VERSION 不是 3.17.0')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
   // 安全模式跳转落点、表单行内报错、长课程名不撑破布局
-  assert.ok(out.js.includes('group-diag'), 'bundle 里没有安全模式跳转落点 #group-diag')
+  // 2026-12-08：诊断搬进右上角三个杠的设置页（折叠分组），不再是页内锚点
+  assert.ok(out.js.includes('data-set-section'), 'bundle 里没有设置页的折叠分组（data-set-section）')
+  assert.ok(out.js.includes('openSettings'), 'bundle 里没有打开设置页的入口')
+  assert.ok(out.html.includes('btnOpenSettings'), 'index.html 没有右上角三个杠设置入口')
+  assert.ok(out.js.includes('btn-safe-diag'), 'bundle 里没有安全模式提示条的跳转')
   assert.ok(out.css.includes('.form-err'), 'styles.css 没有表单行内报错 .form-err')
   assert.ok(
     out.css.includes('.course-body {') && out.css.includes('min-width: 0'),
