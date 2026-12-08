@@ -52,7 +52,7 @@ jobs:
         id: ver
         run: |
           CODE=$(node -p "require('./mobile/version.json').versionCode")
-          NAME=$(node -p "require('./mobile/src/version.ts').match(/'([^']+)'/)[1]")
+          NAME=$(node -p "require('fs').readFileSync('mobile/src/version.ts','utf8').match(/'([^']+)'/)[1]")
           echo "versionCode=$CODE versionName=$NAME"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
