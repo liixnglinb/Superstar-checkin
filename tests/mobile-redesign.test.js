@@ -159,7 +159,7 @@ test('重设计：Tab 与页眉（签到/课程/我的，3 栏 + 监听状态胶
   assert.ok(out.html.includes('id="engineStatusPill"'), 'index.html 没有 #engineStatusPill 监听状态胶囊')
   assert.ok(out.js.includes('bindMobileShellNavigation'), 'bundle 里没有接入 bindMobileShellNavigation')
   // 版本与 D1–D5 启动修复原样保留
-  assert.ok(out.js.includes('3.18.0'), 'APP_VERSION 不是 3.18.0')
+  assert.ok(out.js.includes('3.18.1'), 'APP_VERSION 不是 3.18.1')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
   // 安全模式跳转落点、表单行内报错、长课程名不撑破布局
   // 2026-12-08：诊断搬进右上角三个杠的设置页（折叠分组），不再是页内锚点

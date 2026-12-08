@@ -1008,9 +1008,15 @@ let updateDownload: { id: number; path: string; url: string } | null = null
 let updateDownloading = false
 
 /** 弹窗还在就刷新文案（弹窗按 title|msg 判重，改 msg 才会重绘） */
-function refreshUpdateDialog(dlg: NonNullable<ModalState>, msg: string, confirmLabel?: string): void {
+function refreshUpdateDialog(
+  dlg: NonNullable<ModalState>,
+  msg: string,
+  confirmLabel?: string,
+  confirmDisabled?: boolean,
+): void {
   dlg.msg = msg
   if (confirmLabel) dlg.confirmLabel = confirmLabel
+  if (confirmDisabled !== undefined) dlg.confirmDisabled = confirmDisabled
   if (modalState === dlg) {
     modalState = { ...dlg }
     renderSheet()
@@ -1033,6 +1039,10 @@ function formatEta(sec: number): string {
 async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: string): Promise<void> {
   if (updateDownloading) return
   updateDownloading = true
+  // 点了「立即更新」必须立刻有反馈：按钮禁用 + 弹窗原地显示状态 + 一条提示。
+  // （以前点完弹窗直接关掉，下载在后台跑，界面上什么都不显示，用户以为没反应。）
+  refreshUpdateDialog(dlg, `${base}\n\n正在准备下载…\n下载在后台进行，通知栏也能看进度。`, '下载中…', true)
+  toast('已开始下载，可在通知栏查看进度')
   try {
     if (!updateDownload || updateDownload.url !== url) {
       const r = await startInAppDownload(url, fileNameFromUrl(url))
@@ -1062,6 +1072,7 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
         dlg,
         `${base}\n\n正在应用内下载 ${pct}%${etaLine}\n${formatBytes(p.downloaded)} / ${formatBytes(p.total)}\n\n下载在后台进行，通知栏也能看进度。`,
         '下载中…',
+        true,
       )
       await sleep(500)
     }
@@ -1072,13 +1083,27 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
         dlg,
         `${base}\n\n安装包已下载完成。\n系统要求先允许「安装未知应用」：请在刚打开的设置页里打开开关，回来再点一次「立即安装」。`,
         '立即安装',
+        false,
       )
       return
     }
-    refreshUpdateDialog(dlg, `${base}\n\n安装包已下载完成，系统安装器已拉起。\n如果没看到安装界面，请再点一次「立即安装」。`, '立即安装')
+    refreshUpdateDialog(
+      dlg,
+      `${base}\n\n安装包已下载完成，系统安装器已拉起。\n如果没看到安装界面，请再点一次「立即安装」。`,
+      '立即安装',
+      false,
+    )
   } catch (e: any) {
     updateDownload = null
-    toast(`应用内下载失败（${e?.message || '未知错误'}），改用浏览器下载`)
+    const why = e?.message || '未知错误'
+    // 失败也要说清楚：弹窗写明原因与下一步，同时自动用浏览器兜底
+    refreshUpdateDialog(
+      dlg,
+      `${base}\n\n应用内下载失败（${why}）。\n已自动改用浏览器下载：下载完成后请手动安装。\n也可以点「重试下载」再试一次。`,
+      '重试下载',
+      false,
+    )
+    toast(`应用内下载失败（${why}），已改用浏览器下载`)
     void openExternal(url)
   } finally {
     updateDownloading = false
@@ -1110,9 +1135,14 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
       confirmLabel: asset ? '正在测速' : '前往下载',
       confirmDisabled: !!asset,
       danger: false,
+      // 应用内下载要在弹窗里原地显示进度，不能点完就关
+      keepOpen: inApp,
       onConfirm: () => {
         if (inApp) void runInAppUpdate(target, dlg, versionBlock)
-        else void openExternal(target)
+        else {
+          toast('已在浏览器打开下载页，下载完成后请手动安装')
+          void openExternal(target)
+        }
       },
     }
     openConfirm(dlg)
@@ -1738,8 +1768,10 @@ type ModalState = {
   onConfirm: () => void | Promise<void>
   /** false = 确认按钮用主色（更新这类「推荐动作」），缺省用危险色 */
   danger?: boolean
-  /** true = 确认按钮禁用（更新弹窗测速期间用） */
+  /** true = 确认按钮禁用（更新弹窗测速 / 下载期间用） */
   confirmDisabled?: boolean
+  /** true = 点确认后不关弹窗（更新弹窗要原地显示下载进度与安装引导） */
+  keepOpen?: boolean
 } | null
 let sheetState: SheetState | null = null
 let modalState: ModalState = null
@@ -2340,7 +2372,8 @@ function bindModal(): void {
   root.querySelectorAll('[data-modal-cancel]').forEach((b) => b.addEventListener('click', () => closeModal()))
   root.querySelectorAll('[data-modal-confirm]').forEach((b) => {
     b.addEventListener('click', () => {
-      closeModal()
+      // keepOpen 的弹窗（更新）自己管关闭：下载进度、安装引导都要原地显示
+      if (!m.keepOpen) closeModal()
       void m.onConfirm()
     })
   })
