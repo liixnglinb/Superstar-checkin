@@ -13,15 +13,16 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 阶段 0 验证：不用任何环信 SDK，只用 REST + 自己解 protobuf，验证「班级群签到」链路在原生端可行。
+ * 阶段 0 验证：IM 链路（REST 部分）。
  *
- * 链路（与 src/providers/im-token.ts、src/providers/im-groups.ts 完全一致）：
  *   ① 带 Cookie 调 userLogin4Uname.do → 拿 uid 与 IM 口令（DES 密文或原文）
  *   ② POST 环信 token 接口换 access_token
- *   ③ GET joined_chatgroups 枚举群
- *   ④ POST messageroaming 拉群漫游消息（Base64 protobuf），解出 attachment 里的签到活动
+ *   ③ GET joined_chatgroups 枚举班级群
+ *   ④ POST messageroaming 拉漫游消息（Base64 protobuf），解出 attachment 里的签到活动
+ *      · 班级群队列：groupId@conference.easemob.com
+ *      · 课程单聊队列：chatid@easemob.com（chatid 取自课程列表）
  *
- * 日志里绝不出现口令、token、Cookie、密钥。
+ * 长连接实时推送见 [EmSdkSpike]（环信 Android SDK）。日志里绝不出现口令、token、Cookie、密钥。
  */
 object ImSpike {
 
@@ -30,13 +31,16 @@ object ImSpike {
     private const val UA_EASEMOB = "Easemob-SDK(Android) 4.9.0.1"
     private const val USER_INFO = "https://sso.chaoxing.com/apis/login/userLogin4Uname.do"
     private const val TOKEN_URL = "https://a1-vip6.easemob.com/cx-dev/cxstudy/token"
+    private const val COURSE_LIST = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata"
     private const val IM_DES_KEY = "SL2(M/eD"
-    private const val MAX_GROUPS = 3
+    private const val MAX_QUEUES = 3
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+
+    data class ImSession(val uid: Long, val token: String)
 
     /** 口令来源：des = 解密得到；raw = 服务端下发的原文 */
     data class ResolvedPassword(val password: String, val source: String)
@@ -76,116 +80,168 @@ object ImSpike {
         return false
     }
 
-    suspend fun run(account: LegacyData.Account, log: (String) -> Unit) = withContext(Dispatchers.IO) {
+    /** ① + ②：拿 uid 与环信 access_token；失败返回 null（原因写进日志） */
+    suspend fun fetchSession(account: LegacyData.Account, log: (String) -> Unit): ImSession? =
+        withContext(Dispatchers.IO) {
+            try {
+                log("① 取用户信息（带旧版 Cookie）")
+                val info = getJson(USER_INFO) { b -> b.header("Cookie", account.cookie).header("User-Agent", UA_PC) }
+                    ?: run { log("用户信息接口没返回"); return@withContext null }
+                if (info.optInt("result", 0) != 1) {
+                    log("Cookie 已失效（result=${info.optInt("result", 0)}），需要重新登录")
+                    return@withContext null
+                }
+                val msg = info.optJSONObject("msg") ?: run { log("用户信息里没有 msg"); return@withContext null }
+                val uid = msg.optLong("uid", account.uid)
+                val imPassword = msg.optJSONObject("accountInfo")
+                    ?.optJSONObject("imAccount")?.optString("password", "").orEmpty()
+                log("uid=$uid，IM 口令长度=${imPassword.length}")
+                if (imPassword.isEmpty()) {
+                    log("没有下发 IM 口令，链路到此为止")
+                    return@withContext null
+                }
+
+                log("② 换环信 access_token")
+                val resolved = resolveImPassword(imPassword)
+                log("口令来源=${resolved.source}")
+                val tokenBody = JSONObject()
+                    .put("grant_type", "password")
+                    .put("username", uid.toString())
+                    .put("password", resolved.password)
+                    .toString()
+                val tokenResp = postJson(TOKEN_URL, tokenBody, "application/json") { b ->
+                    b.header("User-Agent", UA_EASEMOB)
+                } ?: run { log("token 接口没返回"); return@withContext null }
+                val token = tokenResp.optString("access_token", "")
+                if (token.isEmpty()) {
+                    log("token 接口没给 access_token")
+                    return@withContext null
+                }
+                log("token 换取成功")
+                ImSession(uid, token)
+            } catch (e: Exception) {
+                log("取 token 异常：${e.javaClass.simpleName} ${e.message ?: ""}")
+                null
+            }
+        }
+
+    /** ③ + ④：枚举班级群并拉漫游消息 */
+    suspend fun pollGroups(session: ImSession, log: (String) -> Unit) = withContext(Dispatchers.IO) {
         try {
-            log("① 取用户信息（带旧版 Cookie）")
-            val info = getJson(USER_INFO) { b -> b.header("Cookie", account.cookie).header("User-Agent", UA_PC) }
-                ?: run { log("用户信息接口没返回"); return@withContext }
-            if (info.optInt("result", 0) != 1) {
-                log("Cookie 已失效（result=${info.optInt("result", 0)}），需要重新登录")
-                return@withContext
-            }
-            val msg = info.optJSONObject("msg") ?: run { log("用户信息里没有 msg"); return@withContext }
-            val uid = msg.optLong("uid", account.uid)
-            val imPassword = msg.optJSONObject("accountInfo")
-                ?.optJSONObject("imAccount")?.optString("password", "").orEmpty()
-            log("uid=$uid，IM 口令长度=${imPassword.length}")
-            if (imPassword.isEmpty()) {
-                log("没有下发 IM 口令，链路到此为止")
-                return@withContext
-            }
-
-            log("② 换环信 access_token")
-            val resolved = resolveImPassword(imPassword)
-            log("口令来源=${resolved.source}")
-            val tokenBody = JSONObject()
-                .put("grant_type", "password")
-                .put("username", uid.toString())
-                .put("password", resolved.password)
-                .toString()
-            val tokenResp = postJson(TOKEN_URL, tokenBody, "application/json") { b ->
-                b.header("User-Agent", UA_EASEMOB)
-            } ?: run { log("token 接口没返回"); return@withContext }
-            val token = tokenResp.optString("access_token", "")
-            if (token.isEmpty()) {
-                log("token 接口没给 access_token")
-                return@withContext
-            }
-            log("token 换取成功")
-
             log("③ 枚举已加入的群")
-            val groupsUrl =
-                "https://a1-vip6.easemob.com/cx-dev/cxstudy/users/$uid/joined_chatgroups?detail=true&version=v3&pagenum=1&pagesize=200"
-            val groupsResp = getJson(groupsUrl) { b ->
-                b.header("Authorization", "Bearer $token").header("User-Agent", UA_EASEMOB)
+            val url =
+                "https://a1-vip6.easemob.com/cx-dev/cxstudy/users/${session.uid}/joined_chatgroups?detail=true&version=v3&pagenum=1&pagesize=200"
+            val resp = getJson(url) { b ->
+                b.header("Authorization", "Bearer ${session.token}").header("User-Agent", UA_EASEMOB)
             } ?: run { log("群枚举接口没返回"); return@withContext }
-            val groups = pickArray(groupsResp)
+            val groups = pickArray(resp)
             log("群数量=${groups.length()}")
             if (groups.length() == 0) {
-                log("这个账号没有加入任何群，无法验证漫游消息")
+                log("这个账号没有加入任何群")
                 return@withContext
             }
-
             var checked = 0
             for (i in 0 until groups.length()) {
-                if (checked >= MAX_GROUPS) break
+                if (checked >= MAX_QUEUES) break
                 val g = groups.optJSONObject(i) ?: continue
                 val groupId = g.optString("id", g.optString("groupId", ""))
                 if (groupId.isEmpty()) continue
-                val name = g.optString("name", groupId)
                 checked++
-                log("④ 拉群「$name」的漫游消息")
-                val roamBody = JSONObject()
-                    .put("end", "-1")
-                    .put("queue", "$groupId@conference.easemob.com")
-                    .put("start", "-1")
-                    .toString()
-                val roamResp = postJson(
-                    "https://a1-vip6.easecdn.com/cx-dev/cxstudy/users/$uid/messageroaming",
-                    roamBody,
-                    "text/plain;charset=UTF-8",
-                ) { b ->
-                    b.header("Authorization", "Bearer $token").header("User-Agent", UA_EASEMOB)
-                }
-                if (roamResp == null) {
-                    log("漫游接口没返回")
-                    continue
-                }
-                val msgs = roamResp.optJSONObject("data")?.optJSONArray("msgs") ?: pickArray(roamResp)
-                log("漫游消息条数=${msgs.length()}")
-                var decoded = 0
-                var activities = 0
-                for (j in 0 until msgs.length()) {
-                    val item = msgs.optJSONObject(j) ?: continue
-                    val b64 = pickRoamingMsg(item)
-                    if (b64.isEmpty()) continue
-                    val pair = Proto.decodeRoamingMessage(b64) ?: continue
-                    decoded++
-                    val attachmentJson = Proto.extString(pair.second, "attachment") ?: continue
-                    val att = try { JSONObject(attachmentJson) } catch (_: Exception) { continue }
-                    if (att.optInt("attachmentType", -1) != 15) continue
-                    val course = att.optJSONObject("att_chat_course") ?: att.optJSONObject("att_chat_group")
-                    if (course == null) {
-                        log("附件键=${att.keys().asSequence().toList().joinToString(",")}（没有课程/群附件）")
-                        continue
-                    }
-                    val aid = course.optString("aid", "")
-                    if (aid.isEmpty() || aid == "0") continue
-                    if (!isCheckinActivity(course)) continue
-                    activities++
-                    val info2 = course.optJSONObject("courseInfo")
-                    log(
-                        "发现签到：aid=$aid atype=${course.optInt("atype", -1)} " +
-                            "课程=${info2?.optString("coursename", "") ?: ""} 标题=${course.optString("title", "")}",
-                    )
-                }
-                log("解出消息=$decoded，其中签到活动=$activities")
+                log("④ 拉群「${g.optString("name", groupId)}」的漫游消息")
+                pollQueue(session, "$groupId@conference.easemob.com", log)
             }
-            log("IM 链路验证结束")
         } catch (e: Exception) {
-            log("验证过程异常：${e.javaClass.simpleName} ${e.message ?: ""}")
+            log("群漫游异常：${e.javaClass.simpleName} ${e.message ?: ""}")
         }
     }
+
+    /** 课程单聊：课程列表里每门课的 chatid 当队列拉漫游（课程签到消息走这里） */
+    suspend fun pollCourseChats(account: LegacyData.Account, session: ImSession, log: (String) -> Unit) =
+        withContext(Dispatchers.IO) {
+            try {
+                log("⑤ 取课程列表，找课程聊天 chatid")
+                val resp = getJson("$COURSE_LIST?view=json&rss=1&pageIndex=1&pageSize=100") { b ->
+                    b.header("Cookie", account.cookie).header("User-Agent", UA_PC)
+                } ?: run { log("课程列表接口没返回"); return@withContext }
+                if (resp.optInt("result", 0) != 1) {
+                    log("课程列表失败（result=${resp.optInt("result", 0)}）")
+                    return@withContext
+                }
+                val channels = resp.optJSONArray("channelList") ?: JSONArray()
+                var checked = 0
+                for (i in 0 until channels.length()) {
+                    if (checked >= MAX_QUEUES) break
+                    val content = channels.optJSONObject(i)?.optJSONObject("content") ?: continue
+                    val data = content.optJSONObject("course")?.optJSONArray("data")?.optJSONObject(0) ?: continue
+                    val name = data.optString("name", data.optString("courseName", "未知课程"))
+                    val chatId = firstNonEmpty(
+                        content.optString("chatid", ""),
+                        content.optString("chatId", ""),
+                        content.optString("chat_id", ""),
+                        content.optJSONObject("clazz")?.optString("chatid", "").orEmpty(),
+                        data.optJSONObject("clazz")?.optString("chatid", "").orEmpty(),
+                        data.optString("chatid", ""),
+                        data.optString("chatId", ""),
+                    )
+                    if (chatId.isEmpty()) {
+                        log("课程「$name」没有 chatid，跳过")
+                        continue
+                    }
+                    checked++
+                    log("⑥ 拉课程「$name」的漫游消息（队列 $chatId@easemob.com）")
+                    pollQueue(session, "$chatId@easemob.com", log)
+                }
+                if (checked == 0) log("没有找到带 chatid 的课程")
+            } catch (e: Exception) {
+                log("课程漫游异常：${e.javaClass.simpleName} ${e.message ?: ""}")
+            }
+        }
+
+    private fun pollQueue(session: ImSession, queue: String, log: (String) -> Unit) {
+        val body = JSONObject().put("end", "-1").put("queue", queue).put("start", "-1").toString()
+        val resp = postJson(
+            "https://a1-vip6.easecdn.com/cx-dev/cxstudy/users/${session.uid}/messageroaming",
+            body,
+            "text/plain;charset=UTF-8",
+        ) { b ->
+            b.header("Authorization", "Bearer ${session.token}").header("User-Agent", UA_EASEMOB)
+        }
+        if (resp == null) {
+            log("漫游接口没返回")
+            return
+        }
+        val msgs = resp.optJSONObject("data")?.optJSONArray("msgs") ?: pickArray(resp)
+        log("漫游消息条数=${msgs.length()}")
+        var decoded = 0
+        var activities = 0
+        for (j in 0 until msgs.length()) {
+            val item = msgs.optJSONObject(j) ?: continue
+            val b64 = pickRoamingMsg(item)
+            if (b64.isEmpty()) continue
+            val pair = Proto.decodeRoamingMessage(b64) ?: continue
+            decoded++
+            val attachmentJson = Proto.extString(pair.second, "attachment") ?: continue
+            val att = try { JSONObject(attachmentJson) } catch (_: Exception) { continue }
+            if (att.optInt("attachmentType", -1) != 15) continue
+            val course = att.optJSONObject("att_chat_course") ?: att.optJSONObject("att_chat_group")
+            if (course == null) {
+                log("附件键=${att.keys().asSequence().toList().joinToString(",")}（没有课程/群附件）")
+                continue
+            }
+            val aid = course.optString("aid", "")
+            if (aid.isEmpty() || aid == "0") continue
+            if (!isCheckinActivity(course)) continue
+            activities++
+            val info = course.optJSONObject("courseInfo")
+            log(
+                "发现签到：aid=$aid atype=${course.optInt("atype", -1)} " +
+                    "课程=${info?.optString("coursename", "") ?: ""} 标题=${course.optString("title", "")}",
+            )
+        }
+        log("解出消息=$decoded，其中签到活动=$activities")
+    }
+
+    private fun firstNonEmpty(vararg values: String): String = values.firstOrNull { it.isNotEmpty() }.orEmpty()
 
     private fun pickArray(data: JSONObject): JSONArray {
         if (data.optJSONArray("data") != null) return data.getJSONArray("data")

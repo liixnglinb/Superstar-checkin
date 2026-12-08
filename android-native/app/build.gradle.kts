@@ -69,6 +69,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.yaml:snakeyaml:2.2")
+    // 环信 IM Android SDK（长连接实时推送）；官方仓库域名已不可用，走阿里云镜像
+    implementation("com.hyphenate:hyphenate-chat:3.8.0")
 
     testImplementation("junit:junit:4.13.2")
     // 单元测试里没有 Android 的 org.json，用官方纯 Java 实现顶替

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.liixnglinb.chaoxingcheckin.spike.EmSdkSpike
 import com.liixnglinb.chaoxingcheckin.spike.ImSpike
 import com.liixnglinb.chaoxingcheckin.spike.LegacyData
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +37,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 阶段 0 验证包：只做三件事——读旧版数据、验证 IM（REST + 自解 protobuf）链路、导出诊断。
- * 全程只读，不改旧版任何数据；验证完重新安装正式版即可。
+ * 阶段 0 验证包：只读验证，不改旧版任何数据。
+ *   · 读旧数据：快照文件、账号数、坐标口径、密码密钥能否解开
+ *   · 测 IM 全链路：换 token → 环信 SDK 长连接实时推送 + 班级群漫游 + 课程单聊漫游
+ * 验证完重新安装正式版即可。
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +55,12 @@ fun SpikeApp() {
     val logs = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    val logger: (String) -> Unit = { line -> logs.add(line) }
+
+    // 环信 SDK 只能初始化一次，放在这里；消息监听器会把收到的签到打到界面上
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { EmSdkSpike.init(context, logger) }
+    }
 
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -101,13 +110,23 @@ fun SpikeApp() {
                             if (acc == null) {
                                 logs.add("没有可用账号（先在正式版里登录一次）")
                             } else {
-                                logs.add("—— IM 链路 ——")
-                                ImSpike.run(acc) { line -> logs.add(line) }
+                                logs.add("—— IM 全链路 ——")
+                                val session = ImSpike.fetchSession(acc, logger)
+                                if (session != null) {
+                                    // 长连接实时推送：课程签到靠它第一时间收到
+                                    withContext(Dispatchers.IO) {
+                                        EmSdkSpike.login(context, session.uid, session.token, logger)
+                                    }
+                                    // 兜底：班级群 + 课程单聊的漫游消息
+                                    ImSpike.pollGroups(session, logger)
+                                    ImSpike.pollCourseChats(acc, session, logger)
+                                    logs.add("实时通道已开启，让老师发一次签到看是否立刻收到")
+                                }
                             }
                             busy = false
                         }
                     },
-                ) { Text("测 IM 链路") }
+                ) { Text("测 IM 全链路（含长连接）") }
 
                 Spacer(Modifier.height(8.dp))
 
