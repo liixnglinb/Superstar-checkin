@@ -51,6 +51,11 @@ import { applySystemBars } from './system-bars'
 import { openScanner } from './scanner'
 import { bindMobileShellNavigation, hapticLight, type MainTab } from './ui-navigation'
 import { openLocationPicker, type LocationPickerHandle } from './location-picker'
+import {
+  startKeepAlive,
+  isIgnoringBatteryOptimizations,
+  requestIgnoreBatteryOptimizations,
+} from './keep-alive'
 import { SLOTS, WEEKDAYS } from '../../src/providers/timetable'
 import { wgs84ToGcj02 } from '../../src/utils/gcj'
 
@@ -600,6 +605,12 @@ function renderStatus(): void {
   let pillText = ''
   let action: '' | 'retry' | 'add' = ''
 
+  // 引擎起来后预取一次本机位置（地图选点要用）+ 起后台保活（各只做一次）
+  if (st.booted) {
+    prefetchDevicePosition()
+    ensureKeepAlive()
+  }
+
   if (!st.booted) {
     const prog = engine.getBootProgress()
     const active = prog.steps.find((s) => s.state === 'active')
@@ -637,11 +648,13 @@ function renderStatus(): void {
       pillText = '监听中'
     }
   } else {
-    // 还没连上：先分清「正在连接」和「连不上」——启动瞬间不该显示「收不到签到推送」
+    // 还没连上：先分清「正在连接」和「连不上」——启动瞬间不该显示「收不到签到推送」。
+    // 判定：只要还有账号在连接、或一个账号都没失败（含启动初期状态还没出来）都算「正在连接」；
+    // 只有全部账号都明确失败才提示「收不到签到推送」。
     const imAccounts: any[] = st.imAccounts || []
     const connecting = imAccounts.filter((a: any) => a.state === 'connecting').length
     const failed = imAccounts.filter((a: any) => a.state === 'failed').length
-    if (connecting > 0 && failed === 0) {
+    if (connecting > 0 || failed === 0) {
       tone = 'warn'
       iconSvg = ICON_STATUS_WARN
       head = '正在连接签到通道'
@@ -788,9 +801,24 @@ function openScan(): void {
     },
     onConfirm: async (token: string, usernames: string[]) => {
       const results = await engine.confirmQrSign(token, usernames)
+      const cfgAccounts: any[] = data.getConfig()?.accounts || []
+      const courses: any[] = data.getCourses() || []
       return {
         ok: results.length > 0 && results.every((r: any) => r.success),
-        lines: results.map((r: any) => ({ name: r.accountName || r.account, ok: !!r.success, message: r.message || '' })),
+        // 成功卡片要能一眼看出「哪个账号、哪门课、在哪签的」：补上头像、课程名与签到地点
+        lines: results.map((r: any) => {
+          const acc = cfgAccounts.find((a: any) => String(a.username) === String(r.account))
+          const course = courses.find((c: any) => String(c.courseName) === String(r.courseName))
+          const preset = course ? engine.getCourseLocation(course.courseId) : null
+          return {
+            name: r.accountName || r.account,
+            ok: !!r.success,
+            message: r.message || '',
+            avatar: acc?.avatar || '',
+            courseName: r.courseName || '二维码签到',
+            address: preset?.address || '',
+          }
+        }),
       }
     },
     onClose: () => render(),
@@ -1811,6 +1839,58 @@ function openAddAccount(): void {
   openSheet({ kind: 'addAccount' })
 }
 
+/** 启动后预取一次本机位置：点「地图选点」时直接落在当前位置，不用等定位 */
+let cachedDevicePos: { lat: number; lon: number } | null = null
+let devicePrefetched = false
+function prefetchDevicePosition(): void {
+  if (devicePrefetched) return
+  devicePrefetched = true
+  void engine
+    .getDevicePosition()
+    .then((p) => {
+      if (p) cachedDevicePos = p
+    })
+    .catch(() => {
+      /* 预取失败不影响选点：选点窗口里还有「定位」按钮 */
+    })
+}
+
+/**
+ * 后台保活：起前台服务（常驻通知），并在首次启动时引导用户关闭电池优化。
+ * 用户诉求：后台被清理后也要能收到签到推送（像 QQ 那样）。
+ */
+const KEEPALIVE_ASKED_KEY = 'voyra-keepalive-asked'
+let keepAliveStarted = false
+function ensureKeepAlive(): void {
+  if (keepAliveStarted) return
+  keepAliveStarted = true
+  void startKeepAlive()
+  void isIgnoringBatteryOptimizations().then((ignoring) => {
+    if (ignoring) return
+    let asked = false
+    try {
+      asked = localStorage.getItem(KEEPALIVE_ASKED_KEY) === '1'
+    } catch {
+      /* 读不到就当没问过 */
+    }
+    if (asked) return
+    try {
+      localStorage.setItem(KEEPALIVE_ASKED_KEY, '1')
+    } catch {
+      /* 存不了就下次再问 */
+    }
+    openConfirm({
+      title: '允许后台运行',
+      msg: '为了在后台被清理后仍能收到签到提醒，需要允许「学习通签到助手」在后台运行（关闭电池优化）。\n\n点「去设置」后，在打开的页面里选「允许」。',
+      confirmLabel: '去设置',
+      danger: false,
+      onConfirm: () => {
+        void requestIgnoreBatteryOptimizations()
+      },
+    })
+  })
+}
+
 /** 弹层内容：按 key 变化才重绘，输入中的焦点不会被引擎事件冲掉 */
 function renderSheet(): void {
   ensureRuntimeLayers()
@@ -1905,15 +1985,12 @@ function sheetHtml(s: SheetState): string {
         <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="点击下方地图选点" inputmode="decimal" /></div>
       </div>
       <label>位置</label><input id="loc-addr" maxlength="200" placeholder="教师端可见，留空时不上传位置" />
-      <label>地图选点</label>
-      <div id="loc-map-embed" class="loc-map-embed"></div>
       <div class="row" style="margin-top:8px">
         <button type="button" class="btn btn-soft" style="flex:1" data-loc-pick="loc">地图选点</button>
         <button type="button" class="btn btn-solid" style="flex:1" id="btn-add-loc">添加</button>
       </div>
       <div class="form-err" id="loc-add-err" role="alert" hidden></div>
       <div class="sheet-foot">
-        <button class="btn btn-soft btn-block" id="btn-loc-gps">用本机 GPS 填充经纬度</button>
         <button class="btn btn-soft btn-block" id="btn-goto-presets">去课程页设置各课预设位置</button>
       </div>
     </div>`
@@ -2037,8 +2114,13 @@ function bindSheet(): void {
       const f = PICK_FIELDS[key]
       if (!f) return
       closePicker()
+      // 有保存的坐标就用保存的；没有就用启动时预取的本机位置（转成高德坐标），
+      // 这样点开选点窗口就直接落在当前位置，不用等定位。
+      const saved = readPoint(f)
+      const dev = cachedDevicePos ? wgs84ToGcj02(cachedDevicePos.lat, cachedDevicePos.lon) : null
       activePicker = openLocationPicker({
-        initial: readPoint(f),
+        initial: saved || dev,
+        device: cachedDevicePos,
         requestDevice: () => engine.getDevicePosition(),
         onDone: (r) => {
           const latEl = byId(f.lat) as HTMLInputElement | null

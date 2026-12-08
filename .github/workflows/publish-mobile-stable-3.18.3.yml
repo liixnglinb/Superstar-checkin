@@ -1,4 +1,4 @@
-﻿name: Publish Mobile Assets to v3.18.3
+name: Publish Mobile Assets to v3.18.3
 
 # 把 v3.18.3 正式版的安卓 APK 挂到 Release v3.18.3 上。
 # 触发方式：Actions 页手动触发（Release 由 build-release.yml 打 v3.18.3 标签后创建）。

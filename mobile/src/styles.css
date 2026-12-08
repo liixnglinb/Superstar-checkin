@@ -1496,6 +1496,11 @@ button.set-line:active { background: var(--bg-surface-alt); }
   object-fit: cover;
   background: #000000;
 }
+/* WebView 会给「没出画面」的视频画一个播放按钮 + 圆环（被拉伸成椭圆），扫码页不要它 */
+.scan-video::-webkit-media-controls,
+.scan-video::-webkit-media-controls-overlay-play-button,
+.scan-video::-webkit-media-controls-start-playback-button,
+.scan-video::-webkit-media-controls-panel { display: none !important; }
 
 .scan-top {
   position: relative;

@@ -31,6 +31,12 @@ export interface ScannerResultLine {
   name: string
   ok: boolean
   message: string
+  /** 学习通头像地址（没有就显示首字母） */
+  avatar?: string
+  /** 签到的课程名 */
+  courseName?: string
+  /** 签到地点（课程预设位置的地址；没有就显示「未指定地点」） */
+  address?: string
 }
 
 export interface ScannerOptions {
@@ -214,8 +220,18 @@ export function openScanner(opts: ScannerOptions): void {
           <h3>${res.ok ? '签到完成' : '部分账号没签上'}</h3>
           ${res.lines
             .map(
-              (l) =>
-                `<div class="list-item" style="padding:10px 0"><div class="t">${esc(l.name)} <span class="pill ${l.ok ? 'pill-ok' : 'pill-bad'}">${l.ok ? '成功' : '失败'}</span></div>${l.message ? `<div class="s">${esc(l.message)}</div>` : ''}</div>`,
+              (l) => `
+            <div class="list-item" style="padding:10px 0;display:flex;gap:10px;align-items:center">
+              <div class="mine-avatar" style="width:40px;height:40px;flex:none">
+                <span class="avatar-fallback">${esc(String(l.name || '?').slice(0, 1))}</span>
+                ${l.avatar ? `<span class="avatar-photo" style="background-image:url('${esc(l.avatar)}')"></span>` : ''}
+              </div>
+              <div style="flex:1;min-width:0">
+                <div class="t">${esc(l.name)} <span class="pill ${l.ok ? 'pill-ok' : 'pill-bad'}">${l.ok ? '成功' : '失败'}</span></div>
+                <div class="s">${esc(l.courseName || '二维码签到')} · ${l.address ? esc(l.address) : '未指定地点'}</div>
+                ${l.message ? `<div class="s">${esc(l.message)}</div>` : ''}
+              </div>
+            </div>`,
             )
             .join('')}
           <div class="sheet-foot"><button type="button" class="btn btn-soft btn-block" id="scan-done">完成</button></div>`
@@ -230,9 +246,8 @@ export function openScanner(opts: ScannerOptions): void {
             preview = null
             void startCamera()
           }, 1200)
-        } else {
-          window.setTimeout(close, 1200)
         }
+        // 非连续扫码：结果卡片留着让用户看清「哪个账号、哪门课、在哪签的」，由用户点「完成」关闭
       } catch (e: any) {
         err.textContent = e?.message || '提交失败'
         err.hidden = false
@@ -365,6 +380,24 @@ export function openScanner(opts: ScannerOptions): void {
     }
   }
 
+  /** 相机没打开 / 没出画面时的提示块（带重试），不让用户对着黑屏猜 */
+  const showCameraTrouble = (message: string): void => {
+    frame.style.display = 'none'
+    center.querySelectorAll('.scan-perm').forEach((el) => el.remove())
+    const perm = document.createElement('div')
+    perm.className = 'scan-perm'
+    perm.innerHTML = `
+      <div style="margin-bottom:12px">${esc(message)}</div>
+      <button type="button" class="btn btn-soft btn-block" id="scan-retry">重试</button>`
+    center.appendChild(perm)
+    perm.querySelector('#scan-retry')?.addEventListener('click', () => {
+      perm.remove()
+      frame.style.display = ''
+      void startCamera()
+    })
+    setHint('')
+  }
+
   const startCamera = async (): Promise<void> => {
     session++
     busy = false
@@ -381,21 +414,19 @@ export function openScanner(opts: ScannerOptions): void {
       video.srcObject = stream
       await video.play()
       raf = requestAnimationFrame(tick)
+      // 出画面看门狗：2.5 秒后还拿不到画面就明确提示（WebView 此时会画一个播放按钮 + 圆环，
+      // 看着像「奇怪的图片」，其实就是相机没出画面）
+      const mySession = session
+      window.setTimeout(() => {
+        if (closed || !scanning || mySession !== session) return
+        if (video.videoWidth > 0 && video.readyState >= 2) return
+        showCameraTrouble(
+          '相机没出画面。请确认已给「学习通签到助手」相机权限，并退出其它正在用相机的应用，然后点「重试」；也可以直接从相册选签到码截图。',
+        )
+      }, 2500)
     } catch {
       // 没权限 / 没有相机：给一条能看懂的话和两个能走的出口
-      frame.style.display = 'none'
-      const perm = document.createElement('div')
-      perm.className = 'scan-perm'
-      perm.innerHTML = `
-        <div style="margin-bottom:12px">相机没打开。请在系统设置里给「学习通签到助手」相机权限，或直接从相册选签到码截图。</div>
-        <button type="button" class="btn btn-soft btn-block" id="scan-retry">重试</button>`
-      center.appendChild(perm)
-      perm.querySelector('#scan-retry')?.addEventListener('click', () => {
-        perm.remove()
-        frame.style.display = ''
-        void startCamera()
-      })
-      setHint('')
+      showCameraTrouble('相机没打开。请在系统设置里给「学习通签到助手」相机权限，或直接从相册选签到码截图。')
     }
   }
 

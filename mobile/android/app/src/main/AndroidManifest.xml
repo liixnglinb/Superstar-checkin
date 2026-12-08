@@ -33,6 +33,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- 后台保活：前台服务（常驻通知），让签到监听在后台不被系统杀掉 -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="签到消息实时监听" />
+        </service>
     </application>
 
     <!-- Permissions -->
@@ -49,6 +59,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 应用内更新：下载完 APK 后拉起系统安装器（Android 8+ 首次还要用户手动授权「安装未知应用」） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 后台保活：前台服务 + 引导用户关闭电池优化（后台被清理后仍要能收到签到推送） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 相机与定位都声明为「非必需」：没有硬件的设备照样能装（平板 / 模拟器） -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

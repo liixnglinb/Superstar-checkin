@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.3) |
-| 🤖 安卓 | [**SuperstarCheckin-3.18.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.18.3-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.4) |
+| 🤖 安卓 | [**SuperstarCheckin-3.18.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.18.4-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,18 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.18.4（2026-12-08，后台保活 + 启动不再误报 + 选点更顺 + 签到结果更清楚）
+
+当前最新正式版，发布页：[v3.18.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.4)。
+
+- **后台保活（像 QQ 那样后台被清也收得到）**：新增原生前台服务（常驻通知「正在守护签到」），并在首次启动时弹窗引导去系统设置里允许后台运行（关闭电池优化）。三方厂商的「自启动 / 后台活动」白名单仍需在系统设置里手动开。
+- **启动不再误报「收不到签到推送」**：以前启动瞬间账号状态还没出来就被判成「未连接」，现在只要没有账号明确失败就显示「正在连接签到通道」，连上后变「正在守护签到」。
+- **地图选点更顺**：常用位置表单里不再默认内嵌地图，点「地图选点」才进入选点窗口；App 启动后自动预取一次本机位置，打开选点窗口直接落在当前位置，不用等定位。
+- **去掉「用本机 GPS 填充经纬度」**：按钮与功能一并移除。
+- **二维码签到成功信息更清楚**：结果卡片显示该账号的学习通头像、账号名、课程名和签到地点，并且不再 1.2 秒后自动关闭，由你点「完成」关闭。
+- **扫码页那块「奇怪的图片」**：那是 WebView 给没出画面的视频画的播放按钮和圆环，已隐藏；同时加了看门狗，2.5 秒内相机没出画面就明确提示并给「重试」。
+- 其余内容与 v3.18.3 完全一致。
 
 ### v3.18.3（2026-12-08，修正班级群里发的签到收不到）
 
