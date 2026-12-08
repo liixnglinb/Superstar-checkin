@@ -64,5 +64,5 @@
     "dev": "node scripts/serve-web.mjs",
     "build": "npm run typecheck && npm run build:web"
   },
-  "version": "3.17.9"
+  "version": "3.18.0"
 }

@@ -120,6 +120,21 @@ export function addCommonLocation(dataDir: string, input: AddLocationInput): Add
   return { ok: true, location }
 }
 
+/**
+ * 整表覆盖写回（坐标口径迁移这类批量改写用）。
+ * 无效记录直接丢掉；写盘失败返回 false，原文件保持不动。
+ */
+export function saveCommonLocations(dataDir: string, list: CommonLocation[]): boolean {
+  const valid = (Array.isArray(list) ? list : []).filter(isValidLocation)
+  try {
+    persist(dataDir, valid)
+    return true
+  } catch (e: any) {
+    logger.warn(`常用位置写回失败: ${e.message}`)
+    return false
+  }
+}
+
 /** 按 id 删除一个常用位置；不存在返回 false（调用方回 404）。 */
 export function deleteCommonLocation(dataDir: string, id: string): boolean {
   const list = listCommonLocations(dataDir)

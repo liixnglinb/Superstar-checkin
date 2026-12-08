@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.9) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.9-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.9-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.0) |
+| 🤖 安卓 | [**SuperstarCheckin-3.18.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.18.0-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,15 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.18.0（2026-12-08，地图选点换成高德 + 弹窗全部居中 + 更新预计剩余时间）
+
+当前最新正式版，发布页：[v3.18.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.0)。
+
+- **地图选点换成高德地图**：底图从免 key 的深灰瓦片换成高德（key 由 CI 注入，没配或 8 秒内加载不完自动回落瓦片地图）。可以直接**点一下地图落点**，也可以拖动地图让中心图钉对准；打开时自动定位到当前位置，定位失败会明确提示（以前静默无反应）；地址反查优先走高德，中文更准；瓦片兜底不再每帧重建图片，拖动不卡了。
+- **所有弹窗改成屏幕正中窗口**：常用位置、课程详情、全部签到记录、地图选点、扫码成功确认卡一律居中弹出，不再从屏幕下方伸出。
+- **更新弹窗显示预计剩余时间**：应用内下载时按实时速度估算，显示「预计还需 约 25 秒 / 约 1 分 20 秒」。
+- **位置坐标统一用高德口径（GCJ-02）**：和学习通教师端坐标同一套，位置签到更准。手机端与 Windows 端首次启动会把已保存的旧位置（WGS-84）自动转换一次，之后不再重复转换；用本机 GPS 填坐标也会先转成高德坐标。
 
 ### v3.17.9（2026-12-08，修正 v3.17.8 的位置通配判断）
 

@@ -52,7 +52,7 @@ export interface TileMapOptions {
   zoom?: number
   /** 瓦片首次加载失败时回调（离线 / 被墙），界面应提示改用 GPS 或手动输入 */
   onTileError?: () => void
-  /** 中心点变化（拖拽结束、飞点完成）；拖拽过程中不触发，避免抖动 */
+  /** 用户拖拽 / 缩放结束后的中心点；拖拽过程中不触发，避免抖动。setCenter / setZoom 是程序化移动，不触发 */
   onCenterChange?: (p: GeoPoint) => void
 }
 
@@ -96,6 +96,11 @@ export function createTileMap(container: HTMLElement, opts: TileMapOptions): Til
     }
   }
 
+  /** 已挂上的瓦片：key = `${z}/${x}/${y}`。拖动时只改位置、复用节点，
+   *  不再每帧重建 <img>（旧写法在 WebView 里拖一下就重下整屏瓦片，非常卡） */
+  const tileEls = new Map<string, HTMLImageElement>()
+  const live = new Set<string>()
+
   function render(): void {
     const { w, h } = size()
     const { left, top } = viewLeftTop(center, zoom, w, h)
@@ -104,23 +109,34 @@ export function createTileMap(container: HTMLElement, opts: TileMapOptions): Til
     const x1 = Math.floor((left + w) / TILE)
     const y0 = Math.max(0, Math.floor(top / TILE))
     const y1 = Math.min(max, Math.floor((top + h) / TILE))
-    tiles.innerHTML = ''
+    live.clear()
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
-        const img = document.createElement('img')
         const wx = ((x % 2 ** zoom) + 2 ** zoom) % 2 ** zoom
-        img.src = tileUrl(zoom, wx, y)
-        img.alt = ''
-        img.draggable = false
+        const key = `${zoom}/${wx}/${y}`
+        live.add(key)
+        let img = tileEls.get(key)
+        if (!img) {
+          img = document.createElement('img')
+          img.src = tileUrl(zoom, wx, y)
+          img.alt = ''
+          img.draggable = false
+          img.addEventListener('error', () => {
+            if (tileErrorNotified) return
+            tileErrorNotified = true
+            opts.onTileError?.()
+          })
+          tileEls.set(key, img)
+          tiles.appendChild(img)
+        }
         img.style.left = `${x * TILE - left}px`
         img.style.top = `${y * TILE - top}px`
-        img.addEventListener('error', () => {
-          if (tileErrorNotified) return
-          tileErrorNotified = true
-          opts.onTileError?.()
-        })
-        tiles.appendChild(img)
       }
+    }
+    for (const [key, img] of tileEls) {
+      if (live.has(key)) continue
+      img.remove()
+      tileEls.delete(key)
     }
   }
 
@@ -236,7 +252,6 @@ export function createTileMap(container: HTMLElement, opts: TileMapOptions): Til
         lon: Number(p.lon.toFixed(6)),
       }
       render()
-      opts.onCenterChange?.({ ...center })
     },
     getZoom: () => zoom,
     setZoom(z: number) {
@@ -244,7 +259,6 @@ export function createTileMap(container: HTMLElement, opts: TileMapOptions): Til
       if (next === zoom) return
       zoom = next
       render()
-      opts.onCenterChange?.({ ...center })
     },
     project,
     unproject(x: number, y: number): GeoPoint {
@@ -261,6 +275,8 @@ export function createTileMap(container: HTMLElement, opts: TileMapOptions): Til
       container.removeEventListener('pointermove', onMove)
       container.removeEventListener('pointerup', onUp)
       container.removeEventListener('pointercancel', onUp)
+      tileEls.clear()
+      live.clear()
       container.innerHTML = ''
       container.classList.remove('tile-map')
     },

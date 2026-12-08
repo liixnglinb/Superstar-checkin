@@ -52,6 +52,7 @@ import { openScanner } from './scanner'
 import { bindMobileShellNavigation, hapticLight, type MainTab } from './ui-navigation'
 import { openLocationPicker, type LocationPickerHandle } from './location-picker'
 import { SLOTS, WEEKDAYS } from '../../src/providers/timetable'
+import { wgs84ToGcj02 } from '../../src/utils/gcj'
 
 type Tab = MainTab
 
@@ -1016,6 +1017,15 @@ function refreshUpdateDialog(dlg: NonNullable<ModalState>, msg: string, confirmL
   }
 }
 
+/** 剩余秒数 → 「约 25 秒」/「约 1 分 20 秒」 */
+function formatEta(sec: number): string {
+  const s = Math.max(1, Math.round(sec))
+  if (s < 60) return `约 ${s} 秒`
+  const m = Math.floor(s / 60)
+  const rest = s % 60
+  return rest ? `约 ${m} 分 ${rest} 秒` : `约 ${m} 分钟`
+}
+
 /**
  * 应用内下载 → 拉起系统安装器。
  * 任何环节失败都回落「系统浏览器下载」，不让用户卡在更新上。
@@ -1028,14 +1038,29 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
       const r = await startInAppDownload(url, fileNameFromUrl(url))
       updateDownload = { id: r.id, path: r.path, url }
     }
+    // 预计剩余时间：按最近几秒的实时速度做指数平滑，比「总平均」更能反映当前网络
+    let lastBytes = 0
+    let lastAt = Date.now()
+    let bps = 0
     for (;;) {
       const p = await getDownloadProgress(updateDownload.id)
       if (p.status === 'success') break
       if (p.status === 'failed') throw new Error('下载失败')
+      const now = Date.now()
+      const dt = (now - lastAt) / 1000
+      if (dt >= 0.4) {
+        const instant = Math.max(0, p.downloaded - lastBytes) / dt
+        bps = bps > 0 ? bps * 0.6 + instant * 0.4 : instant
+        lastBytes = p.downloaded
+        lastAt = now
+      }
       const pct = p.total > 0 ? Math.min(99, Math.round((p.downloaded / p.total) * 100)) : 0
+      const remain = p.total > 0 ? Math.max(0, p.total - p.downloaded) : 0
+      const eta = bps > 0 && remain > 0 ? remain / bps : 0
+      const etaLine = eta > 0 ? `\n预计还需 ${formatEta(eta)}` : ''
       refreshUpdateDialog(
         dlg,
-        `${base}\n\n正在应用内下载 ${pct}%\n${formatBytes(p.downloaded)} / ${formatBytes(p.total)}\n\n下载在后台进行，通知栏也能看进度。`,
+        `${base}\n\n正在应用内下载 ${pct}%${etaLine}\n${formatBytes(p.downloaded)} / ${formatBytes(p.total)}\n\n下载在后台进行，通知栏也能看进度。`,
         '下载中…',
       )
       await sleep(500)
@@ -2096,8 +2121,10 @@ function bindSheet(): void {
       toast('定位失败：请检查定位权限')
       return
     }
-    ;($('#preset-lat') as HTMLInputElement).value = String(pos.lat)
-    ;($('#preset-lon') as HTMLInputElement).value = String(pos.lon)
+    // 本机 GPS 是 WGS-84，存的位置统一用高德口径（GCJ-02），和教师端坐标一致
+    const g = wgs84ToGcj02(pos.lat, pos.lon)
+    ;($('#preset-lat') as HTMLInputElement).value = String(g.lat)
+    ;($('#preset-lon') as HTMLInputElement).value = String(g.lon)
     ;($('#preset-lat') as HTMLInputElement).dispatchEvent(new Event('change'))
     toast('已填入本机 GPS')
   })
@@ -2219,8 +2246,10 @@ function bindSheet(): void {
       toast('定位失败：请检查定位权限')
       return
     }
-    ;($('#loc-lat') as HTMLInputElement).value = String(pos.lat)
-    ;($('#loc-lon') as HTMLInputElement).value = String(pos.lon)
+    // 本机 GPS 是 WGS-84，存的位置统一用高德口径（GCJ-02），和教师端坐标一致
+    const g = wgs84ToGcj02(pos.lat, pos.lon)
+    ;($('#loc-lat') as HTMLInputElement).value = String(g.lat)
+    ;($('#loc-lon') as HTMLInputElement).value = String(g.lon)
     ;($('#loc-lat') as HTMLInputElement).dispatchEvent(new Event('change'))
     toast('已填入本机 GPS')
   })

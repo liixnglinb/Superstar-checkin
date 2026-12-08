@@ -37,6 +37,7 @@ import { login, getUserInfo } from './core/login'
 import { setProxy } from './providers/runtime-config'
 import { findCourseLocation } from './providers/course-locations'
 import { listCommonLocations } from './providers/common-locations'
+import { migrateLocationsToGcj02 } from './core/coord-migrate'
 import { fetchEasemobToken } from './providers/im-token'
 import {
   listJoinedGroups,
@@ -198,6 +199,13 @@ async function main() {
   initWindowStore(config.storage.dataDir)
   initTimetable(config.storage.dataDir)
   initDisclaimer(config.storage.dataDir)
+
+  // 坐标口径：首次启动把旧的 WGS-84 位置整体转成高德 GCJ-02（只做一次，之后靠 coordSystem 标记跳过）
+  const coordMig = migrateLocationsToGcj02(config, config.storage.dataDir)
+  if (coordMig.changed) {
+    saveConfig(config)
+    logger.info(`位置坐标已转为高德口径：课程预设 ${coordMig.configCount} 条，常用位置 ${coordMig.commonCount} 条`)
+  }
   setProxy(config.proxy) // 代理全局生效（登录/签到请求均可走）
 
   // 控制台状态数据提供者（每次请求实时计算；闭包引用后续初始化的模块）

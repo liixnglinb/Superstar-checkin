@@ -75,6 +75,7 @@ import {
   deleteCourseLocation,
   clampLocationRadius,
 } from '../../src/providers/course-locations'
+import { migrateLocationsToGcj02 } from '../../src/core/coord-migrate'
 import type { AppConfig, CheckinResult, Account, ImMessage, GeoLocation } from '../../src/types'
 
 /** 历史遗留的模式名（UI 已不提供切换，仅保留类型以兼容旧调用方与历史记录文案）。 */
@@ -1222,6 +1223,13 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
   if (configFromFallback) {
     // 损坏配置不回写：loadConfig 的默认配置只放内存，旧 config.yaml 原样保留
     pushLog('注意：本次用内存默认配置启动，未覆盖损坏的 config.yaml')
+  } else {
+    // 坐标口径：首次启动把旧的 WGS-84 位置整体转成高德 GCJ-02（只做一次，之后靠 coordSystem 标记跳过）
+    const mig = migrateLocationsToGcj02(config!, DATA_DIR)
+    if (mig.changed) {
+      saveConfig()
+      pushLog(`位置坐标已转为高德口径：课程预设 ${mig.configCount} 条，常用位置 ${mig.commonCount} 条`)
+    }
   }
 
   // —— 本地段子步 4：建引擎（内存存储 + AccountManager + CheckinHandler）——

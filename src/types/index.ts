@@ -190,6 +190,12 @@ export interface AppConfig {
     }
     /** 位置签到半径（米）：以老师发布坐标为中心生成签到点，默认 10 */
     locationRadius?: number
+    /**
+     * 已保存位置的坐标口径。
+     * 缺省 / 'wgs84' = 旧口径（v3.18.0 之前）；'gcj02' = 高德口径（与学习通教师坐标一致）。
+     * 首次读到非 'gcj02' 时会把全部已存位置从 WGS-84 转成 GCJ-02 并写回本字段，只做一次。
+     */
+    coordSystem?: 'wgs84' | 'gcj02'
   }
   notify: {
     channels: NotifyChannel[]

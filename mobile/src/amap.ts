@@ -28,14 +28,29 @@ export function hasAmap(): boolean {
 
 let loading: Promise<any | null> | null = null
 
-/** 加载官方 Loader 并初始化 AMap（带 Geocoder 插件）；失败返回 null，不抛错 */
+/** 加载高德的最长等待：超时就回落免 key 瓦片地图，绝不让选点界面一直卡在「正在加载地图」 */
+const LOAD_TIMEOUT = 8000
+
+/** 加载官方 Loader 并初始化 AMap（带 Geocoder 插件）；失败 / 超时返回 null，不抛错 */
 export function loadAmap(): Promise<any | null> {
   if (!hasAmap()) return Promise.resolve(null)
   if (loading) return loading
   loading = new Promise((resolve) => {
+    let settled = false
+    const done = (v: any | null) => {
+      if (settled) return
+      settled = true
+      resolve(v)
+    }
     const fail = (why: string) => {
+      clearTimeout(timer)
       console.warn(`[amap] 加载失败，回落免 key 地图：${why}`)
-      resolve(null)
+      done(null)
+    }
+    const timer = setTimeout(() => fail(`${LOAD_TIMEOUT / 1000} 秒内没加载完`), LOAD_TIMEOUT)
+    const finish = (v: any | null) => {
+      clearTimeout(timer)
+      done(v)
     }
     try {
       const w = window as any
@@ -44,7 +59,7 @@ export function loadAmap(): Promise<any | null> {
       const boot = () => {
         try {
           w.AMapLoader.load({ key: KEY, version: '2.0', plugins: ['AMap.Geocoder'] })
-            .then((AMap: any) => resolve(AMap))
+            .then((AMap: any) => finish(AMap))
             .catch((e: any) => fail(e?.message || 'AMapLoader.load 失败'))
         } catch (e: any) {
           fail(e?.message || 'AMapLoader 不可用')
@@ -67,20 +82,32 @@ export function loadAmap(): Promise<any | null> {
   return loading
 }
 
-/** 逆地理编码：经纬度 → 中文地址（失败返回空串，调用方保留用户手填内容） */
-export function reverseGeocode(AMap: any, lat: number, lon: number): Promise<string> {
+export interface AmapPlace {
+  /** 地点名（楼栋 / 街道；取不到就用完整地址） */
+  name: string
+  /** 完整地址 */
+  address: string
+}
+
+/** 逆地理编码：GCJ-02 经纬度 → 中文地点（失败返回 null，调用方保留用户手填内容） */
+export function reverseGeocodePlace(AMap: any, lat: number, lon: number): Promise<AmapPlace | null> {
   return new Promise((resolve) => {
     try {
       const geocoder = new AMap.Geocoder()
       geocoder.getAddress([lon, lat], (status: string, result: any) => {
-        if (status === 'complete' && result?.regeocode?.formattedAddress) {
-          resolve(String(result.regeocode.formattedAddress))
-        } else {
-          resolve('')
+        const re = result?.regeocode
+        const address = String(re?.formattedAddress || '').trim()
+        if (status !== 'complete' || !address) {
+          resolve(null)
+          return
         }
+        const ac = re?.addressComponent || {}
+        const name =
+          String(ac?.building?.name || ac?.streetNumber?.street || ac?.township || '').trim() || address
+        resolve({ name, address })
       })
     } catch {
-      resolve('')
+      resolve(null)
     }
   })
 }

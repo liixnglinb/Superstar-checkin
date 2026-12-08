@@ -696,31 +696,34 @@ input::placeholder { color: var(--text-muted); }
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
+/* 弹层一律是屏幕正中的窗口。居中用 translate(-50%, -50%)，所以入场动画必须自带这个位移
+   （不能复用 dialog-in：它结尾是 transform: none，会把居中位置打回左上） */
 .sheet {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  top: calc(50% - var(--kb-inset, 0px) / 2);
+  left: 50%;
+  transform: translate(-50%, -50%);
   z-index: 2001;
-  max-width: 720px;
-  margin: 0 auto;
-  max-height: calc(100dvh - 48px - var(--safe-top));
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 0 calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: 8px calc(20px + var(--safe-right)) 20px calc(20px + var(--safe-left));
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
   box-shadow: var(--shadow-float);
-  animation: sheet-up var(--dur-long) var(--ease-emphasized);
+  animation: sheet-in var(--dur-long) var(--ease-emphasized);
   scrollbar-width: none;
 }
 .sheet::-webkit-scrollbar { display: none; }
-@keyframes sheet-up {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+@keyframes sheet-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
+/* 把手是底部弹层的遗物：现在是居中窗口，不再需要（保留类名以兼容旧结构） */
 .sheet-handle {
+  display: none;
   width: 32px;
   height: 4px;
   border-radius: 2px;
@@ -759,8 +762,7 @@ input::placeholder { color: var(--text-muted); }
   margin-top: 18px;
 }
 
-/* 键盘弹起时：底部弹层整体上移、对话框在剩余空间里重新居中（--kb-inset 由 app.ts 写入） */
-.sheet { bottom: var(--kb-inset, 0px); }
+/* 键盘弹起时：弹层在剩余空间里重新居中（--kb-inset 由 app.ts 写入，见 .sheet 的 inset） */
 
 /* —————————————————————————— 居中对话框（添加账号 / 确认） —————————————————————————— */
 .modal-backdrop {
@@ -1024,8 +1026,8 @@ details > summary { cursor: pointer; }
 }
 .toast[hidden] { display: none; }
 @keyframes toast-in {
-  from { opacity: 0; transform: translate(-50%, 12px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translate(-50%, 0) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 
 /* —————————————————————————— 底部导航（悬浮胶囊） —————————————————————————— */
@@ -1629,21 +1631,22 @@ button.set-line:active { background: var(--bg-surface-alt); }
   line-height: 1.6;
 }
 
-/* 识别成功后的确认卡：从底部滑入，盖在取景框上 */
+/* 识别成功后的确认卡：屏幕正中的窗口（不从底部伸出） */
 .scan-confirm {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   z-index: 3;
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 20px calc(20px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  width: min(360px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
   color: var(--text-primary);
   box-shadow: var(--shadow-float);
-  animation: sheet-up var(--dur-long) var(--ease-emphasized);
+  animation: sheet-in var(--dur-long) var(--ease-emphasized);
 }
 .scan-confirm h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
 .scan-confirm .s { font-size: 12.5px; color: var(--text-secondary); margin-bottom: 8px; }
@@ -1664,29 +1667,44 @@ button.set-line:active { background: var(--bg-surface-alt); }
   }
 }
 /* ==========================================================================
-   全屏地图选点器（对齐微信「发送位置」）
-   固定深色：底图是深色瓦片，浅色面板会割裂；不跟随全局主题
+   地图选点器（高德地图）：屏幕正中的窗口，不从底部伸出
+   固定深色：底图是深色地图，浅色面板会割裂；不跟随全局主题
    ========================================================================== */
 .lp {
   position: fixed;
   inset: 0;
   z-index: 3000;
-  display: flex;
-  flex-direction: column;
-  background: #0B0E13;
-  color: #F1F5F9;
-  animation: lp-slide-in 0.22s ease;
-}
-@keyframes lp-slide-in {
-  from { opacity: 0; transform: translateY(3%); }
-  to { opacity: 1; transform: none; }
+  display: grid;
+  place-items: center;
+  padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
+  background: var(--scrim);
+  animation: fade-in var(--dur-medium) var(--ease-standard);
 }
 
-/* —— 地图区：占满上半屏 —— */
-.lp-map {
+.lp-window {
+  width: min(440px, 100%);
+  height: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #12161E;
+  color: #F1F5F9;
+  box-shadow: var(--shadow-float);
+  animation: dialog-in var(--dur-long) var(--ease-emphasized);
+}
+
+/* —— 地图区：窗口上半部分 —— */
+.lp-map-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 180px;
+  overflow: hidden;
+  background: #0B0E13;
+}
+.lp-map {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   background: #0B0E13;
   touch-action: none;
@@ -1702,25 +1720,23 @@ button.set-line:active { background: var(--bg-surface-alt); }
   pointer-events: none;
 }
 
-/* 上下渐隐：保证悬浮控件上的文字与地图有对比 */
-.lp-map::before,
-.lp-map::after {
-  content: "";
+/* 浮层单独一层盖在地图上（高德自己的图层在容器里，混在一起会被盖住） */
+.lp-overlays {
   position: absolute;
-  left: 0;
-  right: 0;
-  pointer-events: none;
+  inset: 0;
   z-index: 2;
+  pointer-events: none;
 }
-.lp-map::before {
-  top: 0;
-  height: 100px;
-  background: linear-gradient(180deg, rgba(6, 9, 14, 0.85), rgba(6, 9, 14, 0));
-}
-.lp-map::after {
-  bottom: 0;
-  height: 60px;
-  background: linear-gradient(0deg, rgba(6, 9, 14, 0.5), rgba(6, 9, 14, 0));
+.lp-overlays > * { pointer-events: none; }
+.lp-overlays > button { pointer-events: auto; }
+
+.lp-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13.5px;
+  color: #7C8798;
 }
 
 /* —— 中心图钉：钉在地图可视区正中，钉尖对准中心点 —— */
@@ -1785,20 +1801,23 @@ button.set-line:active { background: var(--bg-surface-alt); }
   pointer-events: none;
 }
 
-/* —— 顶部栏（悬浮在地图上） —— */
+/* —— 顶栏：取消 / 标题 / 完成（窗口的表头，不悬浮在地图上） —— */
 .lp-top {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(var(--safe-top) + 10px) 16px 10px;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #12161E;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   z-index: 6;
-  pointer-events: none;
 }
-.lp-top > button { pointer-events: auto; }
+.lp-title {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #F1F5F9;
+}
 .lp-cancel {
   border: 0;
   background: transparent;
@@ -1807,7 +1826,6 @@ button.set-line:active { background: var(--bg-surface-alt); }
   font-weight: 500;
   padding: 8px 4px;
   cursor: pointer;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 .lp-done {
   border: 0;
@@ -1821,19 +1839,19 @@ button.set-line:active { background: var(--bg-surface-alt); }
   box-shadow: 0 6px 16px -4px rgba(16, 185, 129, 0.5);
 }
 .lp-done:active { transform: translateY(1px); }
+/* 地图还没加载完时不让提交（这时没有真实中心点） */
+.lp-done[disabled] { opacity: 0.55; pointer-events: none; }
 
-/* —— 底部面板：搜索 + 地点列表 —— */
+/* —— 下半区：搜索 + 地点列表（窗口内，不贴屏幕底） —— */
 .lp-sheet {
   flex: 0 0 auto;
-  max-height: 46vh;
+  max-height: 42%;
   display: flex;
   flex-direction: column;
   background: #12161E;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 18px 18px 0 0;
-  padding: 12px 14px calc(var(--safe-bottom) + 12px);
+  padding: 12px 14px 14px;
   z-index: 7;
-  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .lp-search {
