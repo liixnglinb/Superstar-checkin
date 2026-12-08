@@ -40,6 +40,7 @@ import {
   openInstallPermissionSettings,
   fileNameFromUrl,
   formatBytes,
+  fetchUpdateNotes,
   REPO_URL,
   type UpdateCheckResult,
   type SourceProbe,
@@ -1029,33 +1030,40 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     const current = buildMeta?.version || APP_VERSION
     const asset = r.apkUrl
     let target = asset || r.releaseUrl || REPO_URL
-    const base = `最新正式版 ${r.latest}，当前版本 ${current}。`
-    // 先把弹窗亮出来（不让用户等测速），测速完再把最快线路写进去
     const inApp = !!asset && hasInAppUpdater()
+    const versionBlock = `发布新版本\n\n最新正式版：${r.latest}\n当前版本：${current}`
+    // 测速期间按钮禁用并显示「正在测速」；测速完再补上版本信息、更新内容与最快线路
     const dlg: NonNullable<ModalState> = {
       title: '发现新版本',
-      msg: asset ? `${base}\n\n正在实测各下载线路速度…` : `${base}\n\n该版本没有附带安装包，将打开 Release 页面。`,
-      confirmLabel: '立即更新',
+      msg: asset ? '正在测速…' : `${versionBlock}\n\n该版本没有附带安装包，将打开 Release 页面。`,
+      confirmLabel: asset ? '正在测速' : '前往下载',
+      confirmDisabled: !!asset,
       danger: false,
       onConfirm: () => {
-        if (inApp) void runInAppUpdate(target, dlg, base)
+        if (inApp) void runInAppUpdate(target, dlg, versionBlock)
         else void openExternal(target)
       },
     }
     openConfirm(dlg)
     if (asset) {
-      const probes = await rankSources(asset)
+      const [probes, notes] = await Promise.all([
+        rankSources(asset),
+        fetchUpdateNotes(current, String(r.latest || ''), r.body),
+      ])
       const best = pickFastest(probes)
+      const lines = probes
+        .filter((p: SourceProbe) => p.ok)
+        .map((p: SourceProbe) => `${p.label}：${formatSpeed(p.bps)}${p.weak ? '（仅首包时间）' : ''}`)
+      const speedBlock = best
+        ? `实测下载速度：\n${lines.join('\n')}\n\n将用最快的「${best.label}」${inApp ? '在应用内下载并安装' : '下载'}。`
+        : `各线路测速都没通，将用 GitHub 直连${inApp ? '在应用内下载' : '下载'}。`
       if (best) {
         target = best.url
-        const lines = probes
-          .filter((p: SourceProbe) => p.ok)
-          .map((p: SourceProbe) => `${p.label}：${formatSpeed(p.bps)}${p.weak ? '（仅首包时间）' : ''}`)
-        dlg.msg = `${base}\n\n实测下载速度：\n${lines.join('\n')}\n\n将用最快的「${best.label}」${inApp ? '在应用内下载并安装' : '下载'}。`
         updateStatusText = `发现新版本 ${r.latest}（${best.label} 最快）`
-      } else {
-        dlg.msg = `${base}\n\n各线路测速都没通，将用 GitHub 直连${inApp ? '在应用内下载' : '下载'}。`
       }
+      dlg.msg = `${versionBlock}${notes ? `\n\n更新内容：\n${notes}` : ''}\n\n${speedBlock}`
+      dlg.confirmLabel = '立即更新'
+      dlg.confirmDisabled = false
       // 用户已经关掉弹窗就别再改它
       if (modalState === dlg) {
         modalState = { ...dlg }
@@ -1653,6 +1661,8 @@ type ModalState = {
   onConfirm: () => void | Promise<void>
   /** false = 确认按钮用主色（更新这类「推荐动作」），缺省用危险色 */
   danger?: boolean
+  /** true = 确认按钮禁用（更新弹窗测速期间用） */
+  confirmDisabled?: boolean
 } | null
 let sheetState: SheetState | null = null
 let modalState: ModalState = null
@@ -1709,7 +1719,9 @@ function renderSheet(): void {
     layer.innerHTML = sheetState ? sheetHtml(sheetState) : ''
     bindSheet()
   }
-  const mKey = modalState ? `${modalState.title}|${modalState.msg}` : ''
+  const mKey = modalState
+    ? `${modalState.title}|${modalState.msg}|${modalState.confirmLabel}|${modalState.confirmDisabled ? 1 : 0}`
+    : ''
   if (mKey !== lastModalKey) {
     lastModalKey = mKey
     let layer = byId('modal-layer')
@@ -1726,7 +1738,7 @@ function renderSheet(): void {
           <p>${esc(modalState.msg)}</p>
           <div class="row">
             <button class="btn btn-soft" style="flex:1" data-modal-cancel>取消</button>
-            <button class="btn ${modalState.danger === false ? 'btn-solid' : 'btn-danger'}" style="flex:1" data-modal-confirm>${esc(modalState.confirmLabel)}</button>
+            <button class="btn ${modalState.danger === false ? 'btn-solid' : 'btn-danger'}" style="flex:1" data-modal-confirm${modalState.confirmDisabled ? ' disabled' : ''}>${esc(modalState.confirmLabel)}</button>
           </div>
         </div>
       </div>`
@@ -2057,6 +2069,8 @@ function bindSheet(): void {
     if (r.ok) {
       closeSheet()
       render()
+      // 用户刚选好位置：把「等用户选位置」的签到重放一遍
+      void engine.retryPendingLocationSignins()
     }
   })
   $('#btn-preset-cancel')?.addEventListener('click', () => {
@@ -2204,6 +2218,8 @@ function bindSheet(): void {
     toast('常用位置已添加')
     render()
     openSheet({ kind: 'locations' })
+    // 同上：位置选好了就重放待签到的活动
+    void engine.retryPendingLocationSignins()
   })
   $('#btn-goto-presets')?.addEventListener('click', () => {
     closeSheet()

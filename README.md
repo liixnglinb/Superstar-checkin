@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.6) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.6-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.6-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.7) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.7-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.7-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,19 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.7（2026-12-08，更新弹窗流程 + 位置签到规则）
+
+当前最新正式版，发布页：[v3.17.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.7)。
+
+- **更新弹窗**：打开应用发现新版本后，「立即更新」先处于**禁用**状态并显示「正在测速」；测速完成后显示「发布新版本」、最新正式版与当前版本号、更新内容（Release 说明没实质内容时取两次版本之间的提交标题）以及各线路实测速度，按钮恢复可点。
+- **位置签到（没有预设位置）**：先发通知「请选择签到位置」并把这次签到挂起，**不提交也不报失败**；在地图上选好位置保存后自动重放签到。
+- **位置签到（已有位置）**：不再一收到就签，改为**第 10 秒 ~ 第 1 分钟之间随机时刻**自动签（后台排队，不阻塞其它活动）。
+- **常用位置兜底**：常用位置此前不会传给签到引擎（只加常用位置签不了），现在作为兜底坐标接入。
+- 仍待真机验证：随机延迟与挂起重放、常用位置兜底命中、更新内容展示。
+
 ### v3.17.6（2026-12-08，全面屏 + 启动提示 + 我的页重排 + 头像/封面/班级群加固）
 
-当前最新正式版，发布页：[v3.17.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.6)。
+发布页：[v3.17.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.6)。
 
 - **上下白边**：改成全面屏（edge-to-edge），内容画到系统栏下面；系统栏高度由原生插件量出来写进 `--safe-top` / `--safe-bottom`，不再靠 Capacitor 把 WebView 挤在中间留出窗口背景色白带。
 - **启动提示**：正在连接时显示「正在连接签到通道」，不再一打开就报「收不到签到推送」；底层英文异常一律翻译成中文（认不出来的英文不往界面上放）。

@@ -2613,6 +2613,12 @@ body.lp-open { overflow: hidden; }
   to { opacity: 1; }
 }
 
+/* 禁用态按钮（更新弹窗测速期间）：不可点 + 视觉降权 */
+.btn[disabled] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 /* —— 签到页：今日统计 —— */
 .signin-stats {
   display: grid;

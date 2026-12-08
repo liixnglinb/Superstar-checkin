@@ -61,6 +61,47 @@ test('更新：优先应用内下载 + 拉起系统安装器，失败才回落�
   assert.ok(updateSrc.includes('export function fileNameFromUrl'), '缺少 fileNameFromUrl')
 })
 
+test('更新：测速期间按钮禁用并显示「正在测速」，测速完才可点', () => {
+  assert.ok(appSrc.includes('confirmDisabled'), '弹窗没有禁用态字段')
+  assert.ok(appSrc.includes("confirmLabel: asset ? '正在测速'"), '测速期间按钮没显示「正在测速」')
+  assert.ok(appSrc.includes('confirmDisabled: !!asset'), '测速期间按钮没有禁用')
+  assert.ok(appSrc.includes("dlg.confirmLabel = '立即更新'"), '测速完按钮没恢复成「立即更新」')
+  assert.ok(appSrc.includes('dlg.confirmDisabled = false'), '测速完按钮没有恢复可点')
+  // 只改按钮文案 / 禁用态也必须触发重绘（弹窗判重键要带上它们）
+  assert.ok(appSrc.includes('|${modalState.confirmDisabled'), '弹窗判重键没带上按钮文案与禁用态')
+  assert.ok(appSrc.includes('data-modal-confirm${modalState.confirmDisabled'), '确认按钮没渲染 disabled 属性')
+})
+
+test('更新：测速完显示「发布新版本」+ 最新/当前版本 + 更新内容', () => {
+  assert.ok(appSrc.includes('发布新版本'), '没有「发布新版本」区块')
+  assert.ok(appSrc.includes('最新正式版：'), '没有最新正式版信息')
+  assert.ok(appSrc.includes('当前版本：'), '没有当前版本信息')
+  assert.ok(appSrc.includes('更新内容：'), '没有更新内容区块')
+  assert.ok(appSrc.includes('fetchUpdateNotes('), '没有拉取更新内容')
+  assert.ok(updateSrc.includes('export async function fetchUpdateNotes'), '缺少 fetchUpdateNotes')
+  assert.ok(updateSrc.includes('export function releaseNotesToText'), '缺少 releaseNotesToText')
+  // Release 说明里只有 Changelog 链接时要退到提交标题
+  assert.ok(updateSrc.includes('/compare/v'), '没有用 compare 接口取提交标题')
+})
+
+test('位置签到：没有预设位置先提醒选位置、保存后重放；有位置则 10~60 秒内随机签', () => {
+  const engineSrc = fs.readFileSync(path.join(repoRoot, 'mobile', 'src', 'engine.ts'), 'utf8')
+  assert.ok(engineSrc.includes('queueNeedLocation('), '没有「等用户选位置」队列')
+  assert.ok(engineSrc.includes('请选择签到位置'), '没有提醒用户去选位置')
+  assert.ok(engineSrc.includes('export async function retryPendingLocationSignins'), '没有重放接口')
+  assert.ok(
+    /10_000\s*\+\s*Math\.floor\(Math\.random\(\)\s*\*\s*50_000\)/.test(engineSrc),
+    '没有「第 10 秒 ~ 第 1 分钟」随机延迟',
+  )
+  assert.ok(engineSrc.includes('getCourseLocation(courseId)'), '没有检查课程预设位置')
+  // 保存位置（课程预设 / 常用位置）后必须重放待签到
+  assert.ok(appSrc.includes('retryPendingLocationSignins()'), '保存位置后没有重放待签到')
+  // 引擎层：没坐标时不能降级成普通签到把活动签掉
+  const core = fs.readFileSync(path.join(repoRoot, 'src', 'core', 'checkin-engine.ts'), 'utf8')
+  assert.ok(core.includes('没有教师坐标'), '没有坐标时的提示丢了')
+  assert.ok(!core.includes('降级为普通签到'), '又变回「降级为普通签到」了')
+})
+
 test('更新：原生插件已注册且声明了安装权限', () => {
   const plugin = fs.readFileSync(
     path.join(repoRoot, 'mobile', 'android', 'app', 'src', 'main', 'java', 'com', 'liixnglinb', 'chaoxingcheckin', 'AppUpdaterPlugin.java'),

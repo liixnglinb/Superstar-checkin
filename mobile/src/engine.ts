@@ -400,6 +400,36 @@ function allowRetryOnFailure(aid: string): void {
   }
 }
 
+/** 等用户选位置的签到：用户保存位置后由 retryPendingLocationSignins 重放 */
+const pendingLocation = new Map<string, { courseId: number; classId: number; courseName: string }>()
+const needLocationNotified = new Set<string>()
+
+async function queueNeedLocation(aid: string, courseId: number, classId: number, courseName: string): Promise<void> {
+  pendingLocation.set(aid, { courseId, classId, courseName })
+  pushLog(`${courseName} 需要位置签到但没有可用位置：请在地图上选择签到位置`)
+  if (needLocationNotified.has(aid)) return
+  needLocationNotified.add(aid)
+  if (needLocationNotified.size > 300) needLocationNotified.clear()
+  await notify(
+    '请选择签到位置',
+    `${courseName} 需要位置签到：请在课程页给这门课点「设置位置」，或在「签到 → 位置签到」里用地图选好位置并保存，保存后会自动签到`,
+  )
+  emit()
+}
+
+/** 用户刚保存了位置：把「等选位置」的签到重放一遍 */
+export async function retryPendingLocationSignins(): Promise<void> {
+  if (!pendingLocation.size) return
+  const items = [...pendingLocation.entries()]
+  pendingLocation.clear()
+  for (const [aid, it] of items) {
+    unmarkProcessed(aid)
+    await processActivity(aid, it.courseId, it.classId, it.courseName, 'poll').catch(() => {
+      /* 失败已记日志 */
+    })
+  }
+}
+
 /** 统一处理一次签到事件（与桌面 processCheckin 同语义） */
 async function processActivity(
   aid: string,
@@ -474,35 +504,67 @@ async function processActivity(
       return []
     }
 
-    // 模拟人类延迟（配置开启时）
-    if (config?.checkin.humanDelay?.enabled) {
-      const min = Math.max(5, config.checkin.humanDelay.minSeconds || 30)
-      const max = Math.max(min, config.checkin.humanDelay.maxSeconds || 300)
-      const delay = Math.floor(Math.random() * (max - min + 1) + min)
-      pushLog(`${courseName} 模拟人类延迟：${delay} 秒后签到`)
-      await new Promise((r) => setTimeout(r, delay * 1000))
+    // 位置签到：没有可用位置就先提醒用户去地图上选，选完再签（不提交、不报失败）
+    const hasLocation = !!getCourseLocation(courseId) || getCommonLocations().length > 0
+    if (!hasLocation) {
+      await queueNeedLocation(aid, courseId, classId, courseName)
+      return []
     }
 
-    const results = await handler.handle(
-      aid,
-      courseId,
-      classId,
-      courseName,
-      checkinInfo,
-      enrolled.map((e) => e.username),
-    )
-    for (const r of results) {
-      pushLog(`${courseName} ${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
+    const runSign = async (): Promise<CheckinResult[]> => {
+      // 常用位置作为兜底坐标：引擎只认 config.geo.locations（按 courseId 匹配），
+      // 这里把第一条常用位置以 courseId='*' 临时挂进去（findConfigLocation 会兜底命中）
+      if (config?.geo?.locations) {
+        config.geo.locations = config.geo.locations.filter((l: any) => l.courseId !== '*')
+        const common = getCommonLocations()
+        if (common.length) {
+          config.geo.locations.push({
+            courseId: '*',
+            lat: common[0].lat,
+            lon: common[0].lon,
+            address: common[0].address || '',
+          } as any)
+        }
+      }
+      const results = await handler!.handle(
+        aid,
+        courseId,
+        classId,
+        courseName,
+        checkinInfo,
+        enrolled.map((e) => e.username),
+      )
+      for (const r of results) {
+        pushLog(`${courseName} ${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
+      }
+      // 仍然解析不出坐标（比如只加了常用位置、这门课没有预设）：回到「等用户选位置」，不报失败
+      if (results.length && results.every((r) => !r.success && String(r.message || '').includes('没有教师坐标'))) {
+        await queueNeedLocation(aid, courseId, classId, courseName)
+        return results
+      }
+      const ok = results.some((r) => r.success)
+      await notify(
+        ok ? '签到成功' : '签到失败',
+        `${courseName}：${results.map((r) => `${r.accountName}${r.success ? '✓' : '✗'}`).join(' ')}`,
+      )
+      if (results.some((r) => !r.success)) allowRetryOnFailure(aid)
+      else clearFail(aid)
+      emit()
+      return results
     }
-    const ok = results.some((r) => r.success)
-    await notify(
-      ok ? '签到成功' : '签到失败',
-      `${courseName}：${results.map((r) => `${r.accountName}${r.success ? '✓' : '✗'}`).join(' ')}`,
-    )
-    if (results.some((r) => !r.success)) allowRetryOnFailure(aid)
-    else clearFail(aid)
+
+    // 收到签到不要立刻签：第 10 秒 ~ 第 1 分钟之间随机时刻再签
+    const delayMs = 10_000 + Math.floor(Math.random() * 50_000)
+    pushLog(`${courseName} 位置签到已排队：${Math.round(delayMs / 1000)} 秒后自动签到`)
     emit()
-    return results
+    void new Promise<void>((resolve) => setTimeout(resolve, delayMs))
+      .then(() => runSign())
+      .catch((e: any) => {
+        pushLog(`处理签到失败: ${e?.message || e}`)
+        allowRetryOnFailure(aid)
+        emit()
+      })
+    return []
   } catch (e: any) {
     pushLog(`处理签到失败: ${e.message}`)
     // 同一个活动失败多次（含重试）只提醒一次

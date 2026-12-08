@@ -38,8 +38,56 @@ export interface UpdateCheckResult {
   releaseUrl?: string
   /** Release 里的 APK 直链（没有 APK 资产时为空） */
   apkUrl?: string
+  /** Release 说明原文（Markdown，可能只有 Changelog 链接） */
+  body?: string
   /** 失败原因（面向用户的一句话） */
   message?: string
+}
+
+/** Release body（Markdown）→ 纯文本：去掉标题井号、链接语法、代码块、HTML 注释等 */
+export function releaseNotesToText(body: any): string {
+  const raw = String(body || '')
+  if (!raw.trim()) return ''
+  return raw
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '· ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * 更新内容：优先用 Release 说明；说明里只有 Changelog 链接时，
+ * 退而取「当前版本 → 最新版本」之间的提交标题（最多 6 条）。
+ */
+export async function fetchUpdateNotes(current: string, latest: string, body?: string): Promise<string> {
+  const fromBody = releaseNotesToText(body)
+    .replace(/^\s*(?:\*\*)?Full Changelog(?:\*\*)?:.*$/gim, '')
+    .trim()
+  if (fromBody.length > 12) return fromBody
+  try {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/compare/v${current}...v${latest}`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    })
+    if (!res.ok) return fromBody
+    const data: any = await res.json()
+    const commits: any[] = Array.isArray(data?.commits) ? data.commits : []
+    const lines = commits
+      .map((c) => String(c?.commit?.message || '').split('\n')[0].trim())
+      .filter((m) => m && !/^merge\b/i.test(m))
+      .slice(-6)
+    if (lines.length) return lines.map((m) => `· ${m}`).join('\n')
+  } catch {
+    /* 拿不到就只显示版本信息 */
+  }
+  return fromBody
 }
 
 /** 语义化版本比较：a > b 返回 1，a < b 返回 -1，相等返回 0（只比数字段） */
@@ -68,10 +116,11 @@ export async function checkForUpdate(current: string = APP_VERSION): Promise<Upd
     const assets: any[] = Array.isArray(data?.assets) ? data.assets : []
     const apk = assets.find((a) => typeof a?.name === 'string' && a.name.endsWith('.apk'))
     const releaseUrl = typeof data?.html_url === 'string' ? data.html_url : REPO_URL
+    const body = typeof data?.body === 'string' ? data.body : ''
     if (compareVersion(latest, current) > 0) {
-      return { status: 'new', latest, releaseUrl, apkUrl: apk?.browser_download_url }
+      return { status: 'new', latest, releaseUrl, apkUrl: apk?.browser_download_url, body }
     }
-    return { status: 'latest', latest, releaseUrl, apkUrl: apk?.browser_download_url }
+    return { status: 'latest', latest, releaseUrl, apkUrl: apk?.browser_download_url, body }
   } catch (e: any) {
     return { status: 'failed', message: e?.message || '网络异常' }
   }
