@@ -76,7 +76,13 @@ export interface ClassGroup {
 /** 取 JSON 的注入点（测试用；默认走 axios） */
 export type JsonFetcher = (
   url: string,
-  init: { headers: Record<string, string>; params?: Record<string, string | number> },
+  init: {
+    headers: Record<string, string>
+    params?: Record<string, string | number>
+    /** 漫游消息接口是 POST + JSON 体（2026-12-08 抓包资料确认） */
+    method?: 'GET' | 'POST'
+    data?: any
+  },
 ) => Promise<any>
 
 export interface ImGroupsDeps {
@@ -85,13 +91,18 @@ export interface ImGroupsDeps {
   pbRoot?: any
 }
 
+/** 官方 SDK 的 UA（环信 REST 侧按它识别客户端） */
+const EASEMOB_UA = 'Easemob-SDK(Android) 4.9.0.1'
+
+/** 环信 REST 鉴权头：`Authorization: Bearer <access_token>` */
+function authHeaders(accessToken: string): Record<string, string> {
+  const t = String(accessToken || '').trim()
+  return { Authorization: /^Bearer\s/i.test(t) ? t : `Bearer ${t}` }
+}
+
 const defaultFetchJson: JsonFetcher = async (url, init) => {
-  const res = await axios.get(url, {
-    headers: init.headers,
-    params: init.params,
-    proxy: getProxyConfig(),
-    timeout: 20000,
-  })
+  const cfg = { headers: init.headers, params: init.params, proxy: getProxyConfig(), timeout: 20000 }
+  const res = init.method === 'POST' ? await axios.post(url, init.data, cfg) : await axios.get(url, cfg)
   return res.data
 }
 
@@ -312,7 +323,7 @@ export function parseGroupDescriptionCourseName(description: unknown): string | 
   return typeof name === 'string' && name ? name : undefined
 }
 
-/** 群列表响应里找数组：顶层是数组就用，否则按多候选键名兼容读取（响应形状未实测） */
+/** 群列表响应里找数组：2026-12-08 抓包确认数组键名是 `data`；其余键名保留作兜底 */
 function pickArray(data: any): any[] {
   if (Array.isArray(data)) return data
   if (!data || typeof data !== 'object') return []
@@ -322,13 +333,27 @@ function pickArray(data: any): any[] {
   return []
 }
 
+/** 群头像：优先 `imageUrl`，其次 `description`（JSON 串）里的 `courseInfo.imageUrl` */
+function pickGroupImageUrl(raw: any): string | undefined {
+  if (typeof raw?.imageUrl === 'string' && raw.imageUrl) return raw.imageUrl
+  if (typeof raw?.description === 'string' && raw.description) {
+    try {
+      const url = JSON.parse(raw.description)?.courseInfo?.imageUrl
+      if (typeof url === 'string' && url) return url
+    } catch {
+      /* description 不是 JSON：忽略 */
+    }
+  }
+  return undefined
+}
+
 /** 群实体 → ImGroup（只有名、ID、头像三字段；群成员字段不存在，不要假设有） */
 export function normalizeGroup(raw: any): ImGroup | null {
   if (!raw || typeof raw !== 'object') return null
   const groupId = String(raw.id ?? raw.groupId ?? raw.groupid ?? '')
   if (!groupId) return null
   const courseName = parseGroupDescriptionCourseName(raw.description)
-  const imageUrl = typeof raw.imageUrl === 'string' && raw.imageUrl ? raw.imageUrl : undefined
+  const imageUrl = pickGroupImageUrl(raw)
   return {
     groupId,
     name: String(raw.name || courseName || groupId),
@@ -348,7 +373,7 @@ export async function listJoinedGroups(
 ): Promise<ImGroup[]> {
   const fetchJson = deps.fetchJson || defaultFetchJson
   const data = await fetchJson(JOINED_GROUPS_URL(uid), {
-    headers: { Authorization: accessToken },
+    headers: { ...authHeaders(accessToken), 'User-Agent': EASEMOB_UA },
   })
   return pickArray(data)
     .map(normalizeGroup)
@@ -357,8 +382,11 @@ export async function listJoinedGroups(
 
 // ===================== 按群拉历史 =====================
 
-/** 漫游响应里取消息数组（响应形状未实测，按多候选键名兼容读取） */
+/** 漫游响应里取消息数组：2026-12-08 抓包确认是 `data.msgs[]`；其余形状作兜底 */
 function collectRoamingItems(data: any): any[] {
+  if (!data || typeof data !== 'object') return []
+  const inner = data.data && typeof data.data === 'object' && !Array.isArray(data.data) ? data.data : data
+  if (Array.isArray(inner.msgs)) return inner.msgs
   return pickArray(data)
 }
 
@@ -404,9 +432,15 @@ export async function fetchGroupHistory(
     return result
   }
   const fetchJson = deps.fetchJson || defaultFetchJson
+  // 2026-12-08 抓包确认：POST + JSON 体（不是 GET 查询串），Content-Type 照官方写法用 text/plain
   const data = await fetchJson(MESSAGE_ROAMING_URL(uid), {
-    headers: { Authorization: accessToken },
-    params: { queue: groupQueue(group.groupId), start: -1, end: -1 },
+    method: 'POST',
+    headers: {
+      ...authHeaders(accessToken),
+      'User-Agent': EASEMOB_UA,
+      'Content-Type': 'text/plain;charset=UTF-8',
+    },
+    data: { end: '-1', queue: groupQueue(group.groupId), start: '-1' },
   })
 
   for (const item of collectRoamingItems(data)) {

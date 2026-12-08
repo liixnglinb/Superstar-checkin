@@ -112,6 +112,10 @@ function scanForUrl(node: any, depth: number, seen: Set<any>, strong: boolean): 
 }
 
 export function extractAvatarUrl(msg: any): string | undefined {
+  // 2026-12-08 抓包实测：头像字段就是 `msg.pic`（http://photo.chaoxing.com/... 绝对地址，
+  // 公开直链、无需 Cookie）。先按实测字段取，取不到再退回深扫兜底。
+  const direct = normalizeUrl(msg?.pic)
+  if (direct) return direct
   return scanForUrl(msg, 0, new Set(), true) || scanForUrl(msg, 0, new Set(), false)
 }
 

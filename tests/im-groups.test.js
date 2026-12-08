@@ -253,7 +253,7 @@ test('listJoinedGroups：走注入的 fetch，带 Authorization，解析出群�
   assert.strictEqual(calls.length, 1)
   assert.ok(calls[0].url.includes('/users/42/joined_chatgroups'))
   assert.ok(calls[0].url.includes('detail=true'))
-  assert.strictEqual(calls[0].init.headers.Authorization, 'tok')
+  assert.strictEqual(calls[0].init.headers.Authorization, 'Bearer tok')
   assert.deepStrictEqual(groups.map((g) => g.groupId), ['1', '2'])
   assert.strictEqual(groups[1].name, '编译原理')
 })
@@ -282,13 +282,26 @@ test('fetchGroupHistory：queue 参数正确，解析出群签到活动', async 
   })
   assert.strictEqual(calls.length, 1)
   assert.ok(calls[0].url.includes('/users/42/messageroaming'))
-  assert.strictEqual(calls[0].init.params.queue, 'g1@conference.easemob.com')
-  assert.strictEqual(calls[0].init.params.start, -1)
-  assert.strictEqual(calls[0].init.params.end, -1)
-  assert.strictEqual(calls[0].init.headers.Authorization, 'tok')
+  // 2026-12-08 抓包确认：POST + JSON 体（queue / start / end）
+  assert.strictEqual(calls[0].init.method, 'POST')
+  assert.strictEqual(calls[0].init.data.queue, 'g1@conference.easemob.com')
+  assert.strictEqual(calls[0].init.data.start, '-1')
+  assert.strictEqual(calls[0].init.data.end, '-1')
+  assert.strictEqual(calls[0].init.headers.Authorization, 'Bearer tok')
   assert.strictEqual(result.activities.length, 1)
   assert.strictEqual(result.activities[0].aid, '123456')
   assert.strictEqual(result.attChatGroupCount, 1)
+})
+
+test('fetchGroupHistory：响应是 data.msgs[] 时也能解出签到', async () => {
+  const result = await fetchGroupHistory(42, 'tok', { groupId: 'g1', name: '班级群' }, {
+    pbRoot: getPbRoot(),
+    fetchJson: async () => ({
+      data: { msgs: [{ msg: encodeRoamingMessage(signAttachment()) }] },
+    }),
+  })
+  assert.strictEqual(result.activities.length, 1)
+  assert.strictEqual(result.activities[0].aid, '123456')
 })
 
 test('fetchGroupHistory：没有 Protobuf 根时不发请求、返回空结果', async () => {

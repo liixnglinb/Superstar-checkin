@@ -132,6 +132,8 @@ export async function getCourseList(cookie: string): Promise<CourseInfo[]> {
         // 班级群 / 论坛 ID：clazz（channel.content）自带，字段名未实测，按多候选键名兼容读取
         chatId: firstNonEmpty(
           channel.content?.chatid, channel.content?.chatId, channel.content?.chat_id,
+          channel.content?.clazz?.chatid, channel.content?.clazz?.chatId,
+          data.clazz?.chatid, data.clazz?.chatId,
           data.chatid, data.chatId, data.chat_id,
         ) || undefined,
         bbsId: firstNonEmpty(
