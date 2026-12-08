@@ -230,3 +230,79 @@ export async function rankSources(assetUrl: string, opts?: { chunk?: number; tim
   return [...ok, ...bad]
 }
 
+// —— 应用内下载 + 安装（原生 AppUpdater 插件）——
+// WebView 里既不能写文件也不能发起安装 Intent，所以这两步必须走原生插件；
+// 插件缺失（浏览器预览 / 旧包）时上层回退到「系统浏览器下载」。
+
+export interface InAppDownload {
+  id: number
+  path: string
+}
+
+export interface DownloadProgress {
+  status: 'pending' | 'running' | 'paused' | 'success' | 'failed'
+  downloaded: number
+  total: number
+  reason?: number
+}
+
+function updaterPlugin(): any {
+  return (window as any).Capacitor?.Plugins?.AppUpdater
+}
+
+/** 当前包是否具备应用内更新能力 */
+export function hasInAppUpdater(): boolean {
+  const p = updaterPlugin()
+  return !!(p && typeof p.download === 'function' && typeof p.progress === 'function' && typeof p.install === 'function')
+}
+
+/** 交给系统下载器后台下载（带通知栏进度），返回下载 id 与落盘路径 */
+export async function startInAppDownload(url: string, fileName: string): Promise<InAppDownload> {
+  const r = await updaterPlugin().download({ url, fileName })
+  return { id: Number(r?.id), path: String(r?.path || '') }
+}
+
+export async function getDownloadProgress(id: number): Promise<DownloadProgress> {
+  const r = await updaterPlugin().progress({ id })
+  return {
+    status: (r?.status || 'failed') as DownloadProgress['status'],
+    downloaded: Number(r?.downloaded || 0),
+    total: Number(r?.total || 0),
+    reason: r?.reason == null ? undefined : Number(r.reason),
+  }
+}
+
+/** 拉起系统安装器；Android 8+ 没给「安装未知应用」权限时 needPermission=true */
+export async function installDownloaded(path: string, id?: number): Promise<{ needPermission: boolean }> {
+  const payload: any = { path }
+  if (id != null) payload.id = id
+  const r = await updaterPlugin().install(payload)
+  return { needPermission: !!r?.needPermission }
+}
+
+/** 打开「安装未知应用」授权页 */
+export async function openInstallPermissionSettings(): Promise<void> {
+  const p = updaterPlugin()
+  if (p && typeof p.openInstallSettings === 'function') await p.openInstallSettings()
+}
+
+/** 从下载地址取 APK 文件名（去掉查询串；取不到就给固定名） */
+export function fileNameFromUrl(url: string): string {
+  try {
+    const clean = String(url || '').split('?')[0].split('#')[0]
+    const name = decodeURIComponent(clean.substring(clean.lastIndexOf('/') + 1))
+    if (name && /\.apk$/i.test(name)) return name
+  } catch {
+    /* 非法地址：走兜底名 */
+  }
+  return 'SuperstarCheckin-update.apk'
+}
+
+/** 字节数 → 人读字符串 */
+export function formatBytes(n: number): string {
+  if (!n || n <= 0) return '0 B'
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`
+  return `${n} B`
+}
+

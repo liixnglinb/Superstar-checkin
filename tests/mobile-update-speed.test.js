@@ -44,3 +44,40 @@ test('更新：启动自动检查 + 弹窗让用户选是否更新 + 用最快�
   // 启动时静默查一次（开关关闭则不查）
   assert.ok(appSrc.includes('readAutoUpdate()'), '启动没有按自动检查开关决定是否检查')
 })
+
+test('更新：优先应用内下载 + 拉起系统安装器，失败才回落浏览器', () => {
+  assert.ok(appSrc.includes('hasInAppUpdater()'), '没有判断原生更新插件是否可用')
+  assert.ok(appSrc.includes('runInAppUpdate('), '确认更新没有走应用内下载')
+  assert.ok(appSrc.includes('startInAppDownload('), '没有启动应用内下载')
+  assert.ok(appSrc.includes('getDownloadProgress('), '没有轮询下载进度')
+  assert.ok(appSrc.includes('installDownloaded('), '没有拉起系统安装器')
+  assert.ok(appSrc.includes('openInstallPermissionSettings('), '没有引导「安装未知应用」授权')
+  // 插件不可用或下载失败时必须还能用浏览器兜底
+  assert.ok(appSrc.includes('openExternal(url)'), '应用内下载失败后没有回落浏览器')
+  // update.ts 侧的能力探测与文件名解析
+  assert.ok(updateSrc.includes('export function hasInAppUpdater'), '缺少 hasInAppUpdater')
+  assert.ok(updateSrc.includes('export async function startInAppDownload'), '缺少 startInAppDownload')
+  assert.ok(updateSrc.includes('export async function installDownloaded'), '缺少 installDownloaded')
+  assert.ok(updateSrc.includes('export function fileNameFromUrl'), '缺少 fileNameFromUrl')
+})
+
+test('更新：原生插件已注册且声明了安装权限', () => {
+  const plugin = fs.readFileSync(
+    path.join(repoRoot, 'mobile', 'android', 'app', 'src', 'main', 'java', 'com', 'liixnglinb', 'chaoxingcheckin', 'AppUpdaterPlugin.java'),
+    'utf8',
+  )
+  const main = fs.readFileSync(
+    path.join(repoRoot, 'mobile', 'android', 'app', 'src', 'main', 'java', 'com', 'liixnglinb', 'chaoxingcheckin', 'MainActivity.java'),
+    'utf8',
+  )
+  const manifest = fs.readFileSync(
+    path.join(repoRoot, 'mobile', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+    'utf8',
+  )
+  assert.ok(plugin.includes('@CapacitorPlugin(name = "AppUpdater")'), '插件名不是 AppUpdater')
+  assert.ok(plugin.includes('DownloadManager'), '没有用系统下载器')
+  assert.ok(plugin.includes('ACTION_VIEW'), '没有拉起系统安装器')
+  assert.ok(plugin.includes('canRequestPackageInstalls'), '没有检查「安装未知应用」权限')
+  assert.ok(main.includes('registerPlugin(AppUpdaterPlugin.class)'), 'MainActivity 没有注册插件')
+  assert.ok(manifest.includes('REQUEST_INSTALL_PACKAGES'), '清单没有声明安装权限')
+})

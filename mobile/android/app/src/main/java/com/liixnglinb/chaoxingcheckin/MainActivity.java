@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // 必须在 super.onCreate 之前注册：桥在 onCreate 里创建，晚了就收不到调用
         registerPlugin(SystemBarsPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

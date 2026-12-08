@@ -47,6 +47,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 扫码成功时的一次轻震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 应用内更新：下载完 APK 后拉起系统安装器（Android 8+ 首次还要用户手动授权「安装未知应用」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 相机与定位都声明为「非必需」：没有硬件的设备照样能装（平板 / 模拟器） -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

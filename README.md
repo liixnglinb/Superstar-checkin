@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.4) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.4-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.5) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.5-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.5-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,18 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.5（2026-12-08，应用内更新：下载 + 直接安装）
+
+当前最新正式版，发布页：[v3.17.5](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.5)。
+
+- **应用内更新**：点「立即更新」不再跳浏览器——先按实测速度挑最快线路，再由系统下载器在后台下载（通知栏可看进度），下完直接拉起系统安装器。
+- **安装权限引导**：Android 8+ 首次需要「安装未知应用」授权，没授权时自动打开授权页并提示回来再点一次。
+- **兜底不变**：原生插件不可用或下载失败时，自动回落系统浏览器下载，不会卡在更新上。
+- 仍待真机验证：下载落盘与通知栏进度、安装器拉起、授权引导全流程。
+
 ### v3.17.4（2026-12-08，真机实测修复 + 排版细节）
 
-当前最新正式版，发布页：[v3.17.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.4)。
+发布页：[v3.17.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.4)。
 
 - **设置页 / 关于页卡片被压扁截断**：纵向 flex 容器里的卡片统一 `flex-shrink: 0`，内容超一屏时正常滚动，不再把文字与选项裁掉。
 - **课程 / 我的页顶栏不再挂着「监听中」**：`[hidden]` 现在能盖过 `.engine-status` 的 `inline-flex`。

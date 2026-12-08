@@ -33,6 +33,13 @@ import {
   rankSources,
   pickFastest,
   formatSpeed,
+  hasInAppUpdater,
+  startInAppDownload,
+  getDownloadProgress,
+  installDownloaded,
+  openInstallPermissionSettings,
+  fileNameFromUrl,
+  formatBytes,
   REPO_URL,
   type UpdateCheckResult,
   type SourceProbe,
@@ -847,6 +854,66 @@ async function openExternal(url: string): Promise<void> {
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** 正在进行的应用内下载（同一地址复用，不重复下） */
+let updateDownload: { id: number; path: string; url: string } | null = null
+let updateDownloading = false
+
+/** 弹窗还在就刷新文案（弹窗按 title|msg 判重，改 msg 才会重绘） */
+function refreshUpdateDialog(dlg: NonNullable<ModalState>, msg: string, confirmLabel?: string): void {
+  dlg.msg = msg
+  if (confirmLabel) dlg.confirmLabel = confirmLabel
+  if (modalState === dlg) {
+    modalState = { ...dlg }
+    renderSheet()
+  }
+}
+
+/**
+ * 应用内下载 → 拉起系统安装器。
+ * 任何环节失败都回落「系统浏览器下载」，不让用户卡在更新上。
+ */
+async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: string): Promise<void> {
+  if (updateDownloading) return
+  updateDownloading = true
+  try {
+    if (!updateDownload || updateDownload.url !== url) {
+      const r = await startInAppDownload(url, fileNameFromUrl(url))
+      updateDownload = { id: r.id, path: r.path, url }
+    }
+    for (;;) {
+      const p = await getDownloadProgress(updateDownload.id)
+      if (p.status === 'success') break
+      if (p.status === 'failed') throw new Error('下载失败')
+      const pct = p.total > 0 ? Math.min(99, Math.round((p.downloaded / p.total) * 100)) : 0
+      refreshUpdateDialog(
+        dlg,
+        `${base}\n\n正在应用内下载 ${pct}%\n${formatBytes(p.downloaded)} / ${formatBytes(p.total)}\n\n下载在后台进行，通知栏也能看进度。`,
+        '下载中…',
+      )
+      await sleep(500)
+    }
+    const res = await installDownloaded(updateDownload.path, updateDownload.id)
+    if (res.needPermission) {
+      await openInstallPermissionSettings()
+      refreshUpdateDialog(
+        dlg,
+        `${base}\n\n安装包已下载完成。\n系统要求先允许「安装未知应用」：请在刚打开的设置页里打开开关，回来再点一次「立即安装」。`,
+        '立即安装',
+      )
+      return
+    }
+    refreshUpdateDialog(dlg, `${base}\n\n安装包已下载完成，系统安装器已拉起。\n如果没看到安装界面，请再点一次「立即安装」。`, '立即安装')
+  } catch (e: any) {
+    updateDownload = null
+    toast(`应用内下载失败（${e?.message || '未知错误'}），改用浏览器下载`)
+    void openExternal(url)
+  } finally {
+    updateDownloading = false
+  }
+}
+
 async function runUpdateCheck(manual: boolean): Promise<void> {
   if (updateChecking) return
   updateChecking = true
@@ -865,13 +932,15 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     let target = asset || r.releaseUrl || REPO_URL
     const base = `最新正式版 ${r.latest}，当前版本 ${current}。`
     // 先把弹窗亮出来（不让用户等测速），测速完再把最快线路写进去
+    const inApp = !!asset && hasInAppUpdater()
     const dlg: NonNullable<ModalState> = {
       title: '发现新版本',
       msg: asset ? `${base}\n\n正在实测各下载线路速度…` : `${base}\n\n该版本没有附带安装包，将打开 Release 页面。`,
       confirmLabel: '立即更新',
       danger: false,
       onConfirm: () => {
-        void openExternal(target)
+        if (inApp) void runInAppUpdate(target, dlg, base)
+        else void openExternal(target)
       },
     }
     openConfirm(dlg)
@@ -883,10 +952,10 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
         const lines = probes
           .filter((p: SourceProbe) => p.ok)
           .map((p: SourceProbe) => `${p.label}：${formatSpeed(p.bps)}${p.weak ? '（仅首包时间）' : ''}`)
-        dlg.msg = `${base}\n\n实测下载速度：\n${lines.join('\n')}\n\n将用最快的「${best.label}」下载。`
+        dlg.msg = `${base}\n\n实测下载速度：\n${lines.join('\n')}\n\n将用最快的「${best.label}」${inApp ? '在应用内下载并安装' : '下载'}。`
         updateStatusText = `发现新版本 ${r.latest}（${best.label} 最快）`
       } else {
-        dlg.msg = `${base}\n\n各线路测速都没通，将用 GitHub 直连下载。`
+        dlg.msg = `${base}\n\n各线路测速都没通，将用 GitHub 直连${inApp ? '在应用内下载' : '下载'}。`
       }
       // 用户已经关掉弹窗就别再改它
       if (modalState === dlg) {
