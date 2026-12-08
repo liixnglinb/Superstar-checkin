@@ -24,6 +24,11 @@ jobs:
     name: 发布安卓包到正式版 v3.17.0
     runs-on: ubuntu-latest
     steps:
+      # gh run list/download 即便传了 --repo，也要在当前目录找到 .git 才能确定 base repo。
+      # 缺少这一步会在「取最新成功的 Android 构建」报 fatal: not a git repository。
+      - name: 检出代码
+        uses: actions/checkout@v4
+
       - name: 确认正式版 v3.17.0 已存在且是正式版
         env:
           GH_TOKEN: ${{ github.token }}
