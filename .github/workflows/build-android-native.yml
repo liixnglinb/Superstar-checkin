@@ -94,6 +94,8 @@ jobs:
           ACTUAL=$("$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | grep 'certificate SHA-256 digest:' | head -1 | awk '{print $NF}' | tr 'A-F' 'a-f')
           echo "期望签名指纹: $EXPECTED"
           echo "实际签名指纹: $ACTUAL"
+          # 申请高德 Android 平台 key 要填签名 SHA1，这里顺手打出来
+          echo "签名 SHA1（高德控制台用）: $(keytool -list -v -keystore ../mobile/debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA1:' | awk '{print $2}')"
           test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL" || {
             echo "::error::APK 签名指纹与固定 debug keystore 不一致"
             exit 1
