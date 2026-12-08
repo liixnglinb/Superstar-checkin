@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.2) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.2-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.3) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.3-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,9 +410,20 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.3（2026-12-08，Gemini 风格界面 + 新图标 + 更新测速选源）
+
+当前最新正式版，发布页：[v3.17.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.3)。
+
+- **界面重做（Gemini 风格）**：浅 / 深色 Tonal 色彩系统；签到主界面状态卡改无边框 28px 圆角 + 蓝紫光晕；底部导航改磨砂玻璃悬浮胶囊 + 新双色图标 + 弹性滑动指示器。
+- **交互手感**：Tab 切换带方向性滑入动画；支持左右滑动切页；导航、开关、进出设置页都有原生轻震；弹层统一 Material 3 缓动。
+- **设置页修复**：按钮不再悬空错位，分组内边距与基线统一，点开关 / 折叠项不再跳回顶部；关于页与免责声明页层级隔离，Android 物理返回键按层级依次关闭（扫码 → 地图选点 → 弹窗 → 弹层 → 关于 → 免责 → 设置 → 回签到页 → 退出）。
+- **更新功能补齐**：启动自动查 GitHub 正式版，有新版就弹窗让你选「立即更新 / 取消」；下载前**实测 GitHub 直连与国内镜像的吞吐**，自动用最快的那条线路下载（原生 HTTP 绕过跨域测速，跨域受限时降级为首包时间比较）。
+- **新应用图标**：白底蓝色书本对勾；安卓四层（legacy / 圆形 / 自适应前景 / 自适应背景）与 Windows ICO 全部换新。
+- 仍待真机验证：轻震与物理返回键、滑动切页、自适应图标在各家桌面的实际效果、镜像测速在真实网络下的表现。
+
 ### v3.17.2（2026-12-08，班级群签到 + 扫码优化 + 设置与关于重构）
 
-当前最新正式版，发布页：[v3.17.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.2)。
+发布页：[v3.17.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.2)。
 
 - **班级群签到**：新增「枚举环信群 → 按群拉历史消息」链路，班级群里发的签到不再只靠实时推送；课程页新增「班级群」分组。带 `att_chat_group` 的消息不静默丢弃，只记一条只含附件键名与 `atype` 的诊断日志。**该链路尚未用真实班级群消息样本验证。**
 - **修桌面端漏 atype 74**：桌面 IM 回调改为复用与移动端同一套签到判定，atype 74 的签到不再被漏掉。

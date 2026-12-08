@@ -30,8 +30,12 @@ import {
   checkForUpdate,
   readAutoUpdate,
   writeAutoUpdate,
+  rankSources,
+  pickFastest,
+  formatSpeed,
   REPO_URL,
   type UpdateCheckResult,
+  type SourceProbe,
 } from './update'
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
@@ -825,6 +829,24 @@ let updateChecking = false
 let updateStatusText = ''
 let updateResult: UpdateCheckResult | null = null
 
+/** 打开外部链接：优先用系统浏览器插件（WebView 里 window.open 可能被吞掉），否则退回 window.open */
+async function openExternal(url: string): Promise<void> {
+  try {
+    const browser = (window as any).Capacitor?.Plugins?.Browser
+    if (browser && typeof browser.open === 'function') {
+      await browser.open({ url })
+      return
+    }
+  } catch {
+    /* 插件不可用：走下面兜底 */
+  }
+  try {
+    window.open(url, '_blank')
+  } catch {
+    /* 打不开也不影响主流程 */
+  }
+}
+
 async function runUpdateCheck(manual: boolean): Promise<void> {
   if (updateChecking) return
   updateChecking = true
@@ -838,14 +860,40 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
   updateResult = r
   if (r.status === 'new') {
     updateStatusText = `发现新版本 ${r.latest}`
-    openConfirm({
+    const current = buildMeta?.version || APP_VERSION
+    const asset = r.apkUrl
+    let target = asset || r.releaseUrl || REPO_URL
+    const base = `最新正式版 ${r.latest}，当前版本 ${current}。`
+    // 先把弹窗亮出来（不让用户等测速），测速完再把最快线路写进去
+    const dlg: NonNullable<ModalState> = {
       title: '发现新版本',
-      msg: `最新正式版 ${r.latest}，当前版本 ${buildMeta?.version || APP_VERSION}。`,
-      confirmLabel: '前往下载',
+      msg: asset ? `${base}\n\n正在实测各下载线路速度…` : `${base}\n\n该版本没有附带安装包，将打开 Release 页面。`,
+      confirmLabel: '立即更新',
+      danger: false,
       onConfirm: () => {
-        window.open(r.apkUrl || r.releaseUrl || REPO_URL, '_blank')
+        void openExternal(target)
       },
-    })
+    }
+    openConfirm(dlg)
+    if (asset) {
+      const probes = await rankSources(asset)
+      const best = pickFastest(probes)
+      if (best) {
+        target = best.url
+        const lines = probes
+          .filter((p: SourceProbe) => p.ok)
+          .map((p: SourceProbe) => `${p.label}：${formatSpeed(p.bps)}${p.weak ? '（仅首包时间）' : ''}`)
+        dlg.msg = `${base}\n\n实测下载速度：\n${lines.join('\n')}\n\n将用最快的「${best.label}」下载。`
+        updateStatusText = `发现新版本 ${r.latest}（${best.label} 最快）`
+      } else {
+        dlg.msg = `${base}\n\n各线路测速都没通，将用 GitHub 直连下载。`
+      }
+      // 用户已经关掉弹窗就别再改它
+      if (modalState === dlg) {
+        modalState = { ...dlg }
+        renderSheet()
+      }
+    }
   } else if (r.status === 'latest') {
     updateStatusText = `已是最新（${r.latest}）`
     if (manual) toast('已是最新版本')
@@ -1243,7 +1291,14 @@ type SheetState =
   | { kind: 'addAccount' }
   | { kind: 'locations' }
   | { kind: 'history' }
-type ModalState = { title: string; msg: string; confirmLabel: string; onConfirm: () => void | Promise<void> } | null
+type ModalState = {
+  title: string
+  msg: string
+  confirmLabel: string
+  onConfirm: () => void | Promise<void>
+  /** false = 确认按钮用主色（更新这类「推荐动作」），缺省用危险色 */
+  danger?: boolean
+} | null
 let sheetState: SheetState | null = null
 let modalState: ModalState = null
 let lastSheetKey = ''
@@ -1315,7 +1370,7 @@ function renderSheet(): void {
           <p>${esc(modalState.msg)}</p>
           <div class="row">
             <button class="btn btn-soft" style="flex:1" data-modal-cancel>取消</button>
-            <button class="btn btn-danger" style="flex:1" data-modal-confirm>${esc(modalState.confirmLabel)}</button>
+            <button class="btn ${modalState.danger === false ? 'btn-solid' : 'btn-danger'}" style="flex:1" data-modal-confirm>${esc(modalState.confirmLabel)}</button>
           </div>
         </div>
       </div>`
