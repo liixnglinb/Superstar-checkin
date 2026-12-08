@@ -13,11 +13,14 @@ import { getProxyConfig } from './runtime-config'
  *   aquamarine5/ChaoxingSignFaker 在 issue #188 中确认该域名已废弃，
  *   并改用下面的 easecdn/easemob 直连方式）。
  * - 新路径（与 ChaoxingSignFaker 的 ChaoxingIMHelper.getEasemobConfig 一致）：
- *   ① 登录时调 userLogin4Uname.do，取 msg.accountInfo.imAccount.password
- *     （服务端下发的 DES 加密口令，十六进制串）；
- *   ② DES/ECB/PKCS5Padding、密钥 'SL2(M/eD' 解出明文口令；
+ *   ① 登录时调 userLogin4Uname.do，取 msg.accountInfo.imAccount.password；
+ *   ② 口令形状不固定：可能是 DES/ECB/PKCS5Padding（密钥 'SL2(M/eD'）加密的
+ *      十六进制密文，也可能是**非 DES 形状的原文口令**（2026-12-08 用真实账号
+ *      验证：服务端下发过 6 字符非 hex 短串，拿原文直接换 token 成功）。
+ *      因此不能无条件 DES 解密——先用 describeImPasswordFormat 判形状，
+ *      再由 resolveImPassword 决定「解密」还是「原文透传」；
  *   ③ POST https://a1-vip6.easemob.com/cx-dev/cxstudy/token
- *      { grant_type: 'password', username: uid, password: 明文口令 }
+ *      { grant_type: 'password', username: uid, password: 口令 }
  *      → { access_token, user: { uuid, username } }；
  *   ④ 用 access_token 走原有的环信 WebSocket 连接（conn.open），
  *      消息格式不变（attachmentType === 15，atype 2/74 为签到）。
@@ -43,13 +46,50 @@ export interface EasemobToken {
 /** DES 密钥（ChaoxingSignFaker 公开代码中的常量，学习通 App 同款） */
 export const IM_DES_KEY = 'SL2(M/eD'
 
+/** 口令形状类别：空 / 十六进制（可能是 DES 密文）/ 非十六进制（只能是原文口令） */
+export type ImPasswordCategory = 'empty' | 'hex' | 'non-hex'
+
+/** 口令形状描述（只含类别与长度，绝不含口令原文） */
+export interface ImPasswordFormat {
+  category: ImPasswordCategory
+  /** 去空白后的字符数 */
+  length: number
+  /** 按十六进制解析出的字节数；非 hex 形状为 0 */
+  bytes: number
+}
+
+/**
+ * 判断服务端下发的 IM 口令是什么形状（纯函数，可单元测试）。
+ *
+ * 只看形状，不解密、不返回原文：`hex` 表示「有可能是 DES 密文」，
+ * 还需要长度是偶数（奇数长度无法构成完整字节，Hex.parse 会静默丢位）。
+ */
+export function describeImPasswordFormat(imPassword: string): ImPasswordFormat {
+  const raw = typeof imPassword === 'string' ? imPassword.trim() : ''
+  if (!raw) return { category: 'empty', length: 0, bytes: 0 }
+  const isHex = /^[0-9a-fA-F]+$/.test(raw) && raw.length % 2 === 0
+  return isHex
+    ? { category: 'hex', length: raw.length, bytes: raw.length / 2 }
+    : { category: 'non-hex', length: raw.length, bytes: 0 }
+}
+
 /**
  * 解出学习通下发的 IM 口令明文（纯函数，可单元测试）。
+ *
+ * 严格模式：只接受 DES 密文形状，失败即抛错并说明属于哪一类失败
+ * （空口令 / 非 DES 密文形状 / 密钥不匹配）。需要兼容原文口令时请用
+ * resolveImPassword。
  * @param imEncryptedPassword 服务端下发的十六进制 DES 密文
  */
 export function decryptImPassword(imEncryptedPassword: string): string {
-  if (!imEncryptedPassword || typeof imEncryptedPassword !== 'string') {
+  const format = describeImPasswordFormat(imEncryptedPassword)
+  if (format.category === 'empty') {
     throw new Error('IM 加密口令为空，无法获取环信 token')
+  }
+  if (format.category !== 'hex') {
+    throw new Error(
+      `IM 口令解密失败（密文格式异常：类别 ${format.category}，长度 ${format.length} 字符）`,
+    )
   }
   const decrypted = CryptoJS.DES.decrypt(
     { ciphertext: CryptoJS.enc.Hex.parse(imEncryptedPassword.trim()) } as any,
@@ -57,8 +97,49 @@ export function decryptImPassword(imEncryptedPassword: string): string {
     { mode: CryptoJS.mode.ECB, padding: CryptoJS.pad.Pkcs7 },
   )
   const plain = decrypted.toString(CryptoJS.enc.Utf8)
-  if (!plain) throw new Error('IM 口令解密失败（密文格式异常或密钥不匹配）')
+  if (!plain) {
+    throw new Error(
+      `IM 口令解密失败（密钥不匹配：类别 ${format.category}，长度 ${format.length} 字符）`,
+    )
+  }
   return plain
+}
+
+/** 口令来源：DES 解密得到 / 直接用服务端下发的原文 */
+export type ImPasswordSource = 'des' | 'raw'
+
+export interface ResolvedImPassword {
+  password: string
+  source: ImPasswordSource
+  format: ImPasswordFormat
+}
+
+/**
+ * 得到可用于换环信 token 的口令（纯函数，可单元测试）。
+ *
+ * 规则：符合 DES 形状先尝试解密；解密失败或根本不是 DES 形状时，回落为
+ * 服务端下发的原文口令；空口令仍然抛错。
+ */
+export function resolveImPassword(imPassword: string): ResolvedImPassword {
+  const format = describeImPasswordFormat(imPassword)
+  if (format.category === 'empty') {
+    throw new Error('IM 加密口令为空，无法获取环信 token')
+  }
+  const raw = imPassword.trim()
+  if (format.category === 'hex') {
+    try {
+      return { password: decryptImPassword(raw), source: 'des', format }
+    } catch {
+      return { password: raw, source: 'raw', format }
+    }
+  }
+  return { password: raw, source: 'raw', format }
+}
+
+/** 换 token 过程中的诊断信息（只含形状类别、长度与口令来源，不含口令原文） */
+export interface ImPasswordDiagnostic {
+  format: ImPasswordFormat
+  source: ImPasswordSource
 }
 
 export type TokenFetchFn = (url: string, body: Record<string, string>) => Promise<any>
@@ -79,15 +160,19 @@ async function defaultTokenFetch(url: string, body: Record<string, string>): Pro
 /**
  * 向环信换取当前账号的 access_token。
  * @param uid 学习通 UID（Easemob 侧用户名）
- * @param imEncryptedPassword userLogin4Uname.do 下发的 DES 加密口令
+ * @param imEncryptedPassword userLogin4Uname.do 下发的 IM 口令（DES 密文或原文口令）
  * @param fetchFn 可注入的请求函数（测试用；默认走真实接口）
+ * @param onDiagnostic 可选诊断回调：只给形状类别、长度与口令来源，不给口令原文
  */
 export async function fetchEasemobToken(
   uid: number | string,
   imEncryptedPassword: string,
   fetchFn: TokenFetchFn = defaultTokenFetch,
+  onDiagnostic?: (d: ImPasswordDiagnostic) => void,
 ): Promise<EasemobToken> {
-  const password = decryptImPassword(imEncryptedPassword)
+  const resolved = resolveImPassword(imEncryptedPassword)
+  onDiagnostic?.({ format: resolved.format, source: resolved.source })
+  const password = resolved.password
   let data: any
   try {
     data = await fetchFn(EASEMOB.TOKEN_URL, {

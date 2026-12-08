@@ -97,6 +97,7 @@ export interface ImDiagnostic {
   /** 机器可读的事件码 */
   code:
     | 'token-ok'
+    | 'password-format'
     | 'no-password'
     | 'token-rejected'
     | 'token-error'
@@ -479,7 +480,14 @@ export class ImListener {
       throw err
     }
     try {
-      const { accessToken } = await fetchEasemobToken(this.uid, imPassword)
+      const { accessToken } = await fetchEasemobToken(this.uid, imPassword, undefined, (d) => {
+        // 只记形状类别、长度与口令来源：口令原文、密文、token 一律不进日志
+        const source = d.source === 'des' ? 'DES 解密' : '原文口令'
+        this.diag(
+          'password-format',
+          `IM 口令格式：${d.format.category}，长度 ${d.format.length} 字符，口令来源：${source}`,
+        )
+      })
       return accessToken
     } catch (e: any) {
       // token 被拒/接口异常：同样降为低频探测，避免对着死口令高频刷请求
