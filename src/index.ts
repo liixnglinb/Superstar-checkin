@@ -31,10 +31,21 @@ import {
 } from './providers/timetable'
 import { effectivePollPlan, worstDetectionDelaySec, shouldScanCourse, coursesToday, type PollPlan } from './providers/poll-schedule'
 import { initDisclaimer, getConsent, acceptDisclaimer } from './providers/disclaimer'
-import { DingTalkServer } from './server/dingtalk-server'
+import { DingTalkServer, toProxiedImageUrl } from './server/dingtalk-server'
 import { decodeQrFromBuffer } from './utils/qr-decoder'
 import { login, getUserInfo } from './core/login'
 import { setProxy } from './providers/runtime-config'
+import { findCourseLocation } from './providers/course-locations'
+import { listCommonLocations } from './providers/common-locations'
+import { fetchEasemobToken } from './providers/im-token'
+import {
+  listJoinedGroups,
+  fetchGroupHistory,
+  mergeGroupsWithCourses,
+  pickLatestActivity,
+  type ClassGroup,
+  type ImGroup,
+} from './providers/im-groups'
 import {
   markProcessed,
   unmarkProcessed,
@@ -200,6 +211,8 @@ async function main() {
   // applySmartPoll 每 5 分钟重算一次（节次切换时及时加密），此处先算一份初始值。
   let currentPollPlan: PollPlan = effectivePollPlan(new Date(), config.listener.pollInterval, (config.listener.pollJitter || 0) * 1000, config.smartPoll)
   let lastPollMode: string | null = null
+  /** 最近一次班级群扫描结果（控制台展示用；扫描在 IM 连接建立后后台跑） */
+  let classGroups: ClassGroup[] = []
 
   const getConsoleStatus = () => {
     const base: any = {
@@ -282,7 +295,10 @@ async function main() {
           const meta = accountManager.getMeta(a.username)
           return { username: a.username, name: meta?.name || '', schoolname: meta?.schoolname || '' }
         }),
-        courses,
+        // 封面改写成本机同源代理：超星封面无登录态打开返回 403，且控制台 CSP 只允许同源图片
+        courses: courses.map((c) => ({ ...c, imageUrl: toProxiedImageUrl(c.imageUrl, config.web?.token) })),
+        /** 班级群（枚举群 + 按群拉历史得到的列表，控制台展示用） */
+        classGroups,
         watchCourses: config.watchCourses || [],
         /** 监听总开关状态（控制台按钮据此显示） */
         listening,
@@ -538,6 +554,8 @@ async function main() {
     },
     getLogFile: () => config.log.file || '',
     getPrimaryCookie: () => getPrimaryMeta().cookie || '',
+    /** 位置数据变了（新增常用位置 / 保存设置）：把「等用户设置位置」的挂起签到重放一遍 */
+    locationsChanged: () => { void retryPendingLocationSignins() },
     /**
      * 手机端二维码「先识别、后确认」+ 多账号（feat/mobile-qr-multi-account）。
      * 注意闭包引用了后面才初始化的 accountManager / checkinHandler：这些回调只在收到
@@ -740,6 +758,35 @@ async function main() {
   }
 
   // 7. 处理签到事件的统一函数（IM 与轮询共用，内部已做全局去重）
+  /** 等用户设置位置的签到：用户保存位置后由 retryPendingLocationSignins 重放（与安卓端一致） */
+  const pendingLocation = new Map<string, { courseId: number; classId: number; courseName: string }>()
+  const needLocationNotified = new Set<string>()
+
+  function queueNeedLocation(aid: string, courseId: number, classId: number, courseName: string): void {
+    pendingLocation.set(aid, { courseId, classId, courseName })
+    logger.warn(`${courseName} 需要位置签到但没有可用位置：请先设置签到位置`)
+    if (needLocationNotified.has(aid)) return
+    needLocationNotified.add(aid)
+    if (needLocationNotified.size > 300) needLocationNotified.clear()
+    notifier.notify(
+      '📍 请选择签到位置',
+      `${courseName} 需要位置签到：请在控制台「设置 → 常用位置」添加位置，或在 config.yaml 的 geo.locations 里给这门课设置坐标，保存后会自动签到`,
+    ).catch(() => {})
+  }
+
+  /** 用户刚保存了位置：把「等选位置」的签到重放一遍 */
+  async function retryPendingLocationSignins(): Promise<void> {
+    if (!pendingLocation.size) return
+    const items = [...pendingLocation.entries()]
+    pendingLocation.clear()
+    for (const [aid, it] of items) {
+      unmarkProcessed(aid)
+      await processCheckin(aid, it.courseId, it.classId, it.courseName).catch(() => {
+        /* 失败已记日志 */
+      })
+    }
+  }
+
   const processCheckin = async (
     aid: string,
     courseId: number,
@@ -783,6 +830,16 @@ async function main() {
         return
       }
 
+      // 位置签到：没有可用位置就先提醒用户去设置，选完再签（与安卓端一致：不提交、不报失败）
+      if (checkinInfo.type === 'location') {
+        const hasLocation = !!findCourseLocation(config.geo.locations, courseId)
+          || listCommonLocations(config.storage.dataDir).length > 0
+        if (!hasLocation) {
+          queueNeedLocation(aid, courseId, classId, courseName)
+          return
+        }
+      }
+
       // 签到前确认：先弹通知倒计时，用户可取消，超时自动签
       if (config.checkin.confirmBefore?.enabled) {
         const waitSec = Math.max(3, config.checkin.confirmBefore.waitSeconds || 10)
@@ -813,9 +870,41 @@ async function main() {
       }
 
       if (!manual && (!listening || disabledCourses.has(String(courseId)))) { unmarkProcessed(aid); return }
+
+      // 位置签到不立刻签：第 10 秒 ~ 第 1 分钟之间随机时刻再签（与安卓端一致）。
+      // 已开「模拟人类延迟」时不再叠加，避免两次等待叠成几分钟。
+      if (checkinInfo.type === 'location' && !config.checkin.humanDelay?.enabled) {
+        const delayMs = 10_000 + Math.floor(Math.random() * 50_000)
+        logger.info(`${courseName} 位置签到已排队：${Math.round(delayMs / 1000)} 秒后自动签到`)
+        await new Promise(r => setTimeout(r, delayMs))
+      }
+
+      // 常用位置作为兜底坐标（与安卓端一致）：引擎只认 config.geo.locations（按 courseId 匹配），
+      // 这里把第一条常用位置以 courseId='*' 临时挂进去（findConfigLocation 会兜底命中）。
+      // 用户自己在 config.yaml 里配了 '*' 条目时不覆盖。
+      if (checkinInfo.type === 'location' && Array.isArray(config.geo.locations)
+        && !config.geo.locations.some((l: any) => String(l.courseId) === '*')) {
+        const common = listCommonLocations(config.storage.dataDir)
+        if (common.length) {
+          config.geo.locations.push({
+            courseId: '*',
+            lat: common[0].lat,
+            lon: common[0].lon,
+            address: common[0].address || '',
+          } as any)
+        }
+      }
+
       const results = await checkinHandler.handle(aid, courseId, classId, courseName, checkinInfo)
       const summary = results.map(r => `${r.accountName}: ${r.success ? '✅' : '❌'} ${r.message}`).join('\n')
       await notifier.notify(`✅ ${courseName} 签到结果`, summary)
+
+      // 仍然解析不出坐标（比如只加了常用位置、这门课没有预设）：回到「等用户选位置」，不报失败
+      if (checkinInfo.type === 'location' && results.length
+        && results.every(r => !r.success && String(r.message || '').includes('没有教师坐标'))) {
+        queueNeedLocation(aid, courseId, classId, courseName)
+        return
+      }
 
       // 失败重试：任一账号失败都允许下一轮重试；已成功账号重复提交通常会返回“已签到”
       const anyFailed = results.some(r => !r.success)
@@ -832,6 +921,94 @@ async function main() {
   // 8. 启动监听器
   const cancelledAids = new Set<string>()
   let imListener: ImListener | null = null
+
+  /** 群历史里的签到只处理「最近 6 小时」内的：漫游历史会把已结束的老活动一并拉回来（与安卓端一致） */
+  const GROUP_ACTIVITY_MAX_AGE_MS = 6 * 60 * 60 * 1000
+
+  /** 消息时间戳归一化到毫秒（Meta.timestamp 的单位未实测：小于 1e12 视为秒） */
+  function normalizeTimestamp(ts: number): number {
+    if (!ts || !Number.isFinite(ts)) return 0
+    return ts < 1e12 ? ts * 1000 : ts
+  }
+
+  /**
+   * 扫描班级群：枚举已加入的群 → 按群拉漫游历史 → 解析出的签到活动走现有 processCheckin。
+   *
+   * 实时推送不一定收得到群消息（推送时刻不在线 / 群消息投递方式与单聊不同），
+   * 这条链路是兜底（与安卓端 scanClassGroups 同一套实现）。
+   * 环信 Protobuf 取自 IM 监听器的连接（`conn.context.root`）；取不到时只枚举群、不拉历史。
+   */
+  async function scanClassGroups(): Promise<ClassGroup[]> {
+    const merged: ClassGroup[] = []
+    const pbRoot = imListener?.getProtobufRoot() || null
+    for (const acc of config.accounts) {
+      const meta = accountManager.getMeta(acc.username)
+      if (!meta.cookie || !meta.uid) continue
+
+      let imPassword = ''
+      try {
+        const info = await getUserInfo(meta.cookie)
+        imPassword = info.imEncryptedPassword || ''
+      } catch (e: any) {
+        logger.warn(`[${meta.name}] 班级群扫描：拉取 IM 口令失败（${e.message}）`)
+        continue
+      }
+      if (!imPassword) {
+        logger.warn(`[${meta.name}] 班级群扫描：学习通没有下发 IM 口令，跳过`)
+        continue
+      }
+
+      let accessToken = ''
+      try {
+        accessToken = (await fetchEasemobToken(meta.uid, imPassword)).accessToken
+      } catch (e: any) {
+        logger.warn(`[${meta.name}] 班级群扫描：换环信 token 失败（${e.message}）`)
+        continue
+      }
+
+      let groups: ImGroup[] = []
+      try {
+        groups = await listJoinedGroups(meta.uid, accessToken)
+      } catch (e: any) {
+        logger.warn(`[${meta.name}] 班级群扫描：枚举群失败（${e.message}）`)
+        continue
+      }
+      logger.info(`[${meta.name}] 班级群：${groups.length} 个`)
+
+      const list = mergeGroupsWithCourses(groups, courses)
+      for (let i = 0; i < list.length; i++) {
+        const g = list[i]
+        let activities: Awaited<ReturnType<typeof fetchGroupHistory>>['activities'] = []
+        try {
+          const hist = await fetchGroupHistory(meta.uid, accessToken, groups[i], { pbRoot })
+          activities = hist.activities
+        } catch (e: any) {
+          logger.warn(`[${meta.name}] 群 ${g.name} 拉历史失败（${e.message}）`)
+        }
+        const latest = pickLatestActivity(activities)
+        if (latest) g.latestActivity = latest
+
+        const now = Date.now()
+        for (const a of activities) {
+          const ts = normalizeTimestamp(a.timestamp)
+          // 时间戳拿不到、或早于 6 小时前的历史活动：只展示，不自动签（避免对已结束的活动提交出一堆失败记录）
+          if (!ts || now - ts > GROUP_ACTIVITY_MAX_AGE_MS) continue
+          // 群附件里可能拿不到课程 / 班级 ID：这种只展示，不去提交（提交必然失败）
+          if (!a.courseId || !a.classId) {
+            logger.info(`[${meta.name}] 群 ${g.name} 的活动 ${a.aid} 缺课程/班级 ID，只展示不自动签`)
+            continue
+          }
+          logger.info(`班级群发现签到: ${a.courseName || g.name} (aid: ${a.aid})`)
+          watchdog.lastActivityAt = Date.now()
+          await processCheckin(a.aid, a.courseId, a.classId, a.courseName || g.name)
+        }
+      }
+      merged.push(...list)
+    }
+    classGroups = merged
+    return classGroups
+  }
+
   if (config.listener.mode === 'im' || config.listener.mode === 'hybrid') {
     const { ImListener: ImListenerImpl, isImCheckinActivity } = await import('./listeners/im-listener')
     const { detectAttChatGroup, describeGroupAttachment } = await import('./providers/im-groups')
@@ -901,6 +1078,13 @@ async function main() {
       const dayWorst = worstDetectionDelaySec(base, jitter)
       const nightWorst = worstDetectionDelaySec(base * mult, jitter)
       logger.warn(`IM 通道未通（未拿到 IM 口令或环信 token 被拒），每 6 小时探测一次恢复情况；签到检测由轮询兜底，最长延迟约上课时段 ${classWorst} 秒、白天 ${dayWorst} 秒、夜间 ${nightWorst} 秒；IM 恢复后自动接回`)
+    }
+
+    // 班级群链路：枚举群 → 按群拉历史（后台跑，失败只记日志，不影响 IM 监听与轮询）
+    if (config.accounts.length > 0) {
+      void scanClassGroups().catch((e: any) => {
+        logger.warn(`班级群扫描异常: ${e?.message || e}`)
+      })
     }
   }
 

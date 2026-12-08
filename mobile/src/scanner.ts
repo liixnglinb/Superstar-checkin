@@ -387,7 +387,7 @@ export function openScanner(opts: ScannerOptions): void {
       const perm = document.createElement('div')
       perm.className = 'scan-perm'
       perm.innerHTML = `
-        <div style="margin-bottom:12px">相机没打开。请在系统设置里给「学习通自动签到」相机权限，或直接从相册选签到码截图。</div>
+        <div style="margin-bottom:12px">相机没打开。请在系统设置里给「学习通签到助手」相机权限，或直接从相册选签到码截图。</div>
         <button type="button" class="btn btn-soft btn-block" id="scan-retry">重试</button>`
       center.appendChild(perm)
       perm.querySelector('#scan-retry')?.addEventListener('click', () => {

@@ -467,7 +467,7 @@ export function getConsolePage(status: ConsoleStatus, token: string, options?: {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>学习通自动签到</title>
+<title>学习通签到助手</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#10151B">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1153,7 +1153,7 @@ ${VOYRA_UI_CSS}
     <div class="titlebar-drag">
       <div class="app-branding">
         ${ICONS.appMark}
-        <span class="app-title">学习通自动签到</span>
+        <span class="app-title">学习通签到助手</span>
         <span class="app-ver">v${esc(version)}</span>
       </div>
     </div>
@@ -1178,7 +1178,7 @@ ${VOYRA_UI_CSS}
       <div class="sidebar-brand">
         ${ICONS.appMark}
         <span class="sidebar-brand-name">
-          <span class="sidebar-brand-title">学习通自动签到</span>
+          <span class="sidebar-brand-title">学习通签到助手</span>
           <span class="sidebar-brand-ver">v${esc(version)}</span>
         </span>
       </div>
@@ -1354,6 +1354,10 @@ ${VOYRA_UI_CSS}
           <div class="card-head"><div><h3 class="card-title">课程列表</h3><p class="card-desc">点击卡片切换监听状态</p></div></div>
           <div class="course-grid" id="scheduleGrid"><div class="grid-empty">加载中...</div></div>
         </div>
+        <div class="card" id="classGroupsCard" style="display:none">
+          <div class="card-head"><div><h3 class="card-title">班级群</h3><p class="card-desc">枚举到的班级群与群内最新签到活动（与安卓端同一套链路）</p></div></div>
+          <div class="card-body" id="classGroupsBox"></div>
+        </div>
       </section>
 
       <!-- ===== 历史（模块 5） ===== -->
@@ -1508,8 +1512,8 @@ ${VOYRA_UI_CSS}
     <div class="modal-head"><span class="modal-title">${ICONS.shield}<span>免责声明</span></span></div>
     <div class="modal-body">
       <div class="disclaimer-scroll">
-        <h3>学习通自动签到助手 免责声明</h3>
-        <p>感谢使用学习通自动签到助手（以下简称"本软件"）。在使用本软件前，请仔细阅读并充分理解以下全部条款。您点击下方「同意并继续」按钮，即表示您已阅读、理解并自愿接受本声明的全部内容，并自愿承担使用本软件的全部风险与后果。</p>
+        <h3>学习通签到助手 免责声明</h3>
+        <p>感谢使用学习通签到助手（以下简称"本软件"）。在使用本软件前，请仔细阅读并充分理解以下全部条款。您点击下方「同意并继续」按钮，即表示您已阅读、理解并自愿接受本声明的全部内容，并自愿承担使用本软件的全部风险与后果。</p>
         <h4>一、软件性质与使用范围</h4>
         <p>1. 本软件是一款免费、开源的个人学习辅助工具，用于协助使用者在本人已选课程中完成学习通平台的签到操作，以减轻重复性操作负担。</p>
         <p>2. 本软件不提供任何商业服务、不收取任何费用、不附带任何形式的技术支持承诺或可用性承诺。作者与使用者之间不构成任何服务合同关系。</p>
@@ -3016,6 +3020,20 @@ ${VOYRA_UI_CSS}
       var d=results[0],notesData=results[1]
       if(!d.ok||!d.schedule){grid.innerHTML='<div class="grid-empty">加载失败</div>';return}
       var list=d.schedule,notes=notesData.notes||{}
+      // 班级群（枚举群 + 按群拉历史；取不到就整块不显示）
+      var gCard=$('classGroupsCard'),gBox=$('classGroupsBox')
+      if(gCard&&gBox){
+        var groups=Array.isArray(d.classGroups)?d.classGroups:[]
+        if(!groups.length){gCard.style.display='none'}
+        else{
+          gCard.style.display=''
+          gBox.innerHTML=groups.map(function(g){
+            var act=g.latestActivity
+            var actText=act?('最新活动：'+esc(act.atypeName||act.title||String(act.aid))):'暂无签到活动'
+            return '<div class="acct-row"><div class="acct-info"><div class="acct-name">'+esc(g.name||'未命名群')+'</div><div class="acct-sub">'+esc(g.courseName||'未匹配到课程')+' · '+actText+'</div></div></div>'
+          }).join('')
+        }
+      }
       var total2=list.length,watching=list.filter(function(c){return c.watching&&!c.isRetired}).length,retired=list.filter(function(c){return c.isRetired}).length
       var succ=list.reduce(function(a,c){return a+(c.success||0)},0),fail=list.reduce(function(a,c){return a+(c.fail||0)},0)
       var el

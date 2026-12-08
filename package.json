@@ -1,6 +1,6 @@
 {
   "name": "chaoxing-auto-sign",
-  "version": "3.17.7",
+  "version": "3.17.8",
   "description": "Chaoxing (学习通) Auto Check-in System v3",
   "main": "electron/main.js",
   "scripts": {
@@ -64,10 +64,10 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "productName": "学习通自动签到",
+  "productName": "学习通签到助手",
   "build": {
     "appId": "com.liixnglinb.chaoxing-checkin",
-    "productName": "学习通自动签到",
+    "productName": "学习通签到助手",
     "directories": {
       "output": "dist-electron",
       "buildResources": "assets"
@@ -113,7 +113,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "学习通自动签到",
+      "shortcutName": "学习通签到助手",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "artifactName": "SuperstarCheckin-Setup-${version}.${ext}"

@@ -37,7 +37,7 @@ process.on('uncaughtException', (err) => {
   const file = logCrash('uncaughtException', (err && err.stack) || String(err))
   try {
     require('electron').dialog.showErrorBox(
-      '学习通自动签到 出现异常',
+      '学习通签到助手 出现异常',
       `${(err && err.message) || err}\n\n详细日志：${file}\n软件即将退出。重新打开即可继续使用，配置与签到记录都已保存在本地。`
     )
   } catch (_) { /* 弹窗失败不影响日志 */ }
@@ -252,7 +252,7 @@ function openWindow() {
     height: 800,
     minWidth: 980,
     minHeight: 640,
-    title: '学习通自动签到',
+    title: '学习通签到助手',
     icon: ICON,
     // 无边框自绘标题栏：去掉系统深色标题栏（大黑边），标题栏与内置 UI 融为一体
     frame: false,
@@ -321,7 +321,7 @@ function openWindow() {
 function createTray() {
   const img = nativeImage.createFromPath(ICON)
   tray = new Tray(img.resize({ width: 16, height: 16 }))
-  tray.setToolTip('学习通自动签到 · 运行中')
+  tray.setToolTip('学习通签到助手 · 运行中')
   rebuildTrayMenu('今日已签 - · 失败 -')
   tray.on('double-click', () => openWindow())
   // 每 30 秒刷新托盘今日统计（句柄存下来，退出时统一 clear）
@@ -791,8 +791,7 @@ app.whenReady().then(() => {
   try {
     // 安装版的数据此前落在程序目录（cwd=安装目录）：config.yaml/data/ 与程序文件混在一起，
     // 卸载时 NSIS 只删已知文件，运行期生成的用户数据就成了残留。
-    // 打包态把工作目录切到 userData（%APPDATA%\学习通自动签到），旧数据一次性搬过去；
-    // rename 失败（占用/跨卷）就留在原地继续用，绝不挡启动。
+    // 打包态把工作目录切到 userData，旧数据一次性搬过去；rename 失败（占用/跨卷）就留在原地继续用，绝不挡启动。
     if (app.isPackaged) {
       try {
         const userData = app.getPath('userData')
@@ -801,6 +800,19 @@ app.whenReady().then(() => {
           const src = path.join(process.cwd(), name)
           const dst = path.join(userData, name)
           if (fs.existsSync(src) && !fs.existsSync(dst)) fs.renameSync(src, dst)
+        }
+        // v3.17.8 改名「学习通自动签到」→「学习通签到助手」：productName 变了，userData 目录也跟着变
+        // （%APPDATA%\学习通自动签到 → %APPDATA%\学习通签到助手）。新目录里没有配置而旧目录有，
+        // 就把旧目录整体拷过来（复制而不是移动：旧目录留着当备份，删错还能找回）。
+        try {
+          const legacy = path.join(app.getPath('appData'), '学习通自动签到')
+          if (legacy !== userData && fs.existsSync(path.join(legacy, 'config.yaml'))
+            && !fs.existsSync(path.join(userData, 'config.yaml'))) {
+            fs.cpSync(legacy, userData, { recursive: true, force: false, errorOnExist: false })
+            console.log('已从旧数据目录迁移用户数据：', legacy, '→', userData)
+          }
+        } catch (e) {
+          console.error('旧数据目录迁移失败（将使用空配置启动）:', e)
         }
         process.chdir(userData)
       } catch (e) {

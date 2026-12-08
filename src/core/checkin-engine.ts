@@ -10,6 +10,24 @@ import { getLearnedLocation, saveLearnedLocation } from '../utils/location'
 import { getProxyConfig } from '../providers/runtime-config'
 
 /**
+ * 取第一个「看起来是真坐标」的值（纯函数，可单元测试）。
+ *
+ * 空串 / null / undefined / 非数字 / 0 都视为无效（学习通实测会把没坐标的字段下发成空串）。
+ * 全部无效时返回 null。
+ */
+export function pickCoordinate(...values: any[]): number | null {
+  for (const v of values) {
+    if (v === undefined || v === null) continue
+    const s = String(v).trim()
+    if (!s) continue
+    const n = Number(s)
+    if (!Number.isFinite(n) || n === 0) continue
+    return n
+  }
+  return null
+}
+
+/**
  * 签到引擎 - 核心签到逻辑
  *
  * 完整签到流程：preSign → analysis → stuSignajax
@@ -88,14 +106,23 @@ export class CheckinEngine {
 
     const result: CheckinInfo = { type }
 
-    // 位置签到：直接取活动携带的教师发布坐标（不依赖"显示地址"开关，坐标存在即用）
-    if (type === 'location' && d.locationLatitude && d.locationLongitude) {
-      result.location = {
-        address: d.locationText || '',
-        lat: d.locationLatitude,
-        lon: d.locationLongitude,
-        range: d.locationRange || '',
-        courseId: '*',
+    // 位置签到：取活动携带的教师发布坐标（不依赖"显示地址"开关，坐标存在即用）。
+    // 2026-12-08 抓包实测：`locationLatitude` / `locationLongitude` 可能是空串、`locationRange` 可能是 null，
+    // 坐标实际落在 `latitude` / `longitude` 或高德坐标 `locationLatitude_gd` / `locationLongitude_gd` 里，
+    // 所以三组字段依次兜底（原来只读第一组 → 实测活动全部读不到坐标）。
+    if (type === 'location') {
+      const lat = pickCoordinate(d.locationLatitude, d.latitude, d.locationLatitude_gd)
+      const lon = pickCoordinate(d.locationLongitude, d.longitude, d.locationLongitude_gd)
+      if (lat !== null && lon !== null) {
+        result.location = {
+          address: d.locationText || '',
+          lat,
+          lon,
+          range: d.locationRange || '',
+          courseId: '*',
+        }
+      } else {
+        logger.warn(`位置签到活动 ${activeId} 未带教师坐标（locationLatitude / latitude / _gd 三组字段都为空）`)
       }
     }
 

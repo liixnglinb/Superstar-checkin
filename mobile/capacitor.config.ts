@@ -3,7 +3,7 @@ import { KeyboardResize } from '@capacitor/keyboard';
 
 const config: CapacitorConfig = {
   appId: 'com.liixnglinb.chaoxingcheckin',
-  appName: '学习通自动签到',
+  appName: '学习通签到助手',
   webDir: 'www',
   backgroundColor: '#FFFFFF',
   android: {

@@ -1,4 +1,4 @@
-# 📅 学习通自动签到助手 · ChaoXing Auto Sign
+# 📅 学习通签到助手 · ChaoXing Auto Sign
 
 <div align="center">
 
@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.7) |
-| 🤖 安卓 | [**SuperstarCheckin-3.17.7-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.7-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.8) |
+| 🤖 安卓 | [**SuperstarCheckin-3.17.8-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.17.8-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -281,8 +281,9 @@ npx electron-builder --win nsis --x64
 
 ## ⚙️ 配置文件（config.yaml）
 
-安装版位于 `%APPDATA%\学习通自动签到\config.yaml`（v3.10.1 之前装在程序目录，
-升级后首次启动会自动搬运过去）；从源码运行时位于项目根目录。首次运行自动生成。常用配置项：
+安装版位于 `%APPDATA%\学习通签到助手\config.yaml`（v3.10.1 之前装在程序目录，
+升级后首次启动会自动搬运过去；v3.17.8 改名后，旧目录 `%APPDATA%\学习通自动签到` 里的数据会在
+首次启动时整体复制到新目录，旧目录保留作备份）；从源码运行时位于项目根目录。首次运行自动生成。常用配置项：
 
 ```yaml
 # 账号配置（密码 DPAPI 加密存储）
@@ -361,7 +362,7 @@ dingtalk:
 
 ## 🗂️ 数据与备份
 
-安装版全部运行数据都在 `%APPDATA%\学习通自动签到\` 下，卸载程序不会删除它们（重装数据还在）：
+安装版全部运行数据都在 `%APPDATA%\学习通签到助手\` 下（v3.17.8 改名，旧目录 `%APPDATA%\学习通自动签到` 的数据首次启动自动复制过来），卸载程序不会删除它们（重装数据还在）：
 
 | 文件 / 目录 | 作用 |
 |---|---|
@@ -410,9 +411,23 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.17.8（2026-12-08，改名「学习通签到助手」+ Windows 端功能对齐 + 抓包实测修正）
+
+当前最新正式版，发布页：[v3.17.8](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.8)。
+
+- **改名**：软件名由「学习通自动签到」改为「**学习通签到助手**」（Windows 安装包 / 快捷方式 / 托盘提示、控制台标题与侧栏、安卓桌面图标与应用名、更新下载通知标题）。
+- **Windows 数据自动迁移**：改名后数据目录变成 `%APPDATA%\学习通签到助手`，首次启动会把旧目录 `%APPDATA%\学习通自动签到` 的配置与签到记录整体复制过来（旧目录保留作备份，配置不会「消失」）。
+- **位置签到坐标兜底（两端）**：抓包实测活动的 `locationLatitude` / `locationLongitude` 是空串、`locationRange` 为 null，坐标实际落在 `latitude` / `longitude` 或高德 `locationLatitude_gd` / `locationLongitude_gd` 里 —— 现在三组字段依次兜底，不再读不到教师坐标。
+- **封面 / 班级群图带登录态加载（两端）**：超星图片无登录态打开返回 403，不能当公开直链。Windows 走本机同源图片代理（带主账号 Cookie），安卓走原生 HTTP 带 Cookie 拉成 data URL；取不到就落回首字色块。
+- **Windows 端功能对齐安卓**：
+  - 班级群枚举扫描：枚举已加入的群 → 按群拉漫游历史 → 解析出的签到直接走签到流程；控制台「课程」页新增「班级群」卡片。
+  - 位置签到规则：没有预设位置时提醒「请选择签到位置」并挂起（不提交、不报失败），设置好位置后自动重放；已有位置时在第 10 秒 ~ 第 1 分钟之间随机时刻签；常用位置作为兜底坐标接入。
+- **班级群解析加固**：群描述里课程 ID 的键名是 `courseid `（带一个尾空格），已兼容；课程列表拼不上时用群描述自带的课程 / 班级 ID 兜底。
+- 仍待真机验证：封面带登录态加载、班级群真实签到自动完成、位置坐标兜底命中。
+
 ### v3.17.7（2026-12-08，更新弹窗流程 + 位置签到规则）
 
-当前最新正式版，发布页：[v3.17.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.7)。
+发布页：[v3.17.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.17.7)。
 
 - **更新弹窗**：打开应用发现新版本后，「立即更新」先处于**禁用**状态并显示「正在测速」；测速完成后显示「发布新版本」、最新正式版与当前版本号、更新内容（Release 说明没实质内容时取两次版本之间的提交标题）以及各线路实测速度，按钮恢复可点。
 - **位置签到（没有预设位置）**：先发通知「请选择签到位置」并把这次签到挂起，**不提交也不报失败**；在地图上选好位置保存后自动重放签到。

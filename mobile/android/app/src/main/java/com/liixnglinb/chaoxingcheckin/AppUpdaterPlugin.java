@@ -59,7 +59,7 @@ public class AppUpdaterPlugin extends Plugin {
             }
 
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            req.setTitle("学习通自动签到 · 更新");
+            req.setTitle("学习通签到助手 · 更新");
             req.setDescription(fileName);
             req.setMimeType(MIME_APK);
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);

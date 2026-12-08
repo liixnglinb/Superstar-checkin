@@ -6,17 +6,19 @@
  * 与单聊不同就收不到）。这里补上「进群拉历史」这条兜底链路，做法照
  * aquamarine5/ChaoxingSignFaker 公开代码（唯一已证实可行的路径）。
  *
- * ⚠️ 未实测（2026-12-08，务必如实对待）：
- *  1. 群签到消息的附件键到底是 `att_chat_course` 还是 `att_chat_group` —— **未实测**。
- *     官方学习通 App 的字符串表里两个键并列存在（`att_chat_group` / `att_chat_course`），
- *     但 `att_chat_group` 的结构与用途字符串表给不出。本模块先按 `att_chat_course` 解析，
- *     带 `att_chat_group` 的消息一律不静默丢弃，改记一条诊断日志（只含附件键名与 atype）。
- *  2. 实时推送（`onTextMessage`）能否收到群消息 —— **未实测**。
- *  3. `messageroaming` 按群拉历史能否真的拉到签到消息 —— **未实测**。
- *  4. `joined_chatgroups` 返回体的数组键名、漫游消息里 Base64 字段名 —— **未实测**，
- *     这里按多候选键名兼容读取。
- *  5. `backclazzdata` 返回的 clazz 是否真的带 `chatid` / `bbsid`、以及它与环信群 ID
- *     是否同一个值 —— **未实测**，按多候选键名兼容读取。
+ * 2026-12-08 抓包实测结论（真实账号、真实群）：
+ *  1. 群签到消息附件**只有 `att_chat_course`**，11/11 条都没有 `att_chat_group`
+ *     （APK 字符串表里有这个键，但活的签到消息不用它）。带 `att_chat_group` 的消息仍不静默丢弃，
+ *     记一条只含附件键名与 atype 的诊断日志。
+ *  2. 位置签到与二维码签到**都是 atype 2**；atype 74 本次没出现，仍按 2 / 74 都当签到处理。
+ *  3. 鉴权 `Authorization: Bearer <token>` + UA `Easemob-SDK(Android) 4.9.0.1`；
+ *     漫游消息是 **POST + JSON 体** `{end,queue,start}`，消息数组在 `data.msgs[]`；
+ *     `joined_chatgroups` 的数组键是 `data`。
+ *  4. 群描述 `description.courseInfo` 的课程 ID 键名是 `courseid `（带尾空格），与消息里的 `courseid` 不一致。
+ *  5. 群描述 / 课程封面里的 `imageUrl` **无登录态打开返回 403**，不能当公开直链（需带 Cookie 加载）。
+ *
+ * 仍未实测：实时推送（`onTextMessage`）能否收到群消息；`clazz.chatid` 与环信群 ID 是否同一个值
+ * （实测账号无课程数据可比）。
  *
  * 安全：诊断日志只写附件键名与 atype，绝不写消息正文、口令、token、密文。
  */
@@ -46,6 +48,9 @@ export interface ImGroup {
   imageUrl?: string
   /** `description`（JSON 串）里解析出的 `courseInfo.coursename`，用于兜底群名 */
   courseName?: string
+  /** `description.courseInfo` 里的课程 / 班级 ID（群描述自带，拼不上课程列表时兜底） */
+  courseId?: string
+  classId?: string
 }
 
 /** 群里解析出来的一条签到活动（结构与课程活动消息一致，群只是不同的投递容器） */
@@ -310,17 +315,47 @@ export function detectAttChatGroup(att: any): { attachmentKeys: string[]; atype?
 
 // ===================== 枚举群 =====================
 
-/** 从 `description`（JSON 串）里取 `courseInfo.coursename`，兜底群名（纯函数，可单元测试） */
-export function parseGroupDescriptionCourseName(description: unknown): string | undefined {
-  if (typeof description !== 'string' || !description) return undefined
+/**
+ * 群 `description`（JSON 串）里 `courseInfo` 的解析结果（纯函数，可单元测试）。
+ *
+ * 2026-12-08 抓包实测：群描述里的课程 ID 键名是 **`courseid `（带一个尾空格）**，
+ * 而消息附件里的 `courseInfo` 用的是 `courseid`（无空格）——两处键名不一致，
+ * 只读 `courseid` 会读到空。这里两种写法都兼容。
+ */
+export interface GroupDescriptionInfo {
+  courseName?: string
+  courseId?: string
+  classId?: string
+  imageUrl?: string
+}
+
+function nonEmptyText(v: unknown): string | undefined {
+  if (typeof v !== 'string' && typeof v !== 'number') return undefined
+  const s = String(v).trim()
+  return s ? s : undefined
+}
+
+export function parseGroupDescription(description: unknown): GroupDescriptionInfo {
+  if (typeof description !== 'string' || !description) return {}
   let parsed: any
   try {
     parsed = JSON.parse(description)
   } catch {
-    return undefined
+    return {}
   }
-  const name = parsed?.courseInfo?.coursename
-  return typeof name === 'string' && name ? name : undefined
+  const info = parsed?.courseInfo
+  if (!info || typeof info !== 'object') return {}
+  return {
+    courseName: nonEmptyText(info.coursename),
+    courseId: nonEmptyText(info['courseid '] ?? info.courseid ?? info.courseId),
+    classId: nonEmptyText(info.classid ?? info.classId),
+    imageUrl: nonEmptyText(info.imageUrl),
+  }
+}
+
+/** 从 `description`（JSON 串）里取 `courseInfo.coursename`，兜底群名（纯函数，可单元测试） */
+export function parseGroupDescriptionCourseName(description: unknown): string | undefined {
+  return parseGroupDescription(description).courseName
 }
 
 /** 群列表响应里找数组：2026-12-08 抓包确认数组键名是 `data`；其余键名保留作兜底 */
@@ -334,31 +369,25 @@ function pickArray(data: any): any[] {
 }
 
 /** 群头像：优先 `imageUrl`，其次 `description`（JSON 串）里的 `courseInfo.imageUrl` */
-function pickGroupImageUrl(raw: any): string | undefined {
+function pickGroupImageUrl(raw: any, desc: GroupDescriptionInfo): string | undefined {
   if (typeof raw?.imageUrl === 'string' && raw.imageUrl) return raw.imageUrl
-  if (typeof raw?.description === 'string' && raw.description) {
-    try {
-      const url = JSON.parse(raw.description)?.courseInfo?.imageUrl
-      if (typeof url === 'string' && url) return url
-    } catch {
-      /* description 不是 JSON：忽略 */
-    }
-  }
-  return undefined
+  return desc.imageUrl
 }
 
-/** 群实体 → ImGroup（只有名、ID、头像三字段；群成员字段不存在，不要假设有） */
+/** 群实体 → ImGroup（只有名、ID、头像与群描述里的课程信息；群成员字段不存在，不要假设有） */
 export function normalizeGroup(raw: any): ImGroup | null {
   if (!raw || typeof raw !== 'object') return null
   const groupId = String(raw.id ?? raw.groupId ?? raw.groupid ?? '')
   if (!groupId) return null
-  const courseName = parseGroupDescriptionCourseName(raw.description)
-  const imageUrl = pickGroupImageUrl(raw)
+  const desc = parseGroupDescription(raw.description)
+  const imageUrl = pickGroupImageUrl(raw, desc)
   return {
     groupId,
-    name: String(raw.name || courseName || groupId),
+    name: String(raw.name || desc.courseName || groupId),
     imageUrl,
-    courseName,
+    courseName: desc.courseName,
+    courseId: desc.courseId,
+    classId: desc.classId,
   }
 }
 
@@ -485,8 +514,9 @@ export function mergeGroupsWithCourses(groups: ImGroup[], courses: CourseInfo[])
       groupId: g.groupId,
       name: g.name,
       imageUrl: g.imageUrl,
-      courseId: course?.courseId,
-      classId: course?.classId,
+      // 课程列表拼不上（clazz 没带 chatid / 账号无课程数据）时，用群描述自带的课程 / 班级 ID 兜底
+      courseId: course?.courseId ?? g.courseId,
+      classId: course?.classId ?? g.classId,
       courseName: course?.courseName || g.courseName,
     }
   })

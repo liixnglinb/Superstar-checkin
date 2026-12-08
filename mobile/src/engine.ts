@@ -941,6 +941,68 @@ export async function refreshAllCookies(): Promise<void> {
   emit()
 }
 
+// —— 图片（封面 / 群图）带登录态加载 ——
+
+/** 已取到的图片 data URL 缓存（同一张图只拉一次） */
+const imageDataUrlCache = new Map<string, string>()
+
+/** 猜图片 MIME（上游没给 content-type 时用） */
+function guessImageMime(url: string): string {
+  const m = /\.(png|jpe?g|gif|webp|bmp)(\?|$)/i.exec(url)
+  const ext = (m?.[1] || '').toLowerCase()
+  if (ext === 'png') return 'image/png'
+  if (ext === 'gif') return 'image/gif'
+  if (ext === 'webp') return 'image/webp'
+  if (ext === 'bmp') return 'image/bmp'
+  return 'image/jpeg'
+}
+
+/**
+ * 带登录态把超星图片取成 data URL。
+ *
+ * 2026-12-08 抓包实测：课程封面与班级群图（`imageUrl`）**无登录态打开返回 403**，
+ * 不能当公开直链。WebView 里 fetch 既跨域又带不上 Cookie，所以走原生 CapacitorHttp。
+ * 取不到就返回 null，界面落回首字色块（不露破图）。
+ */
+export async function fetchImageDataUrl(url: string): Promise<string | null> {
+  const key = String(url || '').trim()
+  if (!/^https?:\/\//i.test(key)) return null
+  const cached = imageDataUrlCache.get(key)
+  if (cached) return cached
+  const cap = (window as any).Capacitor?.Plugins?.CapacitorHttp
+  if (!cap || typeof cap.request !== 'function') return null
+  const meta = accountManager
+    ?.getAccounts()
+    .map((a) => accountManager!.getMeta(a.username))
+    .find((m) => !!m?.cookie)
+  const cookie = meta?.cookie || ''
+  if (!cookie) return null
+  try {
+    const res = await cap.request({
+      url: key,
+      method: 'GET',
+      headers: { Cookie: cookie },
+      responseType: 'arraybuffer',
+      connectTimeout: 15000,
+      readTimeout: 15000,
+    })
+    const status = Number((res as any)?.status || 0)
+    const b64 = typeof (res as any)?.data === 'string' ? (res as any).data : ''
+    if (status < 200 || status >= 300 || !b64) return null
+    const headers = (res as any)?.headers || {}
+    const type = String(headers['content-type'] || headers['Content-Type'] || '')
+      .split(';')[0]
+      .trim() || guessImageMime(key)
+    if (!type.startsWith('image/')) return null
+    const dataUrl = `data:${type};base64,${b64}`
+    if (imageDataUrlCache.size > 100) imageDataUrlCache.clear()
+    imageDataUrlCache.set(key, dataUrl)
+    return dataUrl
+  } catch {
+    return null
+  }
+}
+
 // —— 二维码扫码（先识别、后确认；与桌面 /upload 页同流程）——
 
 export interface QrPreview {

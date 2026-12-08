@@ -1,5 +1,5 @@
 /**
- * Voyra UI foundation v4 · 学习通自动签到专属设计系统
+ * Voyra UI foundation v4 · 学习通签到助手专属设计系统
  *
  * 定位：青绿工作台（Tactile Desk）—— 四层表面（画布 / 卡片 / 悬浮 / 浮层）+ 品牌青绿强调色，
  * 深色为默认档。与移动端（mobile/src/styles.css）共用同一套色相、字阶、圆角与动效曲线，

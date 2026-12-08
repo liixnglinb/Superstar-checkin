@@ -236,6 +236,50 @@ function coverUrl(u: string): string {
   return String(u || '').trim().replace(/['"()\\]/g, '')
 }
 
+/**
+ * 封面图：超星封面无登录态打开返回 403（2026-12-08 实测），不能直接当外链用。
+ * 先渲染成带 data-cover-src 的占位，再由 hydrateCovers() 走引擎带 Cookie 拉成 data URL 贴上；
+ * 拉不到就保持首字色块（不露破图）。
+ */
+const coverResolved = new Map<string, string>()
+const coverPending = new Set<string>()
+function coverAttrs(rawUrl: string): string {
+  const url = coverUrl(rawUrl)
+  if (!url) return ''
+  const hit = coverResolved.get(url)
+  return hit ? ` style="background-image:url('${hit}')"` : ` data-cover-src="${esc(url)}"`
+}
+async function hydrateCovers(): Promise<void> {
+  const nodes = Array.from(document.querySelectorAll('[data-cover-src]')) as HTMLElement[]
+  for (const node of nodes) {
+    const url = node.getAttribute('data-cover-src') || ''
+    if (!url) continue
+    const cached = coverResolved.get(url)
+    if (cached) {
+      node.style.backgroundImage = `url('${cached}')`
+      node.removeAttribute('data-cover-src')
+      continue
+    }
+    if (coverPending.has(url)) continue
+    coverPending.add(url)
+    let dataUrl: string | null = null
+    try {
+      dataUrl = (await (engine as any).fetchImageDataUrl?.(url)) || null
+    } catch {
+      dataUrl = null
+    }
+    coverPending.delete(url)
+    if (!dataUrl) continue
+    coverResolved.set(url, dataUrl)
+    document.querySelectorAll('[data-cover-src]').forEach((el) => {
+      const target = el as HTMLElement
+      if (target.getAttribute('data-cover-src') !== url) return
+      target.style.backgroundImage = `url('${dataUrl}')`
+      target.removeAttribute('data-cover-src')
+    })
+  }
+}
+
 // —— 演示数据（Web 预览专用）：?demo=full / empty / fail / noclass ——
 // 只在 URL 带 demo 参数时生效（Capacitor 包内无 query，默认关闭）；
 // 只覆盖“读数据”的渲染入口（data.*），真实引擎与绑定逻辑一律不动。
@@ -797,7 +841,7 @@ function allCoursesHtml(): string {
     return `
     <div class="course-card" data-course-detail="${esc(c.courseId)}" style="--course-c:${courseColor(String(c.courseId))}">
       <div class="course-head">
-        ${c.imageUrl ? `<div class="course-ico is-cover"><span class="cover-fallback">${ICON_BOOK_24}</span><span class="cover-img" style="background-image:url('${esc(coverUrl(c.imageUrl))}')"></span></div>` : `<div class="course-ico">${ICON_BOOK_24}</div>`}
+        ${c.imageUrl ? `<div class="course-ico is-cover"><span class="cover-fallback">${ICON_BOOK_24}</span><span class="cover-img"${coverAttrs(c.imageUrl)}></span></div>` : `<div class="course-ico">${ICON_BOOK_24}</div>`}
         <div class="course-body">
           <div class="course-name">${esc(c.courseName)}</div>
           <div class="course-sub">${esc(c.teacherName || '—')}${timeText ? ` · ${esc(timeText)}` : ''}${c.isRetired ? ' · 已结课' : ''}</div>
@@ -849,6 +893,7 @@ function renderCourses(): void {
   const box = byId('coursesContainer')
   if (!box) return
   box.innerHTML = allCoursesHtml()
+  void hydrateCovers()
 }
 
 // —— 我的页（Tab 3：多账号 / 推送 / 主题 / 诊断） ——
@@ -1386,8 +1431,8 @@ function renderAboutPage(): void {
   const version = buildMeta?.version || APP_VERSION
   body.innerHTML = `
   <div class="about-hero">
-    <img class="about-icon" src="./icon.png" alt="学习通自动签到" />
-    <div class="about-name">学习通自动签到</div>
+    <img class="about-icon" src="./icon.png" alt="学习通签到助手" />
+    <div class="about-name">学习通签到助手</div>
     <div class="about-badges">
       <span class="badge badge-ver">${esc(version)}</span>
     </div>

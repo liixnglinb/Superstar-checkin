@@ -10,7 +10,7 @@ const DIST = path.join(ROOT, 'dist')
 const SEA_DIR = path.join(ROOT, 'dist-sea')
 const BUNDLE = path.join(SEA_DIR, 'bundle.js')
 const BLOB = path.join(SEA_DIR, 'sea-prep.blob')
-const OUT_EXE = path.join(DIST, '学习通自动签到.exe')
+const OUT_EXE = path.join(DIST, '学习通签到助手.exe')
 
 function step(msg) {
   console.log(`\n== ${msg} ==`)

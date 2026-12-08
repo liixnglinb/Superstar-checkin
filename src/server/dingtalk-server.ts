@@ -59,6 +59,35 @@ function maskProxyUrl(p: string): string {
 const CONFIG_FILE_PATH = process.env.CONFIG_FILE || 'config.yaml'
 
 /**
+ * 允许走本机图片代理的域名（防 SSRF：只放行超星自己的站点 / CDN）。
+ *
+ * 2026-12-08 抓包实测：课程封面与班级群图（`imageUrl`）**无登录态打开返回 403**，
+ * 不能当公开直链；而控制台页面的 CSP 只允许同源图片（`img-src 'self' data: blob:`），
+ * 直接内联外链既被 CSP 挡掉、也拿不到登录态 —— 所以统一改写成本机同源代理。
+ */
+const IMAGE_HOST_SUFFIXES = ['chaoxing.com', 'chaoxing.net', 'chaoxing.cn', 'chaoxing.org']
+
+/** 是否是允许代理的超星图片地址（纯函数，可单元测试） */
+export function isAllowedImageUrl(raw: string): boolean {
+  try {
+    const u = new URL(String(raw || '').trim())
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
+    const host = u.hostname.toLowerCase()
+    return IMAGE_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))
+  } catch {
+    return false
+  }
+}
+
+/** 把超星图片地址改写成本机同源代理地址；不是超星图片就返回空串（调用方据此不显示封面） */
+export function toProxiedImageUrl(raw: string, token?: string): string {
+  const url = String(raw || '').trim()
+  if (!url || !isAllowedImageUrl(url)) return ''
+  const q = `url=${encodeURIComponent(url)}`
+  return token ? `/api/image?${q}&token=${encodeURIComponent(token)}` : `/api/image?${q}`
+}
+
+/**
  * 读 config.yaml 为对象：此前 12 处路由各自 `fs.existsSync ? YAML.parse || {} : {}`，
  * 行为漂移风险集中到这里——文件不存在/空文件/解析为 null 一律得到空对象。
  */
@@ -119,8 +148,13 @@ export interface DingTalkServerOptions {
   scanNow?: () => Promise<{ ok: boolean; scanned: number; found: number; message: string }>
   /** 日志文件路径（软件内日志查看页用） */
   getLogFile?: () => string
-  /** 主账号 Cookie（网络诊断用） */
+  /** 主账号 Cookie（网络诊断用；图片代理也用它带登录态取封面） */
   getPrimaryCookie?: () => string
+  /**
+   * 位置数据有变动（新增常用位置 / 保存了含 geo.locations 的设置）：
+   * 宿主据此把「等用户设置位置」的挂起签到重放一遍（与安卓端 retryPendingLocationSignins 一致）。
+   */
+  locationsChanged?: () => void
   /**
    * 手机端二维码「先识别、后确认」流程（feat/mobile-qr-multi-account）。
    *
@@ -191,6 +225,7 @@ export class DingTalkServer {
   private scanNow?: () => Promise<{ ok: boolean; scanned: number; found: number; message: string }>
   private getLogFile?: () => string
   private getPrimaryCookie?: () => string
+  private locationsChanged?: () => void
   private listAccounts?: () => AccountSummary[]
   private addAccount?: (username: string, password: string) => Promise<{ ok: boolean; message: string; account?: AccountSummary }>
   private decodeQr?: (buffer: Buffer) => Promise<QrPayload | null>
@@ -225,6 +260,7 @@ export class DingTalkServer {
     this.scanNow = options.scanNow
     this.getLogFile = options.getLogFile
     this.getPrimaryCookie = options.getPrimaryCookie
+    this.locationsChanged = options.locationsChanged
     this.listAccounts = options.listAccounts
     this.addAccount = options.addAccount
     this.decodeQr = options.decodeQr
@@ -322,6 +358,46 @@ export class DingTalkServer {
 
       const routePath = (req.url || '').split('?')[0]
 
+      // 图片代理：封面 / 班级群图无登录态打开返回 403（2026-12-08 实测），且 CSP 只允许同源图片。
+      // 由本机带主账号 Cookie 去取，再以同源地址吐给页面；只放行超星域名。
+      if (req.method === 'GET' && routePath === '/api/image') {
+        try {
+          const u = new URL(req.url || '', 'http://localhost')
+          const target = u.searchParams.get('url') || ''
+          if (!isAllowedImageUrl(target)) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '仅支持超星域名的图片地址' }))
+            return
+          }
+          const cookie = this.getPrimaryCookie ? this.getPrimaryCookie() : ''
+          const upstream = await axios.get(target, {
+            headers: {
+              ...(cookie ? { Cookie: cookie } : {}),
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36',
+              Referer: 'https://mooc1.chaoxing.com/',
+            },
+            responseType: 'arraybuffer',
+            timeout: 15000,
+            maxContentLength: 5 * 1024 * 1024,
+            proxy: getProxyConfig(),
+            validateStatus: (s: number) => s >= 200 && s < 300,
+          })
+          const type = String(upstream.headers?.['content-type'] || '').split(';')[0].trim()
+          if (!type.startsWith('image/')) {
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ ok: false, message: '上游返回的不是图片' }))
+            return
+          }
+          res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=3600' })
+          res.end(Buffer.from(upstream.data))
+        } catch (e: any) {
+          // 取不到就 404：页面上的封面是背景图，失败自然落回首字色块，不会露破图
+          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, message: '图片获取失败: ' + (e?.message || e) }))
+        }
+        return
+      }
+
       // 图标静态资源（软件界面 logo 用）
       if (req.method === 'GET' && (routePath === '/assets/app-icon.png' || routePath === '/icon.png' || routePath === '/favicon.ico')) {
         try {
@@ -344,7 +420,7 @@ export class DingTalkServer {
           'Cache-Control': 'public, max-age=3600',
         })
         res.end(JSON.stringify({
-          name: '学习通自动签到',
+          name: '学习通签到助手',
           short_name: '学习通签到',
           description: '学习通（超星）自动签到助手 · 手机控制台',
           start_url: '/',
@@ -593,6 +669,8 @@ export class DingTalkServer {
             }
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
             res.end(JSON.stringify({ ok: true, message: '常用位置已保存', location: r.location }))
+            // 位置有了：把「等用户设置位置」的挂起签到重放一遍（失败不影响本次保存）
+            try { this.locationsChanged?.() } catch (e: any) { logger.warn(`重放挂起的位置签到失败: ${e?.message || e}`) }
             return
           }
           if (req.method === 'DELETE') {
@@ -807,6 +885,8 @@ export class DingTalkServer {
           logger.info('运行设置已保存，' + RESTART_HINT)
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: true, message: '设置已保存，' + RESTART_HINT }))
+          // 设置里可能改了 geo.locations：把「等用户设置位置」的挂起签到重放一遍
+          try { this.locationsChanged?.() } catch (e: any) { logger.warn(`重放挂起的位置签到失败: ${e?.message || e}`) }
         } catch (e: any) {
           this.fail(res, e, '保存设置失败: ')
         }
@@ -971,7 +1051,7 @@ export class DingTalkServer {
             return { courseId: cid, classId: c.classId, courseName: c.courseName, teacherName: c.teacherName || '', imageUrl, watching: allOn || wset.has(cid), isRetired: c.isRetired || false, success: st.success, fail: st.fail, healthFail: courseHealth[cid] || 0 }
           })
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: true, schedule }))
+          res.end(JSON.stringify({ ok: true, schedule, classGroups: (status as any).classGroups || [] }))
         } catch (e: any) {
           res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ ok: false, message: '获取课表失败: ' + e.message }))

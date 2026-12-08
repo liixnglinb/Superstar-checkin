@@ -38,7 +38,7 @@
     "yaml": "^2.4.0",
     "zustand": "^5.1.0"
   },
-  "description": "学习通自动签到助手 · 移动端（Capacitor）",
+  "description": "学习通签到助手 · 移动端（Capacitor）",
   "devDependencies": {
     "@capacitor/android": "^7.6.11",
     "@capacitor/cli": "^7.6.11",
@@ -64,5 +64,5 @@
     "dev": "node scripts/serve-web.mjs",
     "build": "npm run typecheck && npm run build:web"
   },
-  "version": "3.17.7"
+  "version": "3.17.8"
 }
