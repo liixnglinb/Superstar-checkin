@@ -23,7 +23,13 @@ import androidx.core.app.NotificationCompat;
 public class KeepAliveService extends Service {
 
     private static final String CHANNEL_ID = "keep_alive";
-    private static final int NOTIFICATION_ID = 4101;
+    /**
+     * 通知 ID 换新号：旧版（4101）的常驻通知在覆盖安装后可能还留在通知栏里，
+     * 沿用旧 ID 时部分 ROM 不会重画图标，看起来还是旧图标。
+     * 启动时先取消旧 ID，再用新 ID 挂前台服务。
+     */
+    private static final int NOTIFICATION_ID = 4102;
+    private static final int LEGACY_NOTIFICATION_ID = 4101;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -33,6 +39,16 @@ public class KeepAliveService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         try {
+            NotificationManager manager =
+                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) {
+                // 旧版常驻通知（图标是旧的）可能还留在通知栏：按旧 ID 取消，
+                // 再把旧频道整个删掉（频道下的通知会一起清掉），随后 buildNotification 重建频道
+                manager.cancel(LEGACY_NOTIFICATION_ID);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    manager.deleteNotificationChannel(CHANNEL_ID);
+                }
+            }
             startForeground(NOTIFICATION_ID, buildNotification(this));
         } catch (Exception e) {
             // Android 14+ 没给前台服务类型或通知权限时会抛异常：保活失败不影响签到主流程

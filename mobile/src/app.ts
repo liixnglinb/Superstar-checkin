@@ -265,7 +265,7 @@ function applyTheme(mode: ThemeMode): void {
   if (meta) meta.setAttribute('content', d)
   const themeColor = document.querySelector('meta[name="theme-color"]')
   if (themeColor) themeColor.setAttribute('content', d === 'dark' ? '#131314' : '#FFFFFF')
-  applySystemBars(d)
+  applySystemBars(d, readBlackMode() === 'pure')
   // 主题色跟着深浅档走（柔和底色的透明度两档不一样）
   applyAccent()
   try {
@@ -293,6 +293,10 @@ function switchThemeWithFade(mode: ThemeMode): void {
   }, 180)
 }
 applyTheme(readThemeMode())
+/** 系统状态栏 / 导航栏跟着当前主题 + 纯黑模式刷新（纯黑时两边都要 #000000） */
+function syncSystemBars(): void {
+  applySystemBars(resolveTheme(readThemeMode()), readBlackMode() === 'pure')
+}
 try {
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
     if (readThemeMode() === 'system') applyTheme('system')
@@ -745,7 +749,17 @@ function setHeaderVisible(el: HTMLElement, show: boolean): void {
 function switchTab(next: Tab): void {
   tab = next
   applyTabClasses(next)
-  render()
+  // 切 Tab 只切类：动画先跑，DOM 重建放到下一帧之后（双 rAF），
+  // 而且只有这个 Tab 的数据真的变了才重建 —— 切页第一帧不再同步销毁整页。
+  if (!dirtyTabs[next]) return
+  window.requestAnimationFrame(() =>
+    window.requestAnimationFrame(() => {
+      if (tab !== next) return
+      needBind = false
+      renderTab(next)
+      if (needBind) bindPanels()
+    }),
+  )
 }
 
 // —— 页头状态 + 状态卡：一眼看到「现在能不能收到签到」 ——
@@ -771,9 +785,15 @@ function humanizeReason(raw: any): string {
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|network|fetch failed|Failed to fetch|offline/i.test(s))
     return '网络不通，请检查网络后重试'
   if (/401|403|unauthor|token|登录态|cookie/i.test(s)) return '登录态失效，请重新登录该账号'
-  const ascii = (s.match(/[A-Za-z]/g) || []).length
-  if (ascii > s.length * 0.4) return '连接失败，请点「重新连接」重试'
-  return s
+  // IM 口令格式不对（non-hex 之类）：不把底层术语甩给用户
+  if (/口令|non-hex|hex/i.test(s)) return '签到推送通道暂时连不上，正在自动重试'
+  // 兜底：界面上不出现英文（用户看不懂），只保留中文部分
+  const zh = s
+    .replace(/[A-Za-z][A-Za-z0-9_.\-]*/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,，:：、]+|[\s,，:：、]+$/g, '')
+    .trim()
+  return zh.length >= 4 ? zh : '连接失败，请点「重新连接」重试'
 }
 
 function renderStatus(): void {
@@ -837,24 +857,21 @@ function renderStatus(): void {
       pillText = '监听中'
     }
   } else {
-    // 还没连上：先分清「正在连接」和「连不上」——启动瞬间不该显示「收不到签到推送」。
-    // 判定：只要还有账号在连接、或一个账号都没失败（含启动初期状态还没出来）都算「正在连接」；
-    // 只有全部账号都明确失败才提示「收不到签到推送」。
+    // 还没连上：一律用暖色提示（首屏不拿红色吓人），也不把底层英文错误直接甩给用户。
+    // 只有「正在连接」和「还没连上、正在自动重试」两种说法。
+    tone = 'warn'
+    iconSvg = ICON_STATUS_WARN
     const imAccounts: any[] = st.imAccounts || []
     const connecting = imAccounts.filter((a: any) => a.state === 'connecting').length
     const failed = imAccounts.filter((a: any) => a.state === 'failed').length
     if (connecting > 0 || failed === 0) {
-      tone = 'warn'
-      iconSvg = ICON_STATUS_WARN
       head = '正在连接签到通道'
       body = '正在连接学习通的推送通道，连上后会自动开始守护签到'
       pillText = '连接中'
     } else {
-      tone = 'bad'
-      iconSvg = ICON_STATUS_BAD
-      head = '收不到签到推送'
-      body = humanizeReason(st.imError) || '点「重新连接」再试一次'
-      pillText = '未连接'
+      head = '签到通道还没连上'
+      body = humanizeReason(st.imError) || '正在自动重试，也可以点「重新连接」再试一次'
+      pillText = '重连中'
       action = 'retry'
     }
   }
@@ -957,18 +974,22 @@ function activityHtml(): string {
 function renderCheckin(): void {
   const notice = byId('checkinNotice')
   if (notice) {
-    notice.innerHTML = [
-      safeMode
-        ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="safe-link">查看详情${ICON_CHEV_16}</span></button>`
-        : '',
-      ...data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`),
-      demoVariant ? `<div class="note-card">演示数据</div>` : '',
-    ].join('')
+    setHtmlIfChanged(
+      notice,
+      'checkinNotice',
+      [
+        safeMode
+          ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="safe-link">查看详情${ICON_CHEV_16}</span></button>`
+          : '',
+        ...data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`),
+        demoVariant ? `<div class="note-card">演示数据</div>` : '',
+      ].join(''),
+    )
   }
   const list = byId('checkinActivityList')
-  if (list) list.innerHTML = activityHtml()
+  const listChanged = setHtmlIfChanged(list, 'checkinActivityList', activityHtml())
   // 签到记录里的头像同样要带登录态拉一次
-  void hydrateCovers()
+  if (listChanged) void hydrateCovers()
   // 今日签到统计（签到页专门负责签到与预设位置，统计也放这里）
   const stats = byId('signinStats')
   if (stats) {
@@ -976,9 +997,13 @@ function renderCheckin(): void {
     dayStart.setHours(0, 0, 0, 0)
     const today = data.getHistory().filter((h: any) => h.timestamp && h.timestamp >= dayStart.getTime())
     const ok = today.filter((h: any) => h.success).length
-    stats.innerHTML = `
+    setHtmlIfChanged(
+      stats,
+      'signinStats',
+      `
     <div class="signin-stat"><b>${ok}</b><span>今日签到成功</span></div>
-    <div class="signin-stat"><b>${today.length - ok}</b><span>今日签到失败</span></div>`
+    <div class="signin-stat"><b>${today.length - ok}</b><span>今日签到失败</span></div>`,
+    )
   }
 }
 
@@ -1131,8 +1156,7 @@ function classGroupsHtml(): string {
 function renderCourses(): void {
   const box = byId('coursesContainer')
   if (!box) return
-  box.innerHTML = allCoursesHtml()
-  void hydrateCovers()
+  if (setHtmlIfChanged(box, 'coursesContainer', allCoursesHtml())) void hydrateCovers()
 }
 
 // —— 我的页（Tab 3：多账号 / 推送 / 主题 / 诊断） ——
@@ -1155,7 +1179,7 @@ function renderMine(): void {
       const state = stateOf(a.username)
       const label = a.name || a.username
       return `
-    <div class="acct-row">
+    <div class="acct-row is-tappable" data-acc-info="${esc(a.username)}">
       ${avatarHtml(a)}
       <div class="grow-main">
         <div class="grow-t">${esc(label)}</div>
@@ -1166,7 +1190,10 @@ function renderMine(): void {
     })
     .join('')
 
-  box.innerHTML = `
+  const changed = setHtmlIfChanged(
+    box,
+    'mineContainer',
+    `
   ${data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`).join('')}
   ${
     accounts.length
@@ -1176,9 +1203,10 @@ function renderMine(): void {
     <div class="empty">${ICON_EMPTY_COURSES}<div class="t">还没有账号</div><div class="s">添加学习通账号后，自动开始监听签到</div></div>
   </div>`
   }
-  <button class="btn btn-tonal btn-block mine-cta" id="btn-open-add-account" type="button">${accounts.length ? '添加另一个账号' : '添加账号'}</button>`
+  <button class="btn btn-tonal btn-block mine-cta" id="btn-open-add-account" type="button">${accounts.length ? '添加另一个账号' : '添加账号'}</button>`,
+  )
   // 学习通头像要带登录态才拉得到：渲染完统一补一次
-  void hydrateCovers()
+  if (changed) void hydrateCovers()
 }
 
 // —— 设置页（三个杠打开；分组卡片 + 图标行，点行在下方展开） ——
@@ -1508,6 +1536,8 @@ type MenuKind = 'section' | 'channel' | 'scheme' | 'font'
 let menuState: { kind: MenuKind; id?: SettingsSection; anchor: HTMLElement } | null = null
 /** 各分组的下拉内容：渲染设置页时生成，弹窗直接取用（重绘后自动同步） */
 let settingsPanels: Partial<Record<SettingsSection, string>> = {}
+/** 各分组页底部的主按钮（添加账号 / 添加常用位置 / 重新连接），固定在屏幕下方 */
+let settingsFooters: Partial<Record<SettingsSection, string>> = {}
 const SECTION_LABEL: Record<SettingsSection, string> = {
   account: '账号管理',
   push: '重新连接',
@@ -1603,10 +1633,7 @@ function renderPopupMenu(): void {
       else if (kind === 'font') writeStr(FONT_KEY, value)
       applyAppearance()
       closePopupMenu()
-      if (themeOpen) {
-        renderThemePage()
-        bindTheme()
-      }
+      if (themeOpen) syncThemePageState()
     }),
   )
 }
@@ -1671,16 +1698,36 @@ function setSwitch(btn: HTMLElement, on: boolean): void {
   btn.setAttribute('aria-checked', String(on))
 }
 
+/**
+ * 整页滑入 / 滑出：只有动画期间才开 will-change。
+ * 5 个隐藏的设置页常驻 will-change: transform 会一直占着 WebView 的 GPU 纹理内存。
+ */
+function slidePage(page: HTMLElement | null, open: boolean): void {
+  if (!page) return
+  page.classList.add('is-sliding')
+  page.classList.toggle('is-open', open)
+  page.setAttribute('aria-hidden', open ? 'false' : 'true')
+  window.clearTimeout((page as any).__slideTimer)
+  ;(page as any).__slideTimer = window.setTimeout(() => page.classList.remove('is-sliding'), 420)
+}
+
 /** 当前打开的设置分组页（null = 没开） */
 let sectionOpen: SettingsSection | null = null
 
 function fillSectionPage(id: SettingsSection): void {
   const body = byId('sectionBody')
   const title = byId('sectionTitle')
+  const foot = byId('sectionFoot')
   if (title) title.textContent = SECTION_LABEL[id] || '设置'
-  if (body) body.innerHTML = `<div class="group">${settingsPanels[id] || ''}</div>`
+  const footHtml = settingsFooters[id] || ''
+  // 主按钮放在滚动区外面（#sectionFoot）：永远是页面底部的一条，不随列表滚动
+  if (foot) {
+    foot.innerHTML = footHtml
+    foot.hidden = !footHtml
+  }
+  const changed = setHtmlIfChanged(body, `section:${id}`, `<div class="group">${settingsPanels[id] || ''}</div>`)
   // 分组页里的账号头像同样要带登录态拉一次
-  void hydrateCovers()
+  if (changed) void hydrateCovers()
 }
 
 function openSection(id: SettingsSection): void {
@@ -1688,8 +1735,7 @@ function openSection(id: SettingsSection): void {
   if (!page) return
   sectionOpen = id
   fillSectionPage(id)
-  page.classList.add('is-open')
-  page.setAttribute('aria-hidden', 'false')
+  slidePage(page, true)
   // 分组页里的控件（删除账号、开关、按钮）也要绑
   bindPanels()
 }
@@ -1697,9 +1743,7 @@ function openSection(id: SettingsSection): void {
 function closeSection(): void {
   const page = byId('sectionPage')
   sectionOpen = null
-  if (!page) return
-  page.classList.remove('is-open')
-  page.setAttribute('aria-hidden', 'true')
+  slidePage(page, false)
 }
 
 function renderSettingsPage(): void {
@@ -1718,30 +1762,33 @@ function renderSettingsPage(): void {
     settingsPanels[id] = html
     return ''
   }
+  // 分组页底部的主按钮：固定在屏幕下方，不和上面的卡片连在一起
+  const footer = (id: SettingsSection, html: string): void => {
+    settingsFooters[id] = html
+  }
   const commonLocations = data.getCommonLocations()
 
-  box.innerHTML = `
+  const settingsHtml = `
   <div class="group">
     ${settingsRowHtml('account', ICON_SET_ACCOUNT, '账号管理')}
     ${panel(
       'account',
       `${
         accounts.length
-          ? `<div class="acct-chips">${accounts
+          ? accounts
               .map(
                 (a: any) => `
-          <div class="acct-chip">
-            <button class="acct-chip-del" type="button" data-del-acc="${esc(a.username)}" aria-label="删除账号 ${esc(a.username)}">${ICON_CLOSE_24}</button>
-            ${avatarHtml(a, 'mine-avatar acct-chip-avatar')}
-            <div class="acct-chip-name">${esc(a.name || a.username)}</div>
-            <div class="acct-chip-phone">${esc(a.username)}</div>
-          </div>`,
+        <div class="acct-row is-tappable" data-acc-info="${esc(a.username)}">
+          ${avatarHtml(a)}
+          <div class="grow-main"><div class="grow-t">${esc(a.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div></div>
+          <button class="btn-danger-text" data-del-acc="${esc(a.username)}">删除</button>
+        </div>`,
               )
-              .join('')}</div>`
+              .join('')
           : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有账号</div></div></div>'
-      }
-      <button class="btn btn-solid btn-block" id="btn-set-add-account" type="button" style="margin-top:14px">添加账号</button>`,
+      }`,
     )}
+    ${footer('account', '<button class="btn btn-solid btn-block" id="btn-set-add-account" type="button">添加账号</button>')}
     ${settingsRowHtml('location', ICON_SET_LOCATION, '常用位置')}
     ${panel(
       'location',
@@ -1758,9 +1805,9 @@ function renderSettingsPage(): void {
               )
               .join('')
           : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有常用位置</div></div></div>'
-      }
-      <button class="btn btn-solid btn-block" id="btn-open-locations" type="button" style="margin-top:10px">添加常用位置</button>`,
+      }`,
     )}
+    ${footer('location', '<button class="btn btn-solid btn-block" id="btn-open-locations" type="button">添加常用位置</button>')}
     ${settingsRowHtml('push', ICON_SET_PUSH, '重新连接')}
     ${panel(
       'push',
@@ -1770,7 +1817,7 @@ function renderSettingsPage(): void {
               .map((a: any) => {
                 const acc = accounts.find((x: any) => String(x.username) === String(a.username))
                 return `
-        <div class="acct-row">
+        <div class="acct-row is-tappable" data-acc-info="${esc(a.username)}">
           ${avatarHtml({ avatar: acc?.avatar, name: a.name || acc?.name, username: a.username })}
           <div class="grow-main"><div class="grow-t">${esc(a.name || acc?.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.state === 'connected' ? ' · 已连接' : a.reason ? ` · ${esc(a.reason)}` : ''}</div></div>
           <span class="pill ${a.state === 'connected' ? 'pill-ok' : a.state === 'connecting' ? 'pill-plain' : 'pill-bad'}">${a.state === 'connected' ? '在线' : a.state === 'connecting' ? '连接中' : '离线'}</span>
@@ -1778,9 +1825,9 @@ function renderSettingsPage(): void {
               })
               .join('')
           : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">添加账号后自动连接</div></div></div>'
-      }
-      <button class="btn btn-soft btn-block" id="btn-set-reconnect" type="button" style="margin-top:10px">重新连接</button>`,
+      }`,
     )}
+    ${footer('push', '<button class="btn btn-soft btn-block" id="btn-set-reconnect" type="button">重新连接</button>')}
   </div>
 
   <div class="group">
@@ -1812,8 +1859,14 @@ function renderSettingsPage(): void {
         <div class="grow-main"><div class="grow-t">诊断信息</div><div class="grow-s">${data.getDiagnostics().length} 条</div></div>
         <button class="btn-text" id="btn-copy-diag" aria-label="复制诊断信息">复制</button>
       </div>
-      <details style="padding:8px 0"><summary style="font-size:14px">查看运行日志</summary><div class="log" style="margin-top:6px">${logs.map((l: any) => `<div><b>${fmtTime(l.at)}</b> ${esc(l.text)}</div>`).join('') || '—'}</div></details>
-      <details style="padding:8px 0"><summary style="font-size:14px">查看诊断原文</summary><pre id="diag-text" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0 0">${esc(data.getDiagnosticsText())}</pre></details>`,
+      <details class="diag-details">
+        <summary><div class="grow-main"><div class="grow-t">运行日志</div><div class="grow-s">最近 ${logs.length} 条</div></div><span class="chev">${ICON_CHEV_16}</span></summary>
+        <div class="diag-body"><div class="log">${logs.map((l: any) => `<div><b>${fmtTime(l.at)}</b> ${esc(l.text)}</div>`).join('') || '—'}</div></div>
+      </details>
+      <details class="diag-details">
+        <summary><div class="grow-main"><div class="grow-t">诊断原文</div><div class="grow-s">排查问题时发给开发者</div></div><span class="chev">${ICON_CHEV_16}</span></summary>
+        <div class="diag-body"><pre id="diag-text">${esc(data.getDiagnosticsText())}</pre></div>
+      </details>`,
     )}
   </div>
 
@@ -1825,13 +1878,14 @@ function renderSettingsPage(): void {
       <span class="chev">${ICON_CHEV_16}</span>
     </button>
   </div>`
-  box.scrollTop = prevScroll
+  const settingsChanged = setHtmlIfChanged(box, 'settingsBody', settingsHtml)
+  if (settingsChanged) box.scrollTop = prevScroll
   // 分组内容变了（账号增删、状态变化）：分组页开着就同步刷新
   if (sectionOpen) fillSectionPage(sectionOpen)
   // 设置页重绘后同步刷新打开着的下拉菜单（内容与锚点都变了）
   if (menuState) renderPopupMenu()
   // 账号头像要带登录态才拉得到
-  void hydrateCovers()
+  if (settingsChanged) void hydrateCovers()
 }
 
 /** 连续扫码开关（扫描器读同一个 localStorage 键） */
@@ -1931,8 +1985,7 @@ function openAbout(): void {
   aboutOpen = true
   const page = byId('aboutPage')
   if (page) {
-    page.classList.add('is-open')
-    page.setAttribute('aria-hidden', 'false')
+    slidePage(page, true)
   }
   renderAboutPage()
   bindAbout()
@@ -1941,8 +1994,7 @@ function closeAbout(): void {
   aboutOpen = false
   const page = byId('aboutPage')
   if (page) {
-    page.classList.remove('is-open')
-    page.setAttribute('aria-hidden', 'true')
+    slidePage(page, false)
   }
 }
 
@@ -1952,76 +2004,63 @@ let themeOpen = false
 
 const FONT_LABEL: Record<FontMode, string> = { default: '默认', serif: '衬线', mono: '等宽' }
 
-/** 迷你屏幕：按给定外观画一个「我的 App」缩略图；没指定的项一律跟随当前设置 */
+/**
+ * 迷你屏幕：按给定外观画一个「我的 App」缩略图；没指定的项一律跟随当前设置。
+ * 每项写成 data-tt-*（写死值或 current），点选项后只改类名、不重建缩略图，预览能平滑过渡。
+ */
 function miniScreenHtml(
   opts: { nav?: NavStyle; anim?: TabAnim; glass?: GlassMode; mode?: 'light' | 'dark' | 'auto'; black?: BlackMode } = {},
 ): string {
-  const nav = opts.nav || readNavStyle()
-  const anim = opts.anim || readTabAnim()
-  const glass = opts.glass || readGlass()
-  const modeCls = opts.mode ? ` is-${opts.mode}` : ''
-  // 纯黑只对深色缩略图有意义（浅色档不受影响）
-  const black = opts.black ?? readBlackMode()
-  const blackCls = black === 'pure' && opts.mode !== 'light' ? ' is-pure' : ''
+  const attr = (k: string, v?: string): string => ` data-tt-${k}="${v || 'current'}"`
   return `
-  <span class="tt-screen${modeCls}${blackCls}">
+  <span class="tt-screen"${attr('mode', opts.mode)}${attr('black', opts.black)}${attr('nav', opts.nav)}${attr('anim', opts.anim)}${attr('glass', opts.glass)}>
     <span class="tt-head"><i class="tt-title"></i><i class="tt-dot"></i></span>
     <span class="tt-card"><i class="tt-avatar"></i><i class="tt-lines"><b></b><b class="is-short"></b></i></span>
     <span class="tt-tiles"><i></i><i class="is-primary"></i></span>
     <span class="tt-rows"><i></i><i></i></span>
-    <span class="tt-nav is-${nav} is-${anim} is-glass-${glass}"><i class="is-active"></i><i></i><i></i></span>
+    <span class="tt-nav"><i class="is-active"></i><i></i><i></i></span>
   </span>`
 }
 
 function renderThemePage(): void {
   const body = byId('themeBody')
   if (!body) return
-  const mode = readThemeMode()
-  const black = readBlackMode()
-  const nav = readNavStyle()
-  const anim = readTabAnim()
-  const glass = readGlass()
-  const scheme = readColorScheme()
-  const font = readFont()
-  const scaleMode = readTextScaleMode()
+  const accent = readAccent() || DEFAULT_ACCENT
   const scale = readTextScale()
-  const accent = readAccent()
-  const activeAccent = (accent || DEFAULT_ACCENT).toLowerCase()
-  const row = (kind: string, value: string, label: string, selected: boolean, thumb: string): string =>
-    `<button class="theme-row" type="button" role="radio" aria-checked="${selected}" data-theme-pick="${kind}:${value}">
+  // 选中态与缩略图类名都由 syncThemePageState() 增量同步，这里只搭骨架
+  const row = (kind: string, value: string, label: string, thumb: string): string =>
+    `<button class="theme-row" type="button" role="radio" aria-checked="false" data-theme-pick="${kind}:${value}">
       <span class="theme-thumb">${thumb}</span>
       <span class="theme-row-label">${label}</span>
-      ${selected ? `<span class="theme-check">${ICON_CHECK_20}</span>` : ''}
+      <span class="theme-check is-off">${ICON_CHECK_20}</span>
     </button>`
   const title = (icon: string, text: string): string =>
     `<div class="group-title theme-group-title">${icon}<span>${text}</span></div>`
-  const swatch = (hex: string, name: string): string => {
-    const selected = activeAccent === hex.toLowerCase()
-    return `<button class="swatch${selected ? ' is-selected' : ''}" type="button" data-accent-pick="${hex}" aria-label="${name}" title="${name}" style="--sw:${hex}">${selected ? ICON_CHECK_20 : ''}</button>`
-  }
+  const swatch = (hex: string, name: string): string =>
+    `<button class="swatch" type="button" data-accent-pick="${hex}" aria-label="${name}" title="${name}" style="--sw:${hex}"></button>`
 
   body.innerHTML = `
   <div class="theme-preview">
-    <div class="tp-phone${black === 'pure' ? ' is-pure' : ''}">
+    <div class="tp-phone">
       <div class="tp-head"><span class="tp-title">签到助手</span><span class="tp-pill"><i class="tp-dot"></i>监听中</span></div>
       <div class="tp-card"><span class="tp-icon"></span><span class="tp-lines"><i></i><i class="is-short"></i></span></div>
       <div class="tp-tiles"><span class="tp-tile"></span><span class="tp-tile is-primary"></span></div>
       <div class="tp-rows"><i></i><i></i><i></i></div>
-      <div class="tp-nav is-${nav} is-glass-${glass}"><i class="is-active"></i><i></i><i></i></div>
+      <div class="tp-nav"><i class="is-active"></i><i></i><i></i></div>
     </div>
   </div>
 
   ${title(ICON_THEME_MODE, '主题模式')}
   <div class="group">
-    ${row('mode', 'system', '自动', mode === 'system', miniScreenHtml({ mode: 'auto' }))}
-    ${row('mode', 'light', '浅色', mode === 'light', miniScreenHtml({ mode: 'light' }))}
-    ${row('mode', 'dark', '深色', mode === 'dark', miniScreenHtml({ mode: 'dark' }))}
+    ${row('mode', 'system', '自动', miniScreenHtml({ mode: 'auto' }))}
+    ${row('mode', 'light', '浅色', miniScreenHtml({ mode: 'light' }))}
+    ${row('mode', 'dark', '深色', miniScreenHtml({ mode: 'dark' }))}
   </div>
 
   ${title(ICON_THEME_BLACK, '纯黑模式')}
   <div class="group">
-    ${row('black', 'standard', '标准', black === 'standard', miniScreenHtml({ mode: 'dark', black: 'standard' }))}
-    ${row('black', 'pure', '纯黑', black === 'pure', miniScreenHtml({ mode: 'dark', black: 'pure' }))}
+    ${row('black', 'standard', '标准', miniScreenHtml({ mode: 'dark', black: 'standard' }))}
+    ${row('black', 'pure', '纯黑', miniScreenHtml({ mode: 'dark', black: 'pure' }))}
   </div>
 
   ${title(ICON_SET_THEME, '主题色彩')}
@@ -2030,37 +2069,42 @@ function renderThemePage(): void {
       ${ACCENT_PRESETS.map((p) => swatch(p.hex, p.name)).join('')}
       <button class="swatch is-custom" type="button" data-accent-custom aria-label="自定义颜色" title="自定义颜色">${ICON_PLUS_20}</button>
     </div>
+    <div class="custom-color" id="custom-color" hidden>
+      <input type="color" id="custom-color-picker" value="${accent}" aria-label="取色器" />
+      <input type="text" id="custom-color-hex" maxlength="7" placeholder="#RRGGBB" value="${accent}" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      <button class="btn btn-soft" type="button" id="custom-color-apply">应用</button>
+    </div>
     <button class="theme-row theme-row-menu" type="button" data-theme-menu="scheme">
       <span class="theme-row-label">配色风格</span>
-      <span class="set-value">${scheme === 'soft' ? '柔和' : '鲜明'}</span>
+      <span class="set-value"></span>
       <span class="chev">${ICON_CHEV_DOWN}</span>
     </button>
   </div>
 
   ${title(ICON_THEME_LAYERS, '底栏')}
   <div class="group">
-    ${row('nav', 'floating', '悬浮', nav === 'floating', miniScreenHtml({ nav: 'floating' }))}
-    ${row('nav', 'docked', '固定', nav === 'docked', miniScreenHtml({ nav: 'docked' }))}
+    ${row('nav', 'floating', '悬浮', miniScreenHtml({ nav: 'floating' }))}
+    ${row('nav', 'docked', '固定', miniScreenHtml({ nav: 'docked' }))}
   </div>
 
   ${title(ICON_THEME_TAB, '选项卡动画')}
   <div class="group">
-    ${row('anim', 'slide', '滑动', anim === 'slide', miniScreenHtml({ anim: 'slide' }))}
-    ${row('anim', 'fade', '淡入', anim === 'fade', miniScreenHtml({ anim: 'fade' }))}
+    ${row('anim', 'slide', '滑动', miniScreenHtml({ anim: 'slide' }))}
+    ${row('anim', 'fade', '淡入', miniScreenHtml({ anim: 'fade' }))}
   </div>
 
   ${title(ICON_THEME_GLASS, '液态玻璃')}
   <div class="group">
-    ${row('glass', 'none', '无', glass === 'none', miniScreenHtml({ glass: 'none' }))}
-    ${row('glass', 'standard', '标准', glass === 'standard', miniScreenHtml({ glass: 'standard' }))}
-    ${row('glass', 'ultra', '极致', glass === 'ultra', miniScreenHtml({ glass: 'ultra' }))}
+    ${row('glass', 'none', '无', miniScreenHtml({ glass: 'none' }))}
+    ${row('glass', 'standard', '标准', miniScreenHtml({ glass: 'standard' }))}
+    ${row('glass', 'ultra', '极致', miniScreenHtml({ glass: 'ultra' }))}
   </div>
 
   ${title(ICON_THEME_FONT, '字体')}
   <div class="group">
     <button class="theme-row theme-row-menu" type="button" data-theme-menu="font">
       <span class="theme-row-icon">Aa</span>
-      <span class="theme-row-label">${FONT_LABEL[font]}</span>
+      <span class="theme-row-label"></span>
       <span class="chev">${ICON_CHEV_16}</span>
     </button>
   </div>
@@ -2068,12 +2112,10 @@ function renderThemePage(): void {
   ${title(ICON_THEME_SCALE, '文本缩放')}
   <div class="group">
     <div class="seg" role="radiogroup" aria-label="文本缩放">
-      <button class="seg-item${scaleMode === 'system' ? ' is-active' : ''}" type="button" role="radio" aria-checked="${scaleMode === 'system'}" data-scale-mode="system">跟随系统</button>
-      <button class="seg-item${scaleMode === 'custom' ? ' is-active' : ''}" type="button" role="radio" aria-checked="${scaleMode === 'custom'}" data-scale-mode="custom">自定义</button>
+      <button class="seg-item" type="button" role="radio" aria-checked="false" data-scale-mode="system">跟随系统</button>
+      <button class="seg-item" type="button" role="radio" aria-checked="false" data-scale-mode="custom">自定义</button>
     </div>
-    ${
-      scaleMode === 'custom'
-        ? `<div class="scale-card">
+    <div class="scale-card" hidden>
       <div class="scale-head"><span class="scale-aa">Aa</span><span class="scale-badge" id="scale-badge">${scale}%</span></div>
       <div class="scale-desc">应用内的文字将以这个大小显示</div>
       <div class="scale-slider">
@@ -2081,10 +2123,115 @@ function renderThemePage(): void {
         <input type="range" min="85" max="130" step="5" value="${scale}" data-text-scale aria-label="文本缩放百分比" />
         <span class="scale-a is-large">A</span>
       </div>
-    </div>`
-        : ''
-    }
+    </div>
   </div>`
+  // 骨架搭好后立刻同步一次选中态与缩略图类名（同一任务内完成，不会闪）
+  syncThemePageState()
+}
+
+/**
+ * 主题页状态同步：只改类名 / aria / 文案，不重建 DOM。
+ * 以前每点一个选项就整页 innerHTML 重建——预览小手机被销毁重建、CSS 过渡来不及播，
+ * 视觉上就是硬闪一下，按钮的回弹动画也被掐断。
+ */
+function syncThemePageState(): void {
+  const body = byId('themeBody')
+  if (!body) return
+  const mode = readThemeMode()
+  const resolved = resolveTheme(mode)
+  const black = readBlackMode()
+  const nav = readNavStyle()
+  const anim = readTabAnim()
+  const glass = readGlass()
+  const scheme = readColorScheme()
+  const font = readFont()
+  const scaleMode = readTextScaleMode()
+  const scale = readTextScale()
+  const accent = (readAccent() || DEFAULT_ACCENT).toLowerCase()
+
+  // 1) 缩略图：data-tt-* 里写死的值优先，其余跟随当前设置
+  body.querySelectorAll<HTMLElement>('.tt-screen').forEach((el) => {
+    const pick = (k: string, cur: string): string => {
+      const v = el.getAttribute(`data-tt-${k}`)
+      return !v || v === 'current' ? cur : v
+    }
+    const m = pick('mode', resolved)
+    const b = pick('black', black)
+    const n = pick('nav', nav)
+    const a = pick('anim', anim)
+    const g = pick('glass', glass)
+    el.className = `tt-screen is-${m}${b === 'pure' && m !== 'light' ? ' is-pure' : ''}`
+    const navEl = el.querySelector<HTMLElement>('.tt-nav')
+    if (navEl) navEl.className = `tt-nav is-${n} is-${a} is-glass-${g}`
+  })
+
+  // 2) 顶部大预览
+  const phone = body.querySelector<HTMLElement>('.tp-phone')
+  if (phone) phone.classList.toggle('is-pure', black === 'pure' && resolved === 'dark')
+  const tpNav = body.querySelector<HTMLElement>('.tp-nav')
+  if (tpNav) tpNav.className = `tp-nav is-${nav} is-glass-${glass}`
+
+  // 3) 选中态：aria + 对勾
+  const current: Record<string, string> = { mode, black, nav, anim, glass }
+  body.querySelectorAll<HTMLElement>('[data-theme-pick]').forEach((b) => {
+    const [kind, value] = (b.getAttribute('data-theme-pick') || '').split(':')
+    const selected = current[kind] === value
+    b.setAttribute('aria-checked', String(selected))
+    b.querySelector('.theme-check')?.classList.toggle('is-off', !selected)
+  })
+
+  // 4) 色板
+  body.querySelectorAll<HTMLElement>('[data-accent-pick]').forEach((b) => {
+    const selected = (b.getAttribute('data-accent-pick') || '').toLowerCase() === accent
+    b.classList.toggle('is-selected', selected)
+    b.innerHTML = selected ? ICON_CHECK_20 : ''
+  })
+
+  // 5) 配色风格 / 字体文案
+  const schemeValue = body.querySelector<HTMLElement>('[data-theme-menu="scheme"] .set-value')
+  if (schemeValue) schemeValue.textContent = scheme === 'soft' ? '柔和' : '鲜明'
+  const fontLabel = body.querySelector<HTMLElement>('[data-theme-menu="font"] .theme-row-label')
+  if (fontLabel) fontLabel.textContent = FONT_LABEL[font]
+
+  // 6) 文本缩放：分段选中 + 滑块卡片显隐
+  body.querySelectorAll<HTMLElement>('[data-scale-mode]').forEach((b) => {
+    const on = b.getAttribute('data-scale-mode') === scaleMode
+    b.classList.toggle('is-active', on)
+    b.setAttribute('aria-checked', String(on))
+  })
+  const card = body.querySelector<HTMLElement>('.scale-card')
+  if (card) card.hidden = scaleMode !== 'custom'
+  const badge = body.querySelector<HTMLElement>('#scale-badge')
+  if (badge) badge.textContent = `${scale}%`
+  const slider = body.querySelector<HTMLInputElement>('[data-text-scale]')
+  if (slider && Number(slider.value) !== scale) slider.value = String(scale)
+}
+
+/**
+ * 在主题页里切主题：优先走原生 View Transition（跨帧淡入），
+ * 不支持时给「壳层 + 当前打开的设置页」一起加一次短淡入（.is-theme-out 只加在壳层上，盖不住设置页）。
+ * 主题页里切主题不需要重建底层页面（颜色全靠 CSS 变量），标记为脏即可。
+ */
+function switchThemeSmooth(mode: ThemeMode): void {
+  const apply = (): void => {
+    applyTheme(mode)
+    syncThemePageState()
+    dirtyTabs.checkin = true
+    dirtyTabs.courses = true
+    dirtyTabs.mine = true
+  }
+  const doc = document as any
+  if (typeof doc.startViewTransition === 'function') {
+    doc.startViewTransition(apply)
+    return
+  }
+  const targets = [
+    document.querySelector<HTMLElement>('.app-shell'),
+    ...Array.from(document.querySelectorAll<HTMLElement>('.settings-page.is-open')),
+  ].filter(Boolean) as HTMLElement[]
+  targets.forEach((el) => el.classList.add('is-theme-fade'))
+  apply()
+  window.setTimeout(() => targets.forEach((el) => el.classList.remove('is-theme-fade')), 240)
 }
 
 function bindTheme(): void {
@@ -2095,9 +2242,9 @@ function bindTheme(): void {
       const [kind, value] = (b.getAttribute('data-theme-pick') || '').split(':')
       hapticLight()
       if (kind === 'mode') {
-        // 即切换即生效：不做淡出淡入，立刻换色（预览用同一套令牌，同步跟着变）
-        applyTheme(value as ThemeMode)
-        render()
+        // 切主题走过渡动画；主题页里不重建底层页面
+        switchThemeSmooth(value as ThemeMode)
+        return
       } else if (kind === 'nav') {
         writeNavStyle(value as NavStyle)
         applyAppearance()
@@ -2107,44 +2254,60 @@ function bindTheme(): void {
       } else if (kind === 'black') {
         writeStr(BLACK_KEY, value)
         applyAppearance()
+        // 纯黑要连系统状态栏 / 导航栏一起刷成 #000000
+        syncSystemBars()
       } else if (kind === 'glass') {
         writeStr(GLASS_KEY, value)
         applyAppearance()
       }
-      renderThemePage()
-      bindTheme()
+      syncThemePageState()
     })
   })
-  // 主题色彩：点色圆直接换主色；「＋」打开系统取色器自定义
+  // 主题色彩：点色圆直接换主色
   body.querySelectorAll<HTMLElement>('[data-accent-pick]').forEach((b) => {
     b.addEventListener('click', () => {
       hapticLight()
       writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
       applyAppearance()
-      renderThemePage()
-      bindTheme()
+      syncThemePageState()
     })
   })
+  // 「＋」自定义颜色：展开页内面板（取色器 + Hex 输入 + 应用）。
+  // 不用「往 body 塞隐藏 input 再 click」那套：部分 WebView 上取消取色不会触发 change，
+  // 隐藏 input 会永远留在 body 里。
+  const customPanel = body.querySelector<HTMLElement>('#custom-color')
+  const picker = body.querySelector<HTMLInputElement>('#custom-color-picker')
+  const hexInput = body.querySelector<HTMLInputElement>('#custom-color-hex')
+  const applyCustom = (hex: string): void => {
+    const v = String(hex || '').trim()
+    if (!/^#[0-9a-fA-F]{6}$/.test(v)) {
+      toast('颜色格式不对，请填 #RRGGBB')
+      return
+    }
+    writeStr(ACCENT_KEY, v.toUpperCase())
+    applyAppearance()
+    syncThemePageState()
+  }
   body.querySelector<HTMLElement>('[data-accent-custom]')?.addEventListener('click', () => {
     hapticLight()
-    const input = document.createElement('input')
-    input.type = 'color'
-    input.value = readAccent() || '#4F46E5'
-    input.style.position = 'fixed'
-    input.style.opacity = '0'
-    input.style.pointerEvents = 'none'
-    document.body.appendChild(input)
-    input.addEventListener('input', () => {
-      // 拖动取色时实时预览
-      writeStr(ACCENT_KEY, input.value)
-      applyAppearance()
-    })
-    input.addEventListener('change', () => {
-      input.remove()
-      renderThemePage()
-      bindTheme()
-    })
-    input.click()
+    if (!customPanel) return
+    customPanel.hidden = !customPanel.hidden
+    if (customPanel.hidden) return
+    const cur = readAccent() || DEFAULT_ACCENT
+    if (picker) picker.value = cur
+    if (hexInput) hexInput.value = cur
+  })
+  picker?.addEventListener('input', () => {
+    // 拖动取色时实时预览（不写存储，松手/应用时才落盘）
+    const v = picker.value
+    if (hexInput) hexInput.value = v.toUpperCase()
+    writeStr(ACCENT_KEY, v.toUpperCase())
+    applyAppearance()
+  })
+  picker?.addEventListener('change', () => applyCustom(picker.value))
+  body.querySelector<HTMLElement>('#custom-color-apply')?.addEventListener('click', () => applyCustom(hexInput?.value || ''))
+  hexInput?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') applyCustom(hexInput.value)
   })
   // 配色风格 / 字体：点行弹下拉
   body.querySelectorAll<HTMLElement>('[data-theme-menu]').forEach((b) => {
@@ -2159,8 +2322,7 @@ function bindTheme(): void {
       hapticLight()
       writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
       applyAppearance()
-      renderThemePage()
-      bindTheme()
+      syncThemePageState()
     })
   })
   // 滑块：拖动时实时生效，只改徽标文案（不重绘，避免滑块被打断）
@@ -2181,8 +2343,7 @@ function openTheme(): void {
   themeOpen = true
   const page = byId('themePage')
   if (page) {
-    page.classList.add('is-open')
-    page.setAttribute('aria-hidden', 'false')
+    slidePage(page, true)
   }
   renderThemePage()
   bindTheme()
@@ -2191,8 +2352,7 @@ function closeTheme(): void {
   themeOpen = false
   const page = byId('themePage')
   if (page) {
-    page.classList.remove('is-open')
-    page.setAttribute('aria-hidden', 'true')
+    slidePage(page, false)
   }
   if (settingsOpen) {
     renderSettingsPage()
@@ -2237,8 +2397,7 @@ function openDisclaimer(): void {
   const body = byId('disclaimerBody')
   if (body && !body.innerHTML.trim()) body.innerHTML = `<div class="disclaimer-doc">${DISCLAIMER_HTML}</div>`
   if (page) {
-    page.classList.add('is-open')
-    page.setAttribute('aria-hidden', 'false')
+    slidePage(page, true)
   }
 }
 
@@ -2246,8 +2405,7 @@ function closeDisclaimer(): void {
   disclaimerOpen = false
   const page = byId('disclaimerPage')
   if (page) {
-    page.classList.remove('is-open')
-    page.setAttribute('aria-hidden', 'true')
+    slidePage(page, false)
   }
 }
 
@@ -2255,8 +2413,7 @@ function openSettings(): void {
   settingsOpen = true
   const page = byId('settingsPage')
   if (page) {
-    page.classList.add('is-open')
-    page.setAttribute('aria-hidden', 'false')
+    slidePage(page, true)
   }
   renderSettingsPage()
   bindPanels()
@@ -2267,18 +2424,13 @@ function closeSettings(): void {
   closeSection()
   if (themeOpen) {
     themeOpen = false
-    const tp = byId('themePage')
-    if (tp) {
-      tp.classList.remove('is-open')
-      tp.setAttribute('aria-hidden', 'true')
-    }
+    slidePage(byId('themePage'), false)
   }
   settingsOpen = false
   settingsSection = null
   const page = byId('settingsPage')
   if (page) {
-    page.classList.remove('is-open')
-    page.setAttribute('aria-hidden', 'true')
+    slidePage(page, false)
   }
 }
 
@@ -2286,6 +2438,7 @@ function closeSettings(): void {
 type SheetState =
   | { kind: 'course'; courseId: string; courseName: string; edit: boolean }
   | { kind: 'addAccount' }
+  | { kind: 'account'; username: string }
   | { kind: 'locations' }
   | { kind: 'history' }
 type ModalState = {
@@ -2307,7 +2460,9 @@ let lastModalKey = ''
 
 function sheetKey(s: SheetState | null): string {
   if (!s) return ''
-  return s.kind === 'course' ? `course:${s.courseId}:${s.edit ? 'edit' : 'view'}` : s.kind
+  if (s.kind === 'course') return `course:${s.courseId}:${s.edit ? 'edit' : 'view'}`
+  if (s.kind === 'account') return `account:${s.username}`
+  return s.kind
 }
 function openSheet(s: SheetState): void {
   closePopupMenu()
@@ -2349,6 +2504,26 @@ function confirmDeleteLocation(id: string): void {
       engine.removeCommonLocation(id)
       toast('已删除')
       render()
+    },
+  })
+}
+
+/** 删除账号（账号行右侧的「删除」与账号信息弹层里的按钮共用） */
+function confirmDeleteAccount(username: string): void {
+  if (!username) return
+  openConfirm({
+    title: '删除账号？',
+    msg: `将删除账号 ${username}（含本地保存的登录信息），已产生的签到记录不受影响。`,
+    confirmLabel: '删除',
+    onConfirm: async () => {
+      await engine.removeAccount(username)
+      toast('账号已删除')
+      if (sheetState?.kind === 'account') closeSheet()
+      render()
+      if (settingsOpen) {
+        renderSettingsPage()
+        bindPanels()
+      }
     },
   })
 }
@@ -2470,6 +2645,28 @@ function sheetHtml(s: SheetState): string {
           <button class="btn btn-soft" data-sheet-close type="button">取消</button>
           <button class="btn btn-solid" id="btn-add-acc" type="button">登录</button>
         </div>
+      </div>
+    </div>`
+  }
+  if (s.kind === 'account') {
+    // 账号信息：点头像行打开；这里只展示信息 + 删除账号
+    const acc = (data.getConfig()?.accounts || []).find((a: any) => String(a.username) === String(s.username))
+    const im = (data.getStatus().imAccounts || []).find((a: any) => String(a.username) === String(s.username))
+    const state = im?.state === 'connected' ? '在线' : im?.state === 'connecting' ? '连接中' : '离线'
+    return `
+    <div class="sheet-backdrop" data-sheet-backdrop></div>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">账号信息<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
+      <div class="acc-info">
+        ${avatarHtml({ avatar: acc?.avatar, name: acc?.name, username: s.username }, 'mine-avatar acc-info-avatar')}
+        <div class="acc-info-name">${esc(acc?.name || s.username)}</div>
+        <div class="acc-info-phone">${esc(s.username)}</div>
+      </div>
+      <div class="kv"><span>学校</span><span>${esc(acc?.schoolname || '未获取')}</span></div>
+      <div class="kv"><span>状态</span><span>${state}</span></div>
+      <div class="sheet-foot">
+        <button class="btn btn-danger btn-block" data-del-acc="${esc(s.username)}">删除账号</button>
       </div>
     </div>`
   }
@@ -2680,6 +2877,10 @@ function bindSheet(): void {
     }),
   )
   root.querySelectorAll('[data-sheet-close]').forEach((b) => b.addEventListener('click', () => closeSheet()))
+  // 账号信息弹层里的「删除账号」
+  root.querySelectorAll('[data-del-acc]').forEach((b) =>
+    b.addEventListener('click', () => confirmDeleteAccount(b.getAttribute('data-del-acc') || '')),
+  )
   // 课程详情弹层：去设置位置 / 删除预设位置
   root.querySelector('[data-sheet-preset-edit]')?.addEventListener('click', () => {
     if (sheetState && sheetState.kind === 'course') {
@@ -2964,6 +3165,30 @@ document.addEventListener('keydown', (ev) => {
 })
 
 // —— 渲染：只写壳里的容器，不重建壳 ——
+
+/** 容器内容签名：数据没变就不重绘（避免每次引擎事件都整块 innerHTML 重建） */
+const lastHtml = new Map<string, string>()
+function setHtmlIfChanged(el: HTMLElement | null, key: string, html: string): boolean {
+  if (!el) return false
+  if (lastHtml.get(key) === html) return false
+  lastHtml.set(key, html)
+  el.innerHTML = html
+  return true
+}
+
+/** 各 Tab 是否需要重绘（数据变了但还没画）；切 Tab 时只有脏的那个才重建 DOM */
+const dirtyTabs: Record<Tab, boolean> = { checkin: true, courses: true, mine: true }
+/** 本轮是否有容器被重建（重建了才需要重新绑事件，否则会重复绑定） */
+let needBind = false
+
+function renderTab(t: Tab): void {
+  if (t === 'checkin') renderCheckin()
+  else if (t === 'courses') renderCourses()
+  else renderMine()
+  dirtyTabs[t] = false
+  needBind = true
+}
+
 function render(): void {
   // 正在输入时不重绘，避免焦点丢失
   const ae = document.activeElement
@@ -2981,12 +3206,29 @@ function render(): void {
     return
   }
   if (layer) layer.innerHTML = ''
-  renderCheckin()
-  renderCourses()
-  renderMine()
-  if (settingsOpen) renderSettingsPage()
-  bindPanels()
+  // 只重绘当前可见的 Tab；其余标记为脏，切过去时再画（后台不再重绘三页）
+  dirtyTabs.checkin = true
+  dirtyTabs.courses = true
+  dirtyTabs.mine = true
+  needBind = false
+  renderTab(tab)
+  if (settingsOpen) {
+    renderSettingsPage()
+    needBind = true
+  }
+  if (needBind) bindPanels()
   renderSheet()
+}
+
+/** 引擎事件可能一帧内连发多次：合并到下一帧统一重绘 */
+let renderQueued = false
+function scheduleRender(): void {
+  if (renderQueued) return
+  renderQueued = true
+  window.requestAnimationFrame(() => {
+    renderQueued = false
+    render()
+  })
 }
 
 /** 面板内动态内容的绑定（每次重绘后重新绑；旧节点随 innerHTML 一起消失，不会重复） */
@@ -2997,7 +3239,9 @@ function bindPanels(): void {
   // 悬浮下拉菜单里的控件（账号删除、开关、按钮等）也要绑，所以把弹窗根节点一起纳入作用域
   const popupRoot = byId('popup-menu')
   const sectionBox = byId('sectionBody')
-  const scope = [coursesBox, mineBox, settingsBox, sectionBox, popupRoot].filter(Boolean) as HTMLElement[]
+  // 分组页底部的主按钮栏（#sectionFoot）在滚动区外面，也要纳入绑定范围
+  const sectionFoot = byId('sectionFoot')
+  const scope = [coursesBox, mineBox, settingsBox, sectionBox, sectionFoot, popupRoot].filter(Boolean) as HTMLElement[]
   const q = (sel: string) => scope.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(sel)))
 
   q('.js-goto').forEach((b) => {
@@ -3078,25 +3322,18 @@ function bindPanels(): void {
   // 主题：独立整页
   q('#btn-open-theme').forEach((b) => b.addEventListener('click', () => openTheme()))
   q('[data-del-acc]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const u = b.getAttribute('data-del-acc')!
-      openConfirm({
-        title: '删除账号？',
-        msg: `将删除账号 ${u}（含本地保存的登录信息），已产生的签到记录不受影响。`,
-        confirmLabel: '删除',
-        onConfirm: async () => {
-          await engine.removeAccount(u)
-          toast('账号已删除')
-          render()
-          // 下拉菜单里的账号列表也要跟着刷新
-          if (settingsOpen) {
-            renderSettingsPage()
-            bindPanels()
-          }
-        },
-      })
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      confirmDeleteAccount(b.getAttribute('data-del-acc') || '')
     })
   })
+  // 账号行：点开看账号信息（头像 / 姓名 / 手机号 / 学校 / 状态）
+  q('[data-acc-info]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const username = b.getAttribute('data-acc-info') || ''
+      if (username) openSheet({ kind: 'account', username })
+    }),
+  )
   q('#btn-open-locations').forEach((b) => b.addEventListener('click', () => openSheet({ kind: 'locations' })))
   // 常用位置外层列表的「删除」（添加表单里不再出现删除）
   q('[data-del-loc]').forEach((b) =>
@@ -3193,6 +3430,7 @@ function bindPanels(): void {
  * 所以用事件委托统一加 .is-pressed —— 无论元素是不是刚被重绘出来的都有效。
  */
 let pressedEl: HTMLElement | null = null
+let pressStart: { x: number; y: number } | null = null
 function bindPressFeedback(): void {
   const selector =
     'button, .set-line, .grow, .theme-row, .acct-row, .acct-chip, .swatch, .seg-item, .course-card, .list-item, .check, .action-tile, .menu-item, .loc-entry'
@@ -3200,6 +3438,7 @@ function bindPressFeedback(): void {
     if (!pressedEl) return
     pressedEl.classList.remove('is-pressed')
     pressedEl = null
+    pressStart = null
   }
   document.addEventListener(
     'pointerdown',
@@ -3208,10 +3447,22 @@ function bindPressFeedback(): void {
       clear()
       if (!t || (t as HTMLButtonElement).disabled) return
       pressedEl = t
+      pressStart = { x: ev.clientX, y: ev.clientY }
       t.classList.add('is-pressed')
     },
     true,
   )
+  // 手指一动就撤：用户是在滑动列表，不是在点按（否则卡片先缩再弹回来，手感发粘）
+  document.addEventListener(
+    'pointermove',
+    (ev) => {
+      if (!pressedEl || !pressStart) return
+      if (Math.abs(ev.clientX - pressStart.x) > 6 || Math.abs(ev.clientY - pressStart.y) > 6) clear()
+    },
+    { capture: true, passive: true },
+  )
+  // 列表开始滚动同样撤掉（scroll 不冒泡，用捕获阶段接）
+  document.addEventListener('scroll', clear, { capture: true, passive: true })
   document.addEventListener('pointerup', clear, true)
   document.addEventListener('pointercancel', clear, true)
   document.addEventListener('touchend', clear, { capture: true, passive: true })
@@ -3222,9 +3473,8 @@ function bindPressFeedback(): void {
 function bindShell(): void {
   bindPressFeedback()
   bindMobileShellNavigation((next) => {
-    tab = next
-    applyTabClasses(next)
-    render()
+    // 底栏切页：只切类 + 脏了才在动画开始后重建当前 Tab（不再全量 render）
+    switchTab(next)
   })
   byId('btnModeLocation')?.addEventListener('click', () => openSheet({ kind: 'locations' }))
   byId('btnModeQr')?.addEventListener('click', () => openScan())
@@ -3496,7 +3746,7 @@ async function boot(): Promise<void> {
   }
   bindShell()
   bindKeyboardInset()
-  engine.onEngineChange(() => render())
+  engine.onEngineChange(() => scheduleRender())
   // 构建信息后台读，不阻塞启动（版本水印用）
   void loadBuildMeta()
   // 先渲染启动进度，再后台启动引擎

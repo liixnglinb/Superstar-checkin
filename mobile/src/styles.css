@@ -2109,8 +2109,12 @@ body.lp-open { overflow: hidden; }
 /* 底部悬浮胶囊导航：Gemini 磨砂质感 + 弹性滑动指示器 + 定制双色图标 */
 .bottom-nav {
   background: var(--bg-nav);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  /* 模糊半径收敛：底栏压在滚动列表上，模糊越大每滚一像素都要重采样，中端机直接掉帧 */
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  /* 独立成合成层，别让底栏的重绘牵连整页 */
+  transform: translateZ(0);
+  contain: layout paint;
   border: 1px solid var(--border-subtle);
   box-shadow:
     0 12px 32px -8px rgba(15, 23, 42, 0.14),
@@ -2173,10 +2177,12 @@ body.lp-open { overflow: hidden; }
 /* 设置页与子页面：丝滑右滑入场 + 层级/点击热区修复 + 排版对齐 */
 .settings-page {
   pointer-events: none;
-  will-change: transform;
+  /* 不常驻 will-change：5 个隐藏页一直挂着会白占 WebView 的 GPU 纹理内存，
+     只在滑入 / 滑出期间由 .is-sliding 临时打开（见 app.ts 的 slidePage） */
   transform: translate3d(100%, 0, 0);
   transition: transform 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 320ms;
 }
+.settings-page.is-sliding { will-change: transform; }
 .settings-page.is-open {
   pointer-events: auto;
   transform: translate3d(0, 0, 0);
@@ -2690,27 +2696,28 @@ body.lp-open { overflow: hidden; }
   to { opacity: 1; transform: none; }
 }
 
-/* —— 3) 顶栏右侧控件显隐：淡入淡出 + 宽度收放（不再 hidden 硬切） —— */
+/* —— 3) 顶栏右侧控件显隐：只动 transform / opacity（max-width 动画每帧都触发重排） —— */
 .engine-status,
 .circle-btn {
-  transition:
-    opacity 200ms var(--ease-standard),
-    transform 200ms var(--ease-standard),
-    max-width 260ms var(--ease-emphasized),
-    width 260ms var(--ease-emphasized),
-    padding 260ms var(--ease-emphasized),
-    margin 260ms var(--ease-emphasized),
-    border-width 260ms var(--ease-emphasized);
+  transition: opacity 200ms var(--ease-standard), transform 200ms var(--ease-standard);
 }
-.engine-status { max-width: 220px; overflow: hidden; }
 .engine-status.is-hidden {
   opacity: 0;
   transform: translate3d(-8px, 0, 0) scale(0.94);
+  /* 位置立刻让出来（不做宽度动画），淡出结束后再彻底隐藏 */
+  width: 0;
+  min-width: 0;
   max-width: 0;
   padding-left: 0;
   padding-right: 0;
   margin-left: 0;
+  overflow: hidden;
   pointer-events: none;
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 200ms var(--ease-standard),
+    visibility 0s linear 200ms;
+  visibility: hidden;
 }
 .circle-btn.is-hidden {
   opacity: 0;
@@ -2721,6 +2728,11 @@ body.lp-open { overflow: hidden; }
   box-shadow: none;
   overflow: hidden;
   pointer-events: none;
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 200ms var(--ease-standard),
+    visibility 0s linear 200ms;
+  visibility: hidden;
 }
 
 /* —— 4) 常用位置行的小图钉 —— */
@@ -2872,6 +2884,47 @@ body.lp-open { overflow: hidden; }
   --text-primary: #E3E3E3;
   --border-strong: rgba(255, 255, 255, 0.16);
 }
+/* 选中对勾：未选中时收起（增量同步只切类名，不重建行） */
+.theme-check {
+  transition: opacity 180ms var(--ease-standard), transform 180ms var(--ease-standard);
+}
+.theme-check.is-off {
+  opacity: 0;
+  transform: scale(0.6);
+  width: 0;
+  overflow: hidden;
+}
+/* 主题切换的降级淡入（不支持 View Transition 的 WebView 走这里） */
+.is-theme-fade { animation: theme-fade-in 240ms var(--ease-standard); }
+@keyframes theme-fade-in {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+/* 自定义颜色面板：取色器 + Hex 输入 + 应用 */
+.custom-color {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px 14px;
+}
+.custom-color[hidden] { display: none; }
+.custom-color input[type="color"] {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  flex-shrink: 0;
+}
+.custom-color input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 15px;
+  text-transform: uppercase;
+}
+.custom-color .btn { flex-shrink: 0; height: 44px; padding: 0 16px; }
 
 /* —— 6) 纯黑模式：深色档下把画布与卡片压到纯黑（OLED 友好） —— */
 [data-theme="dark"][data-black="pure"] {
@@ -2904,8 +2957,8 @@ body.lp-open { overflow: hidden; }
 }
 [data-glass="ultra"] .bottom-nav {
   background: color-mix(in srgb, var(--bg-surface) 58%, transparent);
-  backdrop-filter: blur(34px) saturate(220%);
-  -webkit-backdrop-filter: blur(34px) saturate(220%);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
   border-color: rgba(255, 255, 255, 0.26);
   box-shadow:
     0 18px 44px -10px rgba(15, 23, 42, 0.22),
@@ -2971,9 +3024,10 @@ body.lp-open { overflow: hidden; }
 /* —— 签到记录行：头像 + 课程 + 结果 + 姓名 + 手机号 —— */
 .history-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 12px;
-  padding: 12px 0;
+  padding: 12px 16px;
 }
 .history-row .mine-avatar { width: 40px; height: 40px; font-size: 16px; flex: none; }
 .history-main { flex: 1; min-width: 0; }
@@ -3140,11 +3194,18 @@ button,
 .action-tile,
 .menu-item,
 .loc-entry {
+  /* 只动合成属性：transform / opacity；box-shadow 过渡每帧都要软件光栅化重绘 */
   transition:
     transform 140ms var(--ease-standard),
-    background-color 140ms var(--ease-standard),
     opacity 140ms var(--ease-standard),
-    box-shadow 140ms var(--ease-standard);
+    background-color 140ms var(--ease-standard);
+}
+/* 重复卡片做样式隔离：局部刷新 / 滑动时不必重算整页样式 */
+.course-card,
+.list-item,
+.acct-row,
+.history-row {
+  contain: layout style;
 }
 .is-pressed { transform: scale(0.975); }
 .set-line.is-pressed,
@@ -3153,3 +3214,56 @@ button,
 .acct-row.is-pressed,
 .menu-item.is-pressed,
 .course-card.is-pressed { background: var(--bg-surface-alt); }
+
+/* —— 分组页：主按钮固定在屏幕下方，不和上面的卡片连在一起 —— */
+.section-footbar {
+  flex-shrink: 0;
+  padding: 10px calc(16px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  background: var(--bg-canvas);
+  border-top: 1px solid var(--border-subtle);
+}
+.section-footbar[hidden] { display: none; }
+.section-footbar .btn { box-shadow: var(--shadow-card); }
+
+/* —— 账号行可点：点开看账号信息；右侧「删除」按钮 —— */
+.acct-row.is-tappable { cursor: pointer; }
+.acct-row.is-tappable:active { background: var(--bg-surface-alt); }
+
+/* —— 账号信息弹层 —— */
+.acc-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 14px;
+}
+.acc-info-avatar { width: 72px; height: 72px; font-size: 28px; }
+.acc-info-name { font-size: 18px; font-weight: 600; }
+.acc-info-phone { font-size: 13.5px; color: var(--text-secondary); }
+
+/* —— 诊断页：日志 / 原文做成可展开的设置行 —— */
+.diag-details { border-bottom: 1px solid var(--border-subtle); }
+.diag-details:last-child { border-bottom: 0; }
+.diag-details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.diag-details > summary::-webkit-details-marker { display: none; }
+.diag-details > summary .chev {
+  margin-left: auto;
+  transition: transform 200ms var(--ease-standard);
+}
+.diag-details[open] > summary .chev { transform: rotate(90deg); }
+.diag-body { padding: 0 16px 14px; }
+.diag-body .log { margin: 0; }
+.diag-body pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+  color: var(--text-secondary);
+}

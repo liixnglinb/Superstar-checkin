@@ -71,12 +71,12 @@ test('重设计：靛蓝 token 与课程配色', () => {
   for (const gone of ['今日课表', '今天没课', 'data-countdown', '分钟后开始', '编辑课表']) {
     assert.ok(!out.js.includes(gone), `bundle 里还残留「${gone}」（今日课表应已删除）`)
   }
-  assert.ok(out.js.includes('查看运行日志'), 'bundle 里没有归入诊断的「查看运行日志」')
+  assert.ok(out.js.includes('运行日志'), 'bundle 里没有归入诊断的「运行日志」')
   // 签到优先：首页两大签到入口在壳里，监听状态在 bundle 里
   for (const s of ['位置签到', '扫码签到']) {
     assert.ok(out.html.includes(s), `index.html 缺少签到页关键入口：${s}`)
   }
-  for (const s of ['正在守护签到', '收不到签到推送']) {
+  for (const s of ['正在守护签到', '签到通道还没连上']) {
     assert.ok(out.js.includes(s), `bundle 里缺少签到页关键逻辑：${s}`)
   }
   // 扫码：全屏取景框 + 自动识别（微信式），不再是三个按钮

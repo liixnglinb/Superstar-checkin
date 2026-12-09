@@ -19,10 +19,16 @@ const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
 /** 与 styles.css 的 --bg-canvas 保持一致 */
 export const CANVAS_LIGHT = '#FFFFFF'
 export const CANVAS_DARK = '#131314'
+/** 纯黑模式：画布与系统栏都是纯黑（OLED 友好） */
+export const CANVAS_BLACK = '#000000'
 
-export function applySystemBars(theme: 'light' | 'dark'): void {
+/**
+ * @param pure 深色档下的「纯黑模式」（系统栏也要跟着变 #000000，
+ *             否则画布是纯黑、状态栏还是 #131314 的灰黑条）
+ */
+export function applySystemBars(theme: 'light' | 'dark', pure = false): void {
   if (!Capacitor.isNativePlatform()) return
-  const background = theme === 'dark' ? CANVAS_DARK : CANVAS_LIGHT
+  const background = theme === 'dark' ? (pure ? CANVAS_BLACK : CANVAS_DARK) : CANVAS_LIGHT
   // 浅色画布配深色图标；深色画布配浅色图标
   void SystemBars.setStyle({ background, darkIcons: theme === 'light' })
     .then((r) => {
