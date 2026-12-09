@@ -2927,11 +2927,11 @@ body.lp-open { overflow: hidden; }
 
 /* —— 9) 文本缩放：只放大 / 缩小文字，布局尺寸不动 —— */
 .app-title { font-size: calc(22px * var(--ts)); }
-.status-title { font-size: calc(16px * var(--ts)); }
+.status-title { font-size: calc(16.5px * var(--ts)); }
 .status-desc { font-size: calc(13px * var(--ts)); }
 .action-title { font-size: calc(16px * var(--ts)); }
 .action-sub { font-size: calc(12.5px * var(--ts)); }
-.section-title { font-size: calc(15px * var(--ts)); }
+.section-title { font-size: calc(14px * var(--ts)); }
 .grow-t { font-size: calc(15px * var(--ts)); }
 .grow-s { font-size: calc(12.5px * var(--ts)); }
 .list-item .t { font-size: calc(14.5px * var(--ts)); }
