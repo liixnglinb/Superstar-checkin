@@ -2931,12 +2931,13 @@ document.addEventListener('keydown', (ev) => {
     closeTheme()
     return
   }
-  if (aboutOpen) {
-    closeAbout()
-    return
-  }
+  // 免责声明现在从「关于」里进，层级在关于之上：返回键要先关它
   if (disclaimerOpen) {
     closeDisclaimer()
+    return
+  }
+  if (aboutOpen) {
+    closeAbout()
     return
   }
   if (settingsOpen) closeSettings()
@@ -3275,12 +3276,13 @@ function bindShell(): void {
           closeTheme()
           return
         }
-        if (aboutOpen) {
-          closeAbout()
-          return
-        }
+        // 免责声明从「关于」里进，层级在关于之上：返回键要先关它
         if (disclaimerOpen) {
           closeDisclaimer()
+          return
+        }
+        if (aboutOpen) {
+          closeAbout()
           return
         }
         if (settingsOpen) {
