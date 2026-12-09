@@ -1763,8 +1763,10 @@ function renderSettingsPage(): void {
     return ''
   }
   // 分组页底部的主按钮：固定在屏幕下方，不和上面的卡片连在一起
-  const footer = (id: SettingsSection, html: string): void => {
+  // ⚠️ 必须返回空串：它是被写进模板字符串里的，返回 void 会把 "undefined" 渲染到页面上
+  const footer = (id: SettingsSection, html: string): string => {
     settingsFooters[id] = html
+    return ''
   }
   const commonLocations = data.getCommonLocations()
 
@@ -2550,6 +2552,23 @@ function prefetchDevicePosition(): void {
  */
 const KEEPALIVE_ASKED_KEY = 'voyra-keepalive-asked'
 let keepAliveStarted = false
+/** 弹层开着（首次启动会先弹「添加账号」）时先不打扰，等用户处理完再问 */
+let keepAliveAskTries = 0
+function askKeepAlive(): void {
+  if (sheetState || modalState || menuState) {
+    if (keepAliveAskTries++ < 30) window.setTimeout(askKeepAlive, 2000)
+    return
+  }
+  openConfirm({
+    title: '允许后台运行',
+    msg: '为了在后台被清理后仍能收到签到提醒，需要允许「学习通签到助手」在后台运行（关闭电池优化）。\n\n点「去设置」后，在打开的页面里选「允许」。',
+    confirmLabel: '去设置',
+    danger: false,
+    onConfirm: () => {
+      void requestIgnoreBatteryOptimizations()
+    },
+  })
+}
 function ensureKeepAlive(): void {
   if (keepAliveStarted) return
   keepAliveStarted = true
@@ -2568,15 +2587,7 @@ function ensureKeepAlive(): void {
     } catch {
       /* 存不了就下次再问 */
     }
-    openConfirm({
-      title: '允许后台运行',
-      msg: '为了在后台被清理后仍能收到签到提醒，需要允许「学习通签到助手」在后台运行（关闭电池优化）。\n\n点「去设置」后，在打开的页面里选「允许」。',
-      confirmLabel: '去设置',
-      danger: false,
-      onConfirm: () => {
-        void requestIgnoreBatteryOptimizations()
-      },
-    })
+    askKeepAlive()
   })
 }
 

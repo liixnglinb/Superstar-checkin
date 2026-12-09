@@ -2112,9 +2112,10 @@ body.lp-open { overflow: hidden; }
   /* 模糊半径收敛：底栏压在滚动列表上，模糊越大每滚一像素都要重采样，中端机直接掉帧 */
   backdrop-filter: blur(14px) saturate(150%);
   -webkit-backdrop-filter: blur(14px) saturate(150%);
-  /* 独立成合成层，别让底栏的重绘牵连整页 */
-  transform: translateZ(0);
-  contain: layout paint;
+  /* 独立成合成层，别让底栏的重绘牵连整页。
+     ⚠️ 必须保留 translateX(-50%)：底栏靠它居中，只写 translateZ(0) 会把居中打掉、整条导航跑到右边去 */
+  transform: translateX(-50%) translateZ(0);
+  contain: layout style;
   border: 1px solid var(--border-subtle);
   box-shadow:
     0 12px 32px -8px rgba(15, 23, 42, 0.14),
