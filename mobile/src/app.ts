@@ -43,7 +43,6 @@ import {
   fetchUpdateNotes,
   fetchNewerReleases,
   REPO_URL,
-  SPEED_TIMEOUT,
   type UpdateCheckResult,
   type SourceProbe,
 } from './update'
@@ -924,21 +923,35 @@ function bindBootLayer(): void {
 }
 
 // —— 签到页（Tab 1，核心） ——
+/**
+ * 签到记录行：学习通头像 + 课程 + 结果 + 账号姓名 + 手机号。
+ * 「折叠签到信息」只收起时间与结果说明，账号身份（头像 / 姓名 / 手机号）始终显示。
+ */
+function historyRowHtml(r: any, collapse: boolean): string {
+  const cfgAccounts: any[] = data.getConfig()?.accounts || []
+  const acc = cfgAccounts.find((a: any) => String(a.username) === String(r.account))
+  const name = String(r.accountName || acc?.name || r.account || '')
+  const phone = String(r.account || acc?.username || '')
+  const detail = [r.message ? esc(String(r.message)) : '', r.timestamp ? fmtTime(r.timestamp) : ''].filter(Boolean).join(' · ')
+  return `
+  <div class="list-item history-row">
+    ${avatarHtml({ avatar: acc?.avatar, name, username: phone })}
+    <div class="history-main">
+      <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
+      <div class="s">${esc(name)}${phone && phone !== name ? ` · ${esc(phone)}` : ''}</div>
+      ${collapse || !detail ? '' : `<div class="s">${detail}</div>`}
+    </div>
+  </div>`
+}
+
 function activityHtml(): string {
   const st = data.getStatus()
   const history = data.getHistory().slice(0, 5)
   if (!history.length) {
     return `<div class="empty-state"><p>${st.accounts > 0 ? '还没有签到记录' : '添加账号后开始监听'}</p></div>`
   }
-  return history
-    .map(
-      (r: any) => `
-      <div class="list-item">
-        <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
-        <div class="s">${esc(r.accountName || r.account)}${r.timestamp ? ` · ${fmtTime(r.timestamp)}` : ''}</div>
-      </div>`,
-    )
-    .join('')
+  const collapse = !!data.getConfig()?.ui?.collapseSigninDetails
+  return history.map((r: any) => historyRowHtml(r, collapse)).join('')
 }
 
 function renderCheckin(): void {
@@ -954,6 +967,8 @@ function renderCheckin(): void {
   }
   const list = byId('checkinActivityList')
   if (list) list.innerHTML = activityHtml()
+  // 签到记录里的头像同样要带登录态拉一次
+  void hydrateCovers()
   // 今日签到统计（签到页专门负责签到与预设位置，统计也放这里）
   const stats = byId('signinStats')
   if (stats) {
@@ -1253,7 +1268,32 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let updateDownload: { id: number; path: string; url: string } | null = null
 let updateDownloading = false
 
-/** 弹窗还在就刷新文案（弹窗按 title|msg 判重，改 msg 才会重绘） */
+/**
+ * 弹窗还在就原地改文案与按钮（不重挂 DOM）。
+ * 整卡重绘会让弹窗每隔一秒「跳」一下（入场动画重播 + 文本闪），所以测速 / 下载进度一律走这里。
+ */
+function syncModalDom(): void {
+  const m = modalState
+  if (!m) return
+  const card = document.querySelector<HTMLElement>('#modal-layer .modal-card')
+  if (!card) {
+    renderSheet()
+    return
+  }
+  const title = card.querySelector('h3')
+  if (title) title.textContent = m.title
+  const p = card.querySelector('p')
+  if (p) p.textContent = m.msg
+  const ok = card.querySelector<HTMLButtonElement>('[data-modal-confirm]')
+  if (ok) {
+    ok.textContent = m.confirmLabel
+    ok.disabled = !!m.confirmDisabled
+  }
+  // 判重键同步成当前状态：之后真正的重绘不会把已经改好的 DOM 再刷一遍
+  lastModalKey = `${m.title}|${m.msg}|${m.confirmLabel}|${m.confirmDisabled ? 1 : 0}`
+}
+
+/** 弹窗还在就原地刷新文案（测速 / 下载进度用；用户已经关掉就不再改） */
 function refreshUpdateDialog(
   dlg: NonNullable<ModalState>,
   msg: string,
@@ -1263,9 +1303,9 @@ function refreshUpdateDialog(
   dlg.msg = msg
   if (confirmLabel) dlg.confirmLabel = confirmLabel
   if (confirmDisabled !== undefined) dlg.confirmDisabled = confirmDisabled
-  if (modalState === dlg) {
+  if (modalState && modalState.title === dlg.title) {
     modalState = { ...dlg }
-    renderSheet()
+    syncModalDom()
   }
 }
 
@@ -1377,7 +1417,7 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     // 测速期间按钮禁用并显示「正在测速」；测速完再补上版本信息、更新内容与最快线路
     const dlg: NonNullable<ModalState> = {
       title: '发现新版本',
-      msg: asset ? '正在测速…' : `${versionBlock}\n\n该版本没有附带安装包，将打开 Release 页面。`,
+      msg: asset ? `${versionBlock}\n\n正在测速…` : `${versionBlock}\n\n该版本没有附带安装包，将打开 Release 页面。`,
       confirmLabel: asset ? '正在测速' : '前往下载',
       confirmDisabled: !!asset,
       danger: false,
@@ -1393,17 +1433,17 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     }
     openConfirm(dlg)
     if (asset) {
-      // 测速期间给进度感：各线路并行测、单条超时 SPEED_TIMEOUT，所以整体最多约这么多秒
+      // 测速期间只原地刷新「已用 X 秒」这一行（秒数变了才改，弹窗本身不重挂、不跳）
       const startedAt = Date.now()
-      const estimateS = Math.round(SPEED_TIMEOUT / 1000)
+      let lastUsed = -1
       const ticker = window.setInterval(() => {
         const used = Math.floor((Date.now() - startedAt) / 1000)
-        const left = Math.max(0, estimateS - used)
-        dlg.msg = `正在测速…\n\n已用 ${used} 秒，预计还需 ${left > 0 ? `约 ${left} 秒` : '不到 1 秒'}`
-        // 只在「正在测速」这同一个弹窗还开着时刷新
+        if (used === lastUsed) return
+        lastUsed = used
+        dlg.msg = `${versionBlock}\n\n正在测速… 已用 ${used} 秒`
         if (modalState && modalState.title === '发现新版本' && modalState.confirmDisabled) {
           modalState = { ...dlg }
-          renderSheet()
+          syncModalDom()
         }
       }, 500)
       let probes: SourceProbe[] = []
@@ -1441,9 +1481,9 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
       dlg.confirmLabel = '立即更新'
       dlg.confirmDisabled = false
       // 用户已经关掉弹窗就别再改它
-      if (modalState === dlg) {
+      if (modalState && modalState.title === dlg.title) {
         modalState = { ...dlg }
-        renderSheet()
+        syncModalDom()
       }
     }
   } else if (r.status === 'latest') {
@@ -1470,7 +1510,7 @@ let menuState: { kind: MenuKind; id?: SettingsSection; anchor: HTMLElement } | n
 let settingsPanels: Partial<Record<SettingsSection, string>> = {}
 const SECTION_LABEL: Record<SettingsSection, string> = {
   account: '账号管理',
-  push: '签到推送',
+  push: '重新连接',
   location: '常用位置',
   appearance: '通用设置',
   diag: '诊断',
@@ -1687,21 +1727,41 @@ function renderSettingsPage(): void {
       'account',
       `${
         accounts.length
-          ? accounts
+          ? `<div class="acct-chips">${accounts
               .map(
                 (a: any) => `
+          <div class="acct-chip">
+            <button class="acct-chip-del" type="button" data-del-acc="${esc(a.username)}" aria-label="删除账号 ${esc(a.username)}">${ICON_CLOSE_24}</button>
+            ${avatarHtml(a, 'mine-avatar acct-chip-avatar')}
+            <div class="acct-chip-name">${esc(a.name || a.username)}</div>
+            <div class="acct-chip-phone">${esc(a.username)}</div>
+          </div>`,
+              )
+              .join('')}</div>`
+          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有账号</div></div></div>'
+      }
+      <button class="btn btn-solid btn-block" id="btn-set-add-account" type="button" style="margin-top:14px">添加账号</button>`,
+    )}
+    ${settingsRowHtml('location', ICON_SET_LOCATION, '常用位置')}
+    ${panel(
+      'location',
+      `${
+        commonLocations.length
+          ? commonLocations
+              .map(
+                (l: any) => `
         <div class="acct-row">
-          ${avatarHtml(a)}
-          <div class="grow-main"><div class="grow-t">${esc(a.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div></div>
-          <button class="btn-danger-text" data-del-acc="${esc(a.username)}">删除</button>
+          <span class="loc-ico">${ICON_PIN}</span>
+          <div class="grow-main"><div class="grow-t">${esc(l.name)}</div><div class="grow-s">${esc(l.address || '未填地址')} · ${l.lat}, ${l.lon}</div></div>
+          <button class="btn-danger-text" data-del-loc="${esc(l.id)}">删除</button>
         </div>`,
               )
               .join('')
-          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有账号</div></div></div>'
+          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有常用位置</div></div></div>'
       }
-      <button class="btn btn-solid btn-block" id="btn-set-add-account" type="button" style="margin-top:10px">添加账号</button>`,
+      <button class="btn btn-solid btn-block" id="btn-open-locations" type="button" style="margin-top:10px">添加常用位置</button>`,
     )}
-    ${settingsRowHtml('push', ICON_SET_PUSH, '签到推送')}
+    ${settingsRowHtml('push', ICON_SET_PUSH, '重新连接')}
     ${panel(
       'push',
       `${
@@ -1721,24 +1781,6 @@ function renderSettingsPage(): void {
       }
       <button class="btn btn-soft btn-block" id="btn-set-reconnect" type="button" style="margin-top:10px">重新连接</button>`,
     )}
-    ${settingsRowHtml('location', ICON_SET_LOCATION, '常用位置')}
-    ${panel(
-      'location',
-      `${
-        commonLocations.length
-          ? commonLocations
-              .map(
-                (l: any) => `
-        <div class="acct-row">
-          <span class="loc-ico">${ICON_PIN}</span>
-          <div class="grow-main"><div class="grow-t">${esc(l.name)}</div><div class="grow-s">${esc(l.address || '未填地址')} · ${l.lat}, ${l.lon}</div></div>
-        </div>`,
-              )
-              .join('')
-          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有常用位置：位置签到没有预设位置时会让你选一个</div></div></div>'
-      }
-      <button class="btn btn-soft btn-block" id="btn-open-locations" type="button" style="margin-top:10px">${commonLocations.length ? '管理常用位置' : '添加常用位置'}</button>`,
-    )}
   </div>
 
   <div class="group">
@@ -1755,7 +1797,7 @@ function renderSettingsPage(): void {
         <button class="switch ${readContinuousScan() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readContinuousScan()}" data-continuous-scan aria-label="连续扫码"></button>
       </div>
       <div class="set-line set-line-plain">
-        <div class="grow-main"><div class="grow-t">折叠签到信息</div><div class="grow-s">签到记录默认只显示课程与结果</div></div>
+        <div class="grow-main"><div class="grow-t">折叠签到信息</div><div class="grow-s">签到记录收起时间与结果说明</div></div>
         <button class="switch ${cfg?.ui?.collapseSigninDetails ? 'is-on' : ''}" type="button" role="switch" aria-checked="${!!cfg?.ui?.collapseSigninDetails}" data-collapse-details aria-label="折叠签到信息"></button>
       </div>
       <div class="set-line set-line-plain">
@@ -1910,21 +1952,24 @@ let themeOpen = false
 
 const FONT_LABEL: Record<FontMode, string> = { default: '默认', serif: '衬线', mono: '等宽' }
 
-/** 迷你屏幕：按给定外观画一个「我的 App」缩略图（缺省用当前设置） */
+/** 迷你屏幕：按给定外观画一个「我的 App」缩略图；没指定的项一律跟随当前设置 */
 function miniScreenHtml(
-  opts: { nav?: NavStyle; anim?: TabAnim; mode?: 'light' | 'dark' | 'auto'; black?: BlackMode } = {},
+  opts: { nav?: NavStyle; anim?: TabAnim; glass?: GlassMode; mode?: 'light' | 'dark' | 'auto'; black?: BlackMode } = {},
 ): string {
   const nav = opts.nav || readNavStyle()
-  const animCls = opts.anim ? ` is-${opts.anim}` : ''
+  const anim = opts.anim || readTabAnim()
+  const glass = opts.glass || readGlass()
   const modeCls = opts.mode ? ` is-${opts.mode}` : ''
-  const blackCls = opts.black === 'pure' ? ' is-pure' : ''
+  // 纯黑只对深色缩略图有意义（浅色档不受影响）
+  const black = opts.black ?? readBlackMode()
+  const blackCls = black === 'pure' && opts.mode !== 'light' ? ' is-pure' : ''
   return `
   <span class="tt-screen${modeCls}${blackCls}">
-    <span class="tt-head"><i class="tt-title"></i><i class="tt-pill"></i></span>
-    <span class="tt-card"><i class="tt-icon"></i><i class="tt-lines"><b></b><b class="is-short"></b></i></span>
+    <span class="tt-head"><i class="tt-title"></i><i class="tt-dot"></i></span>
+    <span class="tt-card"><i class="tt-avatar"></i><i class="tt-lines"><b></b><b class="is-short"></b></i></span>
     <span class="tt-tiles"><i></i><i class="is-primary"></i></span>
-    <span class="tt-rows"><i></i><i></i><i></i></span>
-    <span class="tt-nav is-${nav}${animCls}"><i class="is-active"></i><i></i><i></i></span>
+    <span class="tt-rows"><i></i><i></i></span>
+    <span class="tt-nav is-${nav} is-${anim} is-glass-${glass}"><i class="is-active"></i><i></i><i></i></span>
   </span>`
 }
 
@@ -1957,12 +2002,12 @@ function renderThemePage(): void {
 
   body.innerHTML = `
   <div class="theme-preview">
-    <div class="tp-phone">
+    <div class="tp-phone${black === 'pure' ? ' is-pure' : ''}">
       <div class="tp-head"><span class="tp-title">签到助手</span><span class="tp-pill"><i class="tp-dot"></i>监听中</span></div>
       <div class="tp-card"><span class="tp-icon"></span><span class="tp-lines"><i></i><i class="is-short"></i></span></div>
       <div class="tp-tiles"><span class="tp-tile"></span><span class="tp-tile is-primary"></span></div>
       <div class="tp-rows"><i></i><i></i><i></i></div>
-      <div class="tp-nav is-${nav}"><i class="is-active"></i><i></i><i></i></div>
+      <div class="tp-nav is-${nav} is-glass-${glass}"><i class="is-active"></i><i></i><i></i></div>
     </div>
   </div>
 
@@ -2006,9 +2051,9 @@ function renderThemePage(): void {
 
   ${title(ICON_THEME_GLASS, '液态玻璃')}
   <div class="group">
-    ${row('glass', 'none', '无', glass === 'none', miniScreenHtml({ nav }))}
-    ${row('glass', 'standard', '标准', glass === 'standard', miniScreenHtml({ nav }))}
-    ${row('glass', 'ultra', '极致', glass === 'ultra', miniScreenHtml({ nav }))}
+    ${row('glass', 'none', '无', glass === 'none', miniScreenHtml({ glass: 'none' }))}
+    ${row('glass', 'standard', '标准', glass === 'standard', miniScreenHtml({ glass: 'standard' }))}
+    ${row('glass', 'ultra', '极致', glass === 'ultra', miniScreenHtml({ glass: 'ultra' }))}
   </div>
 
   ${title(ICON_THEME_FONT, '字体')}
@@ -2293,6 +2338,21 @@ function openAddAccount(): void {
   openSheet({ kind: 'addAccount' })
 }
 
+/** 删除常用位置（设置 → 常用位置 外层列表里的「删除」） */
+function confirmDeleteLocation(id: string): void {
+  const loc = engine.getCommonLocations().find((l) => l.id === id)
+  openConfirm({
+    title: '删除常用位置？',
+    msg: `将删除「${loc?.name || id}」，已用它做预设位置的课程不受影响。`,
+    confirmLabel: '删除',
+    onConfirm: () => {
+      engine.removeCommonLocation(id)
+      toast('已删除')
+      render()
+    },
+  })
+}
+
 /** 启动后预取一次本机位置：点「地图选点」时直接落在当前位置，不用等定位 */
 let cachedDevicePos: { lat: number; lon: number } | null = null
 let devicePrefetched = false
@@ -2414,31 +2474,18 @@ function sheetHtml(s: SheetState): string {
     </div>`
   }
   if (s.kind === 'locations') {
-    const locs = data.getCommonLocations()
+    // 只放「添加」表单：已保存的位置在外层（设置 → 常用位置）列表里看，删除也在那里
     return `
     <div class="sheet-backdrop" data-sheet-backdrop></div>
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
-      <div class="sheet-title">位置签到 · 常用位置<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="group" style="margin-top:12px">
-        ${
-          locs
-            .map(
-              (l: any) => `
-          <div class="grow">
-            <div class="grow-main"><div class="grow-t">${esc(l.name)}</div><div class="grow-s">${esc(l.address || '')} · ${l.lat}, ${l.lon}</div></div>
-            <button class="btn-danger-text" data-del-loc="${esc(l.id)}">删除</button>
-          </div>`,
-            )
-            .join('') || '<div class="grow"><div class="grow-main"><div class="grow-t">暂无常用位置</div><div class="grow-s">在下方添加第一个</div></div></div>'
-        }
-      </div>
-      <label>标签</label><input id="loc-name" maxlength="32" placeholder="仅自己可见，不能重复" />
+      <div class="sheet-title">添加常用位置<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
+      <label>名称</label><input id="loc-name" maxlength="32" placeholder="如：图书馆" />
       <div class="row">
-        <div style="flex:1"><label>纬度</label><input id="loc-lat" placeholder="点击下方地图选点" inputmode="decimal" /></div>
-        <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="点击下方地图选点" inputmode="decimal" /></div>
+        <div style="flex:1"><label>纬度</label><input id="loc-lat" placeholder="地图选点" inputmode="decimal" /></div>
+        <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="地图选点" inputmode="decimal" /></div>
       </div>
-      <label>位置</label><input id="loc-addr" maxlength="200" placeholder="教师端可见，留空时不上传位置" />
+      <label>地址</label><input id="loc-addr" maxlength="200" placeholder="选填，教师端可见" />
       <div class="row" style="margin-top:8px">
         <button type="button" class="btn btn-soft" style="flex:1" data-loc-pick="loc">地图选点</button>
         <button type="button" class="btn btn-solid" style="flex:1" id="btn-add-loc">添加</button>
@@ -2460,17 +2507,7 @@ function sheetHtml(s: SheetState): string {
       <div class="sheet-title">全部签到记录<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
       <div class="note-card" style="margin-top:12px">共 ${total.length} 条${total.length > 80 ? '，显示最新 80 条' : ''}</div>
       <div class="subpanel" style="margin-top:12px">
-        ${
-          all
-            .map(
-              (r: any) => `
-          <div class="list-item">
-            <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
-            ${collapse ? '' : `<div class="s">${esc(r.accountName || r.account)} · ${esc(r.message || '')}${r.timestamp ? ` · ${fmtTime(r.timestamp)}` : ''}</div>`}
-          </div>`,
-            )
-            .join('') || '<div class="empty-state"><p>暂无签到记录</p></div>'
-        }
+        ${all.map((r: any) => historyRowHtml(r, collapse)).join('') || '<div class="empty-state"><p>暂无签到记录</p></div>'}
       </div>
       <div class="sheet-foot"><button class="btn btn-soft btn-block" id="btn-copy-history">复制为文本</button></div>
     </div>`
@@ -2787,24 +2824,7 @@ function bindSheet(): void {
   })
   // 不自动聚焦：对话框还在入场动画里就弹键盘会让布局跳一下，
   // 用户点输入框时再弹（那时动画已经结束，整个过程是连贯的）
-  // 常用位置：删除 / GPS / 添加 / 去课程页设预设
-  root.querySelectorAll('[data-del-loc]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const id = (b as HTMLElement).getAttribute('data-del-loc')!
-      const loc = engine.getCommonLocations().find((l) => l.id === id)
-      openConfirm({
-        title: '删除常用位置？',
-        msg: `将删除「${loc?.name || id}」，已用它做预设位置的课程不受影响。`,
-        confirmLabel: '删除',
-        onConfirm: () => {
-          engine.removeCommonLocation(id)
-          toast('已删除')
-          render()
-          openSheet({ kind: 'locations' })
-        },
-      })
-    })
-  })
+  // 常用位置：GPS / 添加 / 去课程页设预设（删除在外层列表里，见 confirmDeleteLocation）
   $('#btn-loc-gps')?.addEventListener('click', async () => {
     const pos = await engine.getDevicePosition()
     if (!pos) {
@@ -2862,8 +2882,8 @@ function bindSheet(): void {
       return
     }
     toast('常用位置已添加')
+    closeSheet()
     render()
-    openSheet({ kind: 'locations' })
     // 同上：位置选好了就重放待签到的活动
     void engine.retryPendingLocationSignins()
   })
@@ -3078,6 +3098,10 @@ function bindPanels(): void {
     })
   })
   q('#btn-open-locations').forEach((b) => b.addEventListener('click', () => openSheet({ kind: 'locations' })))
+  // 常用位置外层列表的「删除」（添加表单里不再出现删除）
+  q('[data-del-loc]').forEach((b) =>
+    b.addEventListener('click', () => confirmDeleteLocation(b.getAttribute('data-del-loc') || '')),
+  )
   // 我的 / 设置页：重新连接 IM
   q('#btn-im-reconnect, #btn-set-reconnect').forEach((b) =>
     b.addEventListener('click', async () => {
@@ -3163,8 +3187,40 @@ function bindPanels(): void {
   )
 }
 
+/**
+ * 全局按压反馈：手指按下的瞬间就缩一点、松手回弹。
+ * 只靠 :active 在 WebView 里不够跟手（按下到生效有延迟，页面重绘还会把它打断），
+ * 所以用事件委托统一加 .is-pressed —— 无论元素是不是刚被重绘出来的都有效。
+ */
+let pressedEl: HTMLElement | null = null
+function bindPressFeedback(): void {
+  const selector =
+    'button, .set-line, .grow, .theme-row, .acct-row, .acct-chip, .swatch, .seg-item, .course-card, .list-item, .check, .action-tile, .menu-item, .loc-entry'
+  const clear = (): void => {
+    if (!pressedEl) return
+    pressedEl.classList.remove('is-pressed')
+    pressedEl = null
+  }
+  document.addEventListener(
+    'pointerdown',
+    (ev) => {
+      const t = (ev.target as HTMLElement | null)?.closest?.(selector) as HTMLElement | null
+      clear()
+      if (!t || (t as HTMLButtonElement).disabled) return
+      pressedEl = t
+      t.classList.add('is-pressed')
+    },
+    true,
+  )
+  document.addEventListener('pointerup', clear, true)
+  document.addEventListener('pointercancel', clear, true)
+  document.addEventListener('touchend', clear, { capture: true, passive: true })
+  window.addEventListener('blur', clear)
+}
+
 /** 壳层静态按钮：只绑一次（index.html 里的按钮不会被重绘替换） */
 function bindShell(): void {
+  bindPressFeedback()
   bindMobileShellNavigation((next) => {
     tab = next
     applyTabClasses(next)

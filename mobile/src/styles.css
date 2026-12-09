@@ -2255,8 +2255,8 @@ body.lp-open { overflow: hidden; }
 
 /* 弹层与弹窗：Material 3 Emphasized 丝滑缓动 */
 .sheet {
-  animation: sheet-up 340ms cubic-bezier(0.05, 0.7, 0.1, 1);
-  border-radius: 28px 28px 0 0;
+  animation: sheet-in 300ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  border-radius: 28px;
 }
 .dialog, .modal-card {
   animation: dialog-in 280ms cubic-bezier(0.05, 0.7, 0.1, 1);
@@ -2963,3 +2963,193 @@ body.lp-open { overflow: hidden; }
   font-weight: 400;
   color: var(--text-muted);
 }
+
+/* ==========================================================================
+   2026-12-09 第二轮：签到记录行 / 账号小圈 / 缩略图重做 / 全局按压反馈
+   ========================================================================== */
+
+/* —— 签到记录行：头像 + 课程 + 结果 + 姓名 + 手机号 —— */
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+.history-row .mine-avatar { width: 40px; height: 40px; font-size: 16px; flex: none; }
+.history-main { flex: 1; min-width: 0; }
+.history-main .t,
+.history-main .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* —— 账号管理：每个账号一个小圈，下面是姓名与手机号；右上角 × 删除 —— */
+.acct-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 12px;
+  padding: 18px 16px 6px;
+}
+.acct-chip {
+  position: relative;
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.acct-chip-avatar { width: 56px; height: 56px; font-size: 22px; }
+.acct-chip-name {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acct-chip-phone {
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acct-chip-del {
+  position: absolute;
+  top: -4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+}
+.acct-chip-del svg { width: 12px; height: 12px; }
+
+/* —— 主题页缩略图重做：小手机（标题栏 + 卡片 + 双入口 + 底栏） —— */
+.theme-thumb { width: 46px; height: 46px; }
+.tt-screen {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 5px 5px 0;
+  border-radius: 11px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.tt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.tt-title { width: 14px; height: 4px; border-radius: 2px; background: var(--text-primary); opacity: 0.75; }
+.tt-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--emerald); }
+.tt-card {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  margin-bottom: 4px;
+}
+.tt-avatar { width: 9px; height: 9px; border-radius: 50%; background: var(--accent-soft); flex-shrink: 0; }
+.tt-lines { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.tt-lines b { height: 2.5px; border-radius: 2px; background: var(--border-strong); }
+.tt-lines b.is-short { width: 60%; }
+.tt-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-bottom: 4px; }
+.tt-tiles i { height: 11px; border-radius: 5px; background: var(--bg-surface); }
+.tt-tiles i.is-primary { background: var(--accent); }
+.tt-rows { display: flex; flex-direction: column; gap: 2px; }
+.tt-rows i { height: 4px; border-radius: 2px; background: var(--bg-surface); }
+.tt-nav {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+.tt-nav.is-docked {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 7px 7px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding: 3px 4px;
+}
+.tt-nav i { height: 6px; border-radius: 999px; background: transparent; }
+.tt-nav i.is-active { background: var(--accent-soft); }
+.tt-nav.is-slide i.is-active { box-shadow: 3px 0 0 -1px var(--accent); }
+.tt-nav.is-fade i.is-active { opacity: 0.55; }
+/* 液态玻璃三档：底栏越来越透、越来越亮 */
+.tt-nav.is-glass-none { background: var(--bg-surface); }
+.tt-nav.is-glass-standard {
+  background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  border-color: var(--border-strong);
+}
+.tt-nav.is-glass-ultra {
+  background: color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+/* 顶部大预览跟着同一套设置走 */
+.tp-phone.is-pure {
+  background: #000000;
+  --bg-surface: #0B0B0C;
+}
+.tp-nav.is-glass-none { background: var(--bg-surface); }
+.tp-nav.is-glass-standard {
+  background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  border-color: var(--border-strong);
+}
+.tp-nav.is-glass-ultra {
+  background: color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* —— 全局按压反馈：按下立刻缩一点、松手回弹（比 :active 更跟手，重绘也不打断） —— */
+button,
+.set-line,
+.grow,
+.theme-row,
+.acct-row,
+.acct-chip,
+.swatch,
+.seg-item,
+.course-card,
+.list-item,
+.check,
+.action-tile,
+.menu-item,
+.loc-entry {
+  transition:
+    transform 140ms var(--ease-standard),
+    background-color 140ms var(--ease-standard),
+    opacity 140ms var(--ease-standard),
+    box-shadow 140ms var(--ease-standard);
+}
+.is-pressed { transform: scale(0.975); }
+.set-line.is-pressed,
+.grow.is-pressed,
+.theme-row.is-pressed,
+.acct-row.is-pressed,
+.menu-item.is-pressed,
+.course-card.is-pressed { background: var(--bg-surface-alt); }

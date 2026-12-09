@@ -61,7 +61,9 @@ public class KeepAliveService extends Service {
         int flags = PendingIntentFlags.updateCurrent();
 
         return new NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(context.getApplicationInfo().icon)
+            // 专用单色小图标（当前应用图标的书 + 对勾）；以前用 applicationInfo.icon，
+            // 通知栏会显示成旧版彩色图标
+            .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle("学习通签到助手")
             .setContentText("正在守护签到，收到签到会立刻提醒")
             .setPriority(NotificationCompat.PRIORITY_LOW)

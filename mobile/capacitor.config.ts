@@ -33,7 +33,9 @@ const config: CapacitorConfig = {
       resizeOnFullScreen: true,
     },
     LocalNotifications: {
-      smallIcon: 'ic_stat_icon_config_sample',
+      // 收到签到等通知的小图标：用 App 自己的单色图标（书 + 对勾），
+      // 不再用插件自带的示例图标（ic_stat_icon_config_sample）
+      smallIcon: 'ic_stat_notify',
       iconColor: '#4F46E5',
     },
   },

@@ -156,9 +156,11 @@ const MIRRORS: { label: string; prefix: string }[] = [
 ]
 
 /** 测速取样字节数：够算出稳定吞吐，又不至于为测速白下几 MB 流量 */
-const SPEED_CHUNK = 512 * 1024
+const SPEED_CHUNK = 192 * 1024
 /** 单条线路的测速超时（毫秒）。各线路并行测，所以整体测速时长上限就是它 */
-export const SPEED_TIMEOUT = 7000
+export const SPEED_TIMEOUT = 3200
+/** 已经有一条可用线路时，最多再等这么久就收工（不等慢线路把弹窗拖住） */
+const EARLY_FINISH_MS = 1500
 
 export interface UpdateSource {
   label: string
@@ -296,7 +298,32 @@ export async function probeSource(src: UpdateSource, opts?: { chunk?: number; ti
 export async function rankSources(assetUrl: string, opts?: { chunk?: number; timeoutMs?: number }): Promise<SourceProbe[]> {
   const sources = buildSources(assetUrl)
   if (!sources.length) return []
-  const probes = await Promise.all(sources.map((s) => probeSource(s, opts)))
+  // 并行测；只要已经有一条可用线路，过 EARLY_FINISH_MS 就收工——
+  // 慢线路让它自己慢慢跑完（结果丢弃），不让它把「正在测速」拖成好几秒。
+  const settled: SourceProbe[] = []
+  await new Promise<void>((resolve) => {
+    let left = sources.length
+    let finished = false
+    const finish = (): void => {
+      if (finished) return
+      finished = true
+      resolve()
+    }
+    const early = setTimeout(() => {
+      if (settled.some((p) => p.ok && p.bps > 0)) finish()
+    }, EARLY_FINISH_MS)
+    sources.forEach((s) => {
+      void probeSource(s, opts).then((r) => {
+        settled.push(r)
+        left -= 1
+        if (left === 0) {
+          clearTimeout(early)
+          finish()
+        }
+      })
+    })
+  })
+  const probes = settled
   const ok = probes.filter((p) => p.ok).sort((a, b) => (!!a.weak !== !!b.weak ? (a.weak ? 1 : -1) : b.bps - a.bps))
   const bad = probes.filter((p) => !p.ok)
   return [...ok, ...bad]
