@@ -1008,11 +1008,12 @@ input::placeholder { color: var(--text-muted); }
 details > summary { cursor: pointer; }
 
 /* —————————————————————————— Toast —————————————————————————— */
+/* 轻提示放在屏幕中间偏上，像弹窗一样出现，不再从下方冒出来 */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(88px + var(--safe-bottom));
-  transform: translateX(-50%);
+  top: 42%;
+  transform: translate(-50%, -50%);
   z-index: 4000;
   max-width: min(88vw, 420px);
   padding: 12px 18px;
@@ -1021,13 +1022,14 @@ details > summary { cursor: pointer; }
   color: #F8FAFC;
   font-size: 13.5px;
   line-height: 1.45;
+  text-align: center;
   box-shadow: var(--shadow-float);
   animation: toast-in var(--dur-medium) var(--ease-emphasized);
 }
 .toast[hidden] { display: none; }
 @keyframes toast-in {
-  from { opacity: 0; transform: translate(-50%, 0) scale(0.94); }
-  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  from { opacity: 0; transform: translate(-50%, -44%) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
 /* —————————————————————————— 底部导航（悬浮胶囊） —————————————————————————— */

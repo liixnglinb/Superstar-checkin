@@ -43,6 +43,7 @@ import {
   fetchUpdateNotes,
   fetchNewerReleases,
   REPO_URL,
+  SPEED_TIMEOUT,
   type UpdateCheckResult,
   type SourceProbe,
 } from './update'
@@ -1175,11 +1176,34 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     }
     openConfirm(dlg)
     if (asset) {
-      const [probes, notes, newer] = await Promise.all([
-        rankSources(asset),
-        fetchUpdateNotes(current, String(r.latest || ''), r.body),
-        fetchNewerReleases(current),
-      ])
+      // 测速期间给进度感：各线路并行测、单条超时 SPEED_TIMEOUT，所以整体最多约这么多秒
+      const startedAt = Date.now()
+      const estimateS = Math.round(SPEED_TIMEOUT / 1000)
+      const ticker = window.setInterval(() => {
+        const used = Math.floor((Date.now() - startedAt) / 1000)
+        const left = Math.max(0, estimateS - used)
+        dlg.msg = `正在测速…\n\n已用 ${used} 秒，预计还需 ${left > 0 ? `约 ${left} 秒` : '不到 1 秒'}`
+        // 只在「正在测速」这同一个弹窗还开着时刷新
+        if (modalState && modalState.title === '发现新版本' && modalState.confirmDisabled) {
+          modalState = { ...dlg }
+          renderSheet()
+        }
+      }, 500)
+      let probes: SourceProbe[] = []
+      let notes = ''
+      let newer: string[] = []
+      try {
+        const [p, n, w] = await Promise.all([
+          rankSources(asset),
+          fetchUpdateNotes(current, String(r.latest || ''), r.body),
+          fetchNewerReleases(current),
+        ])
+        probes = p
+        notes = n
+        newer = w
+      } finally {
+        window.clearInterval(ticker)
+      }
       // 跨版本更新：中间漏掉的版本列出来，明确告诉用户「直接装最新版」
       const skipped = newer.filter((v) => v !== String(r.latest || ''))
       const skipLine = skipped.length

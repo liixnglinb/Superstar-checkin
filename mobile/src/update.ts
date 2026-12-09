@@ -157,7 +157,8 @@ const MIRRORS: { label: string; prefix: string }[] = [
 
 /** 测速取样字节数：够算出稳定吞吐，又不至于为测速白下几 MB 流量 */
 const SPEED_CHUNK = 512 * 1024
-const SPEED_TIMEOUT = 7000
+/** 单条线路的测速超时（毫秒）。各线路并行测，所以整体测速时长上限就是它 */
+export const SPEED_TIMEOUT = 7000
 
 export interface UpdateSource {
   label: string
