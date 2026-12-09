@@ -71,6 +71,12 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.2")
     // 环信 IM Android SDK（长连接实时推送）；官方仓库域名已不可用，走阿里云镜像
     implementation("com.hyphenate:hyphenate-chat:3.8.0")
+    // 扫码签到：CameraX 取景 + ZXing 解码（不依赖 GMS，无 Google 服务的手机也能用）
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
     // 单元测试里没有 Android 的 org.json，用官方纯 Java 实现顶替

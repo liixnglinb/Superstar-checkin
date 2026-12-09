@@ -1,0 +1,14 @@
+# Gradle / Android 构建产物
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+
+# 原生构建时顺手产出的 APK 副本
+SuperstarCheckin-*-native-android.apk
