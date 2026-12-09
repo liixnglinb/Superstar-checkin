@@ -33,14 +33,16 @@ class LocationStoreTest {
     // —— 预设匹配 ——
 
     @Test
-    fun findConfigLocationPrefersExactThenWeekdayThenWildcard() {
+    fun findConfigLocationTakesFirstMatchThenWildcard() {
         val locations = listOf(
             GeoLocation("c1", 1.0, 1.0, "周一专用", listOf(1)),
             GeoLocation("c1", 2.0, 2.0, "不限星期"),
             GeoLocation("*", 3.0, 3.0, "通配"),
         )
-        // 不限星期的精确匹配优先
-        assertEquals("不限星期", GeoRules.findConfigLocation(locations, "c1", 1)?.address)
+        // 按数组顺序取第一条命中：今天在「周一专用」的星期列表里 → 用它
+        assertEquals("周一专用", GeoRules.findConfigLocation(locations, "c1", 1)?.address)
+        // 今天不在「周一专用」的星期列表里 → 继续往后，取到不限星期的那条
+        assertEquals("不限星期", GeoRules.findConfigLocation(locations, "c1", 3)?.address)
         // 只有按星期的条目时，看今天是否在列表里
         val weekdayOnly = listOf(GeoLocation("c1", 1.0, 1.0, "周一专用", listOf(1)))
         assertNotNull(GeoRules.findConfigLocation(weekdayOnly, "c1", 1))

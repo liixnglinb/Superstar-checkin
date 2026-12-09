@@ -63,8 +63,10 @@ object GeoRules {
     const val MAX_RADIUS_M = 30
 
     /**
-     * 找某门课的预设位置：先精确匹配 `courseId`（不限星期的优先，其次是今天生效的），
-     * 都没有再回落通配 `*`。
+     * 找某门课的预设位置。
+     *
+     * 按数组顺序取第一条匹配的精确条目：不限星期的直接用；限定星期的看今天是否在列表里。
+     * 一条都没命中再回落通配 `*`。（与桌面端 `findConfigLocation` 的顺序语义一致）
      */
     fun findConfigLocation(
         locations: List<GeoLocation>,
