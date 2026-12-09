@@ -22,7 +22,7 @@
           <span class="status-text">正在准备</span>
         </button>
       </div>
-      <button class="circle-btn" id="btnOpenSettings" type="button" aria-label="设置" hidden>
+      <button class="circle-btn is-hidden" id="btnOpenSettings" type="button" aria-label="设置">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="12" cy="5.5" r="1.75"/>
           <circle cx="12" cy="12" r="1.75"/>
@@ -131,8 +131,8 @@
     <div class="settings-body" id="settingsBody"></div>
   </div>
 
-  <!-- 免责声明页 -->
-  <div class="settings-page settings-subpage" id="disclaimerPage" aria-hidden="true">
+  <!-- 免责声明页（从「关于」里进，层级要在关于页之上） -->
+  <div class="settings-page settings-subpage settings-disclaimerpage" id="disclaimerPage" aria-hidden="true">
     <header class="settings-top">
       <button class="circle-btn" id="btnDisclaimerBack" type="button" aria-label="返回">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>

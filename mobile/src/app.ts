@@ -113,6 +113,128 @@ const ICON_EYE_OFF_24 =
 /** 正在设置预设位置的课程（课程详情弹层内表单用） */
 let presetEdit: { courseId: string; courseName: string } | null = null
 
+// —— 外观扩展项（主题页）：纯黑 / 主题色 / 配色风格 / 液态玻璃 / 字体 / 文本缩放 ——
+type BlackMode = 'standard' | 'pure'
+type ColorScheme = 'vivid' | 'soft'
+type GlassMode = 'none' | 'standard' | 'ultra'
+type FontMode = 'default' | 'serif' | 'mono'
+type TextScaleMode = 'system' | 'custom'
+
+const BLACK_KEY = 'voyra-black-mode'
+const ACCENT_KEY = 'voyra-accent'
+const SCHEME_KEY = 'voyra-color-scheme'
+const GLASS_KEY = 'voyra-glass'
+const FONT_KEY = 'voyra-font'
+const TEXT_SCALE_MODE_KEY = 'voyra-text-scale-mode'
+const TEXT_SCALE_KEY = 'voyra-text-scale'
+
+function readStr(key: string): string {
+  try {
+    return localStorage.getItem(key) || ''
+  } catch {
+    return ''
+  }
+}
+function writeStr(key: string, v: string): void {
+  try {
+    localStorage.setItem(key, v)
+  } catch {
+    /* 存不了就只影响本次会话 */
+  }
+}
+function readBlackMode(): BlackMode {
+  return readStr(BLACK_KEY) === 'pure' ? 'pure' : 'standard'
+}
+function readColorScheme(): ColorScheme {
+  return readStr(SCHEME_KEY) === 'soft' ? 'soft' : 'vivid'
+}
+function readGlass(): GlassMode {
+  const v = readStr(GLASS_KEY)
+  return v === 'none' || v === 'ultra' ? v : 'standard'
+}
+function readFont(): FontMode {
+  const v = readStr(FONT_KEY)
+  return v === 'serif' || v === 'mono' ? v : 'default'
+}
+function readTextScaleMode(): TextScaleMode {
+  return readStr(TEXT_SCALE_MODE_KEY) === 'custom' ? 'custom' : 'system'
+}
+function readTextScale(): number {
+  const n = Number(readStr(TEXT_SCALE_KEY))
+  return Number.isFinite(n) && n >= 85 && n <= 130 ? Math.round(n) : 100
+}
+/** 主题色：空串 = 没选过，用设计系统默认主色 */
+function readAccent(): string {
+  const v = readStr(ACCENT_KEY).trim()
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v : ''
+}
+/** 主题页色板：10 个预设（含默认靛蓝）+ 「＋」自定义 */
+const ACCENT_PRESETS: { hex: string; name: string }[] = [
+  { hex: '#4F46E5', name: '靛蓝' },
+  { hex: '#A8C7FA', name: '浅蓝' },
+  { hex: '#1A73E8', name: '蓝' },
+  { hex: '#9333EA', name: '紫' },
+  { hex: '#F43F5E', name: '玫红' },
+  { hex: '#EF4444', name: '红' },
+  { hex: '#F97316', name: '橙' },
+  { hex: '#FACC15', name: '黄' },
+  { hex: '#22C55E', name: '绿' },
+  { hex: '#9AA0A6', name: '灰' },
+]
+/** 没选过主题色时，色板上把默认主色当作选中项 */
+const DEFAULT_ACCENT = '#4F46E5'
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || '').trim())
+  if (!m) return null
+  const n = parseInt(m[1], 16)
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
+}
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v)))
+      .toString(16)
+      .padStart(2, '0')
+  return `#${c(r)}${c(g)}${c(b)}`
+}
+/** 两个颜色按比例混合（ratio = 0 全是 a，1 全是 b） */
+function mixHex(a: string, b: string, ratio: number): string {
+  const x = hexToRgb(a)
+  const y = hexToRgb(b)
+  if (!x || !y) return a
+  return rgbToHex(x.r + (y.r - x.r) * ratio, x.g + (y.g - x.g) * ratio, x.b + (y.b - x.b) * ratio)
+}
+function hexToRgba(hex: string, alpha: number): string {
+  const c = hexToRgb(hex)
+  return c ? `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})` : hex
+}
+
+/**
+ * 主题色：写到 <html> 的行内 CSS 变量上（整屏立刻生效）；
+ * 没选过就清掉行内值，回落到设计系统默认主色（浅色 #4F46E5 / 深色 #6366F1）。
+ */
+function applyAccent(): void {
+  let root: HTMLElement | undefined
+  try {
+    root = document.documentElement
+  } catch {
+    /* 浏览器沙箱 / 旧 WebView：documentElement 不可用时跳过 */
+  }
+  if (!root || !root.style) return
+  const custom = readAccent()
+  const keys = ['--accent', '--accent-hover', '--accent-soft', '--accent-gradient']
+  if (!custom) {
+    for (const k of keys) root.style.removeProperty(k)
+    return
+  }
+  const base = readColorScheme() === 'soft' ? mixHex(custom, '#80868B', 0.3) : custom
+  const dark = resolveTheme(readThemeMode()) === 'dark'
+  root.style.setProperty('--accent', base)
+  root.style.setProperty('--accent-hover', mixHex(base, '#000000', 0.12))
+  root.style.setProperty('--accent-soft', hexToRgba(base, dark ? 0.22 : 0.13))
+  root.style.setProperty('--accent-gradient', `linear-gradient(135deg, ${base} 0%, ${mixHex(base, '#FFFFFF', 0.18)} 100%)`)
+}
+
 // —— 主题（与 theme-init.js 共用 localStorage 键 voyra-theme） ——
 type ThemeMode = 'dark' | 'light' | 'system'
 function readThemeMode(): ThemeMode {
@@ -145,6 +267,8 @@ function applyTheme(mode: ThemeMode): void {
   const themeColor = document.querySelector('meta[name="theme-color"]')
   if (themeColor) themeColor.setAttribute('content', d === 'dark' ? '#131314' : '#FFFFFF')
   applySystemBars(d)
+  // 主题色跟着深浅档走（柔和底色的透明度两档不一样）
+  applyAccent()
   try {
     localStorage.setItem('voyra-theme', mode)
   } catch {
@@ -212,14 +336,22 @@ function writeTabAnim(v: TabAnim): void {
     /* 存不了就只影响本次会话 */
   }
 }
-/** 把两个开关挂到 <html> 上，CSS 按属性选择器生效（主题页预览也读它） */
+/** 把外观开关全部挂到 <html> 上，CSS 按属性选择器生效（主题页预览也读它） */
 function applyAppearance(): void {
   try {
-    document.documentElement.setAttribute('data-nav', readNavStyle())
-    document.documentElement.setAttribute('data-tab-anim', readTabAnim())
+    const root = document.documentElement
+    root.setAttribute('data-nav', readNavStyle())
+    root.setAttribute('data-tab-anim', readTabAnim())
+    root.setAttribute('data-black', readBlackMode())
+    root.setAttribute('data-glass', readGlass())
+    root.setAttribute('data-font', readFont())
+    // 文本缩放：跟随系统 = 100%；自定义 = 85% ~ 130%
+    const scale = readTextScaleMode() === 'custom' ? readTextScale() : 100
+    root.style.setProperty('--ts', String(scale / 100))
   } catch {
     /* 旧 WebView：忽略 */
   }
+  applyAccent()
 }
 applyAppearance()
 
@@ -285,6 +417,35 @@ async function hydrateCovers(): Promise<void> {
       target.removeAttribute('data-cover-src')
     })
   }
+}
+
+/**
+ * 账号头像（学习通头像与课程封面同源：无登录态打开返回 403）。
+ * 先渲染成带 data-cover-src 的占位，再由 hydrateCovers() 带 Cookie 拉成 data URL 贴上；
+ * 拉不到就露出下层的首字母色块，不露破图。
+ */
+function avatarHtml(a: { avatar?: string; name?: string; username?: string }, cls = 'mine-avatar'): string {
+  const label = String(a?.name || a?.username || '?').trim().slice(0, 1) || '?'
+  const url = a?.avatar ? coverUrl(String(a.avatar)) : ''
+  return `<div class="${cls}"><span class="avatar-fallback">${esc(label)}</span>${url ? `<span class="avatar-photo"${coverAttrs(url)}></span>` : ''}</div>`
+}
+
+/** 立刻把一张图解析成可直接用的地址（扫码结果卡不走 hydrateCovers，用完即贴） */
+async function resolveImageUrl(raw: string): Promise<string> {
+  const url = coverUrl(raw)
+  if (!url) return ''
+  const hit = coverResolved.get(url)
+  if (hit) return hit
+  try {
+    const dataUrl = (await (engine as any).fetchImageDataUrl?.(url)) || null
+    if (dataUrl) {
+      coverResolved.set(url, dataUrl)
+      return dataUrl
+    }
+  } catch {
+    /* 拉不到就回落直链 */
+  }
+  return url
 }
 
 // —— 演示数据（Web 预览专用）：?demo=full / empty / fail / noclass ——
@@ -523,6 +684,7 @@ let prevTabIdx = 0
 
 function applyTabClasses(next: Tab): void {
   const nextIdx = TAB_ORDER[next] ?? 0
+  const dir = nextIdx > prevTabIdx ? 1 : nextIdx < prevTabIdx ? -1 : 0
   // 选项卡动画：滑动（按方向滑入）/ 淡入（不带位移）
   const dirClass =
     readTabAnim() === 'fade'
@@ -544,14 +706,41 @@ function applyTabClasses(next: Tab): void {
     p.classList.toggle('is-active', active)
     if (active && dirClass) p.classList.add(dirClass)
   })
+  // 左上角标题：旧字滑出 → 换字 → 新字滑入（直接改 textContent 会生硬跳变）
   const title = byId('appTitle')
-  if (title) title.textContent = TAB_TITLE[next]
-  // 状态胶囊只在签到页有意义：其它页顶栏只留标题
+  if (title) swapTitle(title, TAB_TITLE[next], dir)
+  // 状态胶囊只在签到页有意义：其它页顶栏只留标题（淡出淡入 + 收放宽度）
   const pill = byId('engineStatusPill')
-  if (pill) pill.hidden = next !== 'checkin'
+  if (pill) setHeaderVisible(pill, next === 'checkin')
   // 设置入口（三个杠）只在「我的」页出现
   const setBtn = byId('btnOpenSettings')
-  if (setBtn) setBtn.hidden = next !== 'mine'
+  if (setBtn) setHeaderVisible(setBtn, next === 'mine')
+}
+
+let titleSwapTimer = 0
+let titleSwapToken = 0
+/**
+ * 标题换字动画：先让旧文字按方向滑出，再换文本让新文字从另一侧滑入。
+ * 快速连点时以最后一次为准（旧定时器作废），不会闪回旧标题。
+ */
+function swapTitle(el: HTMLElement, text: string, dir: number): void {
+  if (el.textContent === text) return
+  const token = ++titleSwapToken
+  window.clearTimeout(titleSwapTimer)
+  el.classList.remove('is-in-right', 'is-in-left', 'is-out-left', 'is-out-right')
+  el.classList.add(dir >= 0 ? 'is-out-left' : 'is-out-right')
+  titleSwapTimer = window.setTimeout(() => {
+    if (token !== titleSwapToken) return
+    el.textContent = text
+    el.classList.remove('is-out-left', 'is-out-right')
+    el.classList.add(dir >= 0 ? 'is-in-right' : 'is-in-left')
+  }, 150)
+}
+
+/** 顶栏右侧控件的显隐：淡入淡出 + 宽度收放（不用 hidden 硬切） */
+function setHeaderVisible(el: HTMLElement, show: boolean): void {
+  el.classList.toggle('is-hidden', !show)
+  el.setAttribute('aria-hidden', show ? 'false' : 'true')
 }
 
 function switchTab(next: Tab): void {
@@ -804,22 +993,27 @@ function openScan(): void {
       const results = await engine.confirmQrSign(token, usernames)
       const cfgAccounts: any[] = data.getConfig()?.accounts || []
       const courses: any[] = data.getCourses() || []
-      return {
-        ok: results.length > 0 && results.every((r: any) => r.success),
-        // 成功卡片要能一眼看出「哪个账号、哪门课、在哪签的」：补上头像、课程名与签到地点
-        lines: results.map((r: any) => {
+      // 成功卡片要能一眼看出「哪个账号（名字 + 手机号 + 头像）、哪门课、在哪签的」
+      const lines = await Promise.all(
+        results.map(async (r: any) => {
           const acc = cfgAccounts.find((a: any) => String(a.username) === String(r.account))
           const course = courses.find((c: any) => String(c.courseName) === String(r.courseName))
           const preset = course ? engine.getCourseLocation(course.courseId) : null
           return {
-            name: r.accountName || r.account,
+            name: r.accountName || acc?.name || r.account,
+            username: String(r.account || acc?.username || ''),
             ok: !!r.success,
             message: r.message || '',
-            avatar: acc?.avatar || '',
+            // 学习通头像无登录态 403：这里先带 Cookie 拉成 data URL 再给卡片
+            avatar: acc?.avatar ? await resolveImageUrl(String(acc.avatar)) : '',
             courseName: r.courseName || '二维码签到',
             address: preset?.address || '',
           }
         }),
+      )
+      return {
+        ok: results.length > 0 && results.every((r: any) => r.success),
+        lines,
       }
     },
     onClose: () => render(),
@@ -944,10 +1138,10 @@ function renderMine(): void {
   const rows = accounts
     .map((a: any) => {
       const state = stateOf(a.username)
-      const label = a.alias || a.name || a.username
+      const label = a.name || a.username
       return `
     <div class="acct-row">
-      <div class="mine-avatar"><span class="avatar-fallback">${esc(String(label || '?').slice(0, 1))}</span>${a.avatar ? `<span class="avatar-photo" style="background-image:url('${esc(coverUrl(String(a.avatar)))}')"></span>` : ''}</div>
+      ${avatarHtml(a)}
       <div class="grow-main">
         <div class="grow-t">${esc(label)}</div>
         <div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div>
@@ -968,6 +1162,8 @@ function renderMine(): void {
   </div>`
   }
   <button class="btn btn-tonal btn-block mine-cta" id="btn-open-add-account" type="button">${accounts.length ? '添加另一个账号' : '添加账号'}</button>`
+  // 学习通头像要带登录态才拉得到：渲染完统一补一次
+  void hydrateCovers()
 }
 
 // —— 设置页（三个杠打开；分组卡片 + 图标行，点行在下方展开） ——
@@ -975,25 +1171,46 @@ type SettingsSection = 'account' | 'push' | 'location' | 'appearance' | 'about' 
 let settingsOpen = false
 let settingsSection: SettingsSection | null = null
 
+/**
+ * 设置页图标：统一「线性无填充」一套（2px 描边 + 圆头圆角），
+ * 不再混用实心填充，和「主题」那枚保持同一个视觉语言。
+ */
 const ICON_SET_ACCOUNT =
-  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/><path d="M19 8h-2v2h-2v2h2v2h2v-2h2v-2h-2z" transform="translate(-1 -1) scale(0.9)"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>'
 const ICON_SET_PUSH =
-  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6v-5a7 7 0 0 0-5.5-6.8V3.5a1.5 1.5 0 0 0-3 0v.7A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5L19.5 18h-15L6 16.5z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>'
 const ICON_SET_LOCATION =
-  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>'
 const ICON_SET_APPEARANCE =
-  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>'
 const ICON_SET_THEME =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 22 11.4C22 6.9 17.5 3 12 3z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/></svg>'
+/** 主题页各分组标题左侧的小图标（同一套线性风格） */
+const ICON_THEME_MODE =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2.5 12h2M19.5 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>'
+const ICON_THEME_BLACK =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>'
+const ICON_THEME_LAYERS =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>'
+const ICON_THEME_TAB =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M3 12h6M3 16h9"/><circle cx="17.5" cy="12" r="3.5"/></svg>'
+const ICON_THEME_GLASS =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/></svg>'
+const ICON_THEME_FONT =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19l6-14h2l6 14"/><path d="M8 14h8"/></svg>'
+const ICON_THEME_SCALE =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h10v2M9 5v14"/><path d="M14.5 12v-1.5h8V12M18.5 10.5V19"/></svg>'
+const ICON_PLUS_20 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
 /** 设置页「主题」行副标题：当前主题模式 */
 function themeLabel(): string {
   const m = readThemeMode()
   return m === 'light' ? '浅色' : m === 'dark' ? '深色' : '跟随系统'
 }
 const ICON_SET_ABOUT =
-  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>'
 const ICON_SET_DIAG =
-  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM9 17H7v-2h2zm0-4H7v-2h2zm0-4H7V7h2zm8 8h-6v-2h6zm0-4h-6v-2h6zm0-4h-6V7h6z"/></svg>'
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h2M7 13h2M11.5 9h5.5M11.5 13h5.5"/></svg>'
 const ICON_SET_UPDATE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/></svg>'
 const ICON_SET_CHANNEL =
@@ -1247,7 +1464,7 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
 }
 
 // —— 悬浮下拉菜单：锚在触发行下方，点外部 / 滚动 / 返回键都能关 ——
-type MenuKind = 'section' | 'channel'
+type MenuKind = 'section' | 'channel' | 'scheme' | 'font'
 let menuState: { kind: MenuKind; id?: SettingsSection; anchor: HTMLElement } | null = null
 /** 各分组的下拉内容：渲染设置页时生成，弹窗直接取用（重绘后自动同步） */
 let settingsPanels: Partial<Record<SettingsSection, string>> = {}
@@ -1279,8 +1496,13 @@ function ensurePopupLayer(): HTMLElement {
 function findMenuAnchor(): HTMLElement | null {
   if (!menuState) return null
   if (menuState.anchor && document.body.contains(menuState.anchor)) return menuState.anchor
-  const sel = menuState.kind === 'section' ? `[data-set-section="${menuState.id}"]` : '[data-update-channel]'
-  const scope = aboutOpen ? byId('aboutBody') : byId('settingsBody')
+  const sel =
+    menuState.kind === 'section'
+      ? `[data-set-section="${menuState.id}"]`
+      : menuState.kind === 'channel'
+        ? '[data-update-channel]'
+        : `[data-theme-menu="${menuState.kind}"]`
+  const scope = aboutOpen ? byId('aboutBody') : themeOpen ? byId('themeBody') : byId('settingsBody')
   return scope?.querySelector<HTMLElement>(sel) || document.querySelector<HTMLElement>(sel)
 }
 
@@ -1314,14 +1536,39 @@ function renderPopupMenu(): void {
     closePopupMenu()
     return
   }
+  const pick = (kind: 'scheme' | 'font', value: string, label: string, selected: boolean): string =>
+    `<button class="menu-item" type="button" data-menu-pick="${kind}:${value}"><span>${label}</span>${selected ? `<span class="check">${ICON_CHECK_20}</span>` : ''}</button>`
   menu.innerHTML =
     menuState.kind === 'section'
       ? `<div class="menu-title">${esc(SECTION_LABEL[menuState.id!] || '')}</div>${settingsPanels[menuState.id!] || ''}`
-      : `<div class="menu-title">更新渠道</div>
+      : menuState.kind === 'channel'
+        ? `<div class="menu-title">更新渠道</div>
          <button class="menu-item" type="button" data-channel-pick="stable"><span>正式版</span><span class="check">${ICON_CHECK_20}</span></button>`
+        : menuState.kind === 'scheme'
+          ? `<div class="menu-title">配色风格</div>
+         ${pick('scheme', 'vivid', '鲜明', readColorScheme() === 'vivid')}
+         ${pick('scheme', 'soft', '柔和', readColorScheme() === 'soft')}`
+          : `<div class="menu-title">字体</div>
+         ${pick('font', 'default', '默认', readFont() === 'default')}
+         ${pick('font', 'serif', '衬线', readFont() === 'serif')}
+         ${pick('font', 'mono', '等宽', readFont() === 'mono')}`
   layer.hidden = false
   positionPopupMenu(anchor, menu)
   menu.querySelector('[data-channel-pick]')?.addEventListener('click', () => closePopupMenu())
+  // 主题页的两类下拉（配色风格 / 字体）：选中后立刻生效并重绘主题页
+  menu.querySelectorAll<HTMLElement>('[data-menu-pick]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [kind, value] = (b.getAttribute('data-menu-pick') || '').split(':')
+      if (kind === 'scheme') writeStr(SCHEME_KEY, value)
+      else if (kind === 'font') writeStr(FONT_KEY, value)
+      applyAppearance()
+      closePopupMenu()
+      if (themeOpen) {
+        renderThemePage()
+        bindTheme()
+      }
+    }),
+  )
 }
 
 /** 滚动就收起：悬浮菜单不跟着内容一起滚 */
@@ -1349,6 +1596,13 @@ function openChannelMenu(anchor: HTMLElement): void {
   renderPopupMenu()
 }
 
+/** 主题页里的下拉（配色风格 / 字体） */
+function openThemeMenu(kind: 'scheme' | 'font', anchor: HTMLElement): void {
+  menuState = { kind, anchor }
+  bindPopupDismiss()
+  renderPopupMenu()
+}
+
 function closePopupMenu(): void {
   if (!menuState) return
   const wasSection = menuState.kind === 'section'
@@ -1368,6 +1622,15 @@ function settingsRowHtml(id: SettingsSection, icon: string, label: string): stri
   return `<button class="set-line set-line-btn" type="button" data-set-section="${id}">${icon}<div class="grow-main"><div class="grow-t">${label}</div></div><span class="chev">${ICON_CHEV_16}</span></button>`
 }
 
+/**
+ * 开关就地切换：只改类名与 aria，不整页重绘。
+ * 整页重绘会换掉 DOM 节点，CSS 过渡就没了——开关看上去是「啪」一下跳过去的。
+ */
+function setSwitch(btn: HTMLElement, on: boolean): void {
+  btn.classList.toggle('is-on', on)
+  btn.setAttribute('aria-checked', String(on))
+}
+
 /** 当前打开的设置分组页（null = 没开） */
 let sectionOpen: SettingsSection | null = null
 
@@ -1376,6 +1639,8 @@ function fillSectionPage(id: SettingsSection): void {
   const title = byId('sectionTitle')
   if (title) title.textContent = SECTION_LABEL[id] || '设置'
   if (body) body.innerHTML = `<div class="group">${settingsPanels[id] || ''}</div>`
+  // 分组页里的账号头像同样要带登录态拉一次
+  void hydrateCovers()
 }
 
 function openSection(id: SettingsSection): void {
@@ -1413,6 +1678,7 @@ function renderSettingsPage(): void {
     settingsPanels[id] = html
     return ''
   }
+  const commonLocations = data.getCommonLocations()
 
   box.innerHTML = `
   <div class="group">
@@ -1424,13 +1690,10 @@ function renderSettingsPage(): void {
           ? accounts
               .map(
                 (a: any) => `
-        <div class="grow set-panel-row">
-          <div class="grow-main"><div class="grow-t">${esc(a.alias || a.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div></div>
+        <div class="acct-row">
+          ${avatarHtml(a)}
+          <div class="grow-main"><div class="grow-t">${esc(a.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.schoolname ? ` · ${esc(a.schoolname)}` : ''}</div></div>
           <button class="btn-danger-text" data-del-acc="${esc(a.username)}">删除</button>
-        </div>
-        <div class="set-panel-row alias-row">
-          <input class="alias-input" data-alias-input="${esc(a.username)}" maxlength="32" placeholder="别名（选填，如：本人）" value="${esc(a.alias || '')}" />
-          <button class="btn-text" data-alias-save="${esc(a.username)}">保存</button>
         </div>`,
               )
               .join('')
@@ -1444,13 +1707,15 @@ function renderSettingsPage(): void {
       `${
         imAccounts.length
           ? imAccounts
-              .map(
-                (a: any) => `
-        <div class="grow set-panel-row">
-          <div class="grow-main"><div class="grow-t">${esc(a.name || a.username)}</div><div class="grow-s">${a.state === 'connected' ? '已连接' : esc(a.reason || '正在连接…')}</div></div>
+              .map((a: any) => {
+                const acc = accounts.find((x: any) => String(x.username) === String(a.username))
+                return `
+        <div class="acct-row">
+          ${avatarHtml({ avatar: acc?.avatar, name: a.name || acc?.name, username: a.username })}
+          <div class="grow-main"><div class="grow-t">${esc(a.name || acc?.name || a.username)}</div><div class="grow-s">${esc(a.username)}${a.state === 'connected' ? ' · 已连接' : a.reason ? ` · ${esc(a.reason)}` : ''}</div></div>
           <span class="pill ${a.state === 'connected' ? 'pill-ok' : a.state === 'connecting' ? 'pill-plain' : 'pill-bad'}">${a.state === 'connected' ? '在线' : a.state === 'connecting' ? '连接中' : '离线'}</span>
-        </div>`,
-              )
+        </div>`
+              })
               .join('')
           : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">添加账号后自动连接</div></div></div>'
       }
@@ -1459,8 +1724,20 @@ function renderSettingsPage(): void {
     ${settingsRowHtml('location', ICON_SET_LOCATION, '常用位置')}
     ${panel(
       'location',
-      `<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">${data.getCommonLocations().length} 个 · 位置签到的兜底坐标</div></div></div>
-       <button class="btn btn-soft btn-block" id="btn-open-locations" type="button">管理常用位置</button>`,
+      `${
+        commonLocations.length
+          ? commonLocations
+              .map(
+                (l: any) => `
+        <div class="acct-row">
+          <span class="loc-ico">${ICON_PIN}</span>
+          <div class="grow-main"><div class="grow-t">${esc(l.name)}</div><div class="grow-s">${esc(l.address || '未填地址')} · ${l.lat}, ${l.lon}</div></div>
+        </div>`,
+              )
+              .join('')
+          : '<div class="grow set-panel-row"><div class="grow-main"><div class="grow-s">还没有常用位置：位置签到没有预设位置时会让你选一个</div></div></div>'
+      }
+      <button class="btn btn-soft btn-block" id="btn-open-locations" type="button" style="margin-top:10px">${commonLocations.length ? '管理常用位置' : '添加常用位置'}</button>`,
     )}
   </div>
 
@@ -1498,45 +1775,11 @@ function renderSettingsPage(): void {
     )}
   </div>
 
-  <div class="group-title">更新</div>
-  <div class="group">
-    <div class="set-line">
-      ${ICON_SET_UPDATE}
-      <div class="grow-main"><div class="grow-t">自动检查更新</div></div>
-      <button class="switch ${readAutoUpdate() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readAutoUpdate()}" data-auto-update aria-label="自动检查更新"></button>
-    </div>
-    <button class="set-line set-line-btn" type="button" data-update-channel>
-      ${ICON_SET_CHANNEL}
-      <div class="grow-main"><div class="grow-t">更新渠道</div></div>
-      <span class="set-value">正式版</span>
-      <span class="chev">${ICON_CHEV_DOWN}</span>
-    </button>
-    <div class="set-line">
-      ${ICON_SET_DOWNLOAD}
-      <div class="grow-main"><div class="grow-t">检查更新</div><div class="grow-s" id="update-status">${esc(updateStatusText || `当前版本 ${buildMeta?.version || APP_VERSION}`)}</div></div>
-      <button class="btn-text" type="button" id="btn-check-update"${updateChecking ? ' disabled' : ''}>${updateChecking ? '检查中' : '检查'}</button>
-    </div>
-  </div>
-
-  <div class="group-title">更多</div>
-  <div class="group">
-    <button class="set-line set-line-btn" type="button" id="btn-open-project">
-      ${ICON_SET_PROJECT}
-      <div class="grow-main"><div class="grow-t">项目</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div>
-      <span class="ext">${ICON_EXT}</span>
-    </button>
-  </div>
-
   <div class="group-title">其他</div>
   <div class="group">
     <button class="set-line set-line-btn" type="button" id="btn-open-about">
       ${ICON_SET_ABOUT}
-      <div class="grow-main"><div class="grow-t">关于</div></div>
-      <span class="chev">${ICON_CHEV_16}</span>
-    </button>
-    <button class="set-line set-line-btn" type="button" id="btn-open-disclaimer">
-      ${ICON_SET_DISCLAIMER}
-      <div class="grow-main"><div class="grow-t">免责声明</div></div>
+      <div class="grow-main"><div class="grow-t">关于</div><div class="grow-s">版本、更新与免责声明</div></div>
       <span class="chev">${ICON_CHEV_16}</span>
     </button>
   </div>`
@@ -1545,6 +1788,8 @@ function renderSettingsPage(): void {
   if (sectionOpen) fillSectionPage(sectionOpen)
   // 设置页重绘后同步刷新打开着的下拉菜单（内容与锚点都变了）
   if (menuState) renderPopupMenu()
+  // 账号头像要带登录态才拉得到
+  void hydrateCovers()
 }
 
 /** 连续扫码开关（扫描器读同一个 localStorage 键） */
@@ -1579,14 +1824,13 @@ function renderAboutPage(): void {
     <button class="about-check-btn" type="button" id="btn-about-check"${updateChecking ? ' disabled' : ''}>
       ${ICON_SET_UPDATE}<span>${updateChecking ? '检查中…' : '检查更新'}</span>
     </button>
-    <div class="grow-s" id="about-update-status">${esc(updateStatusText || '')}</div>
   </div>
 
   <div class="group-title">更新</div>
   <div class="group">
     <div class="set-line">
       ${ICON_SET_UPDATE}
-      <div class="grow-main"><div class="grow-t">自动检查更新</div></div>
+      <div class="grow-main"><div class="grow-t">自动检查更新</div><div class="grow-s">启动时静默查一次新版本</div></div>
       <button class="switch ${readAutoUpdate() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readAutoUpdate()}" data-auto-update aria-label="自动检查更新"></button>
     </div>
     <button class="set-line set-line-btn" type="button" data-update-channel>
@@ -1595,6 +1839,11 @@ function renderAboutPage(): void {
       <span class="set-value">正式版</span>
       <span class="chev">${ICON_CHEV_DOWN}</span>
     </button>
+    <div class="set-line">
+      ${ICON_SET_DOWNLOAD}
+      <div class="grow-main"><div class="grow-t">检查更新</div><div class="grow-s" id="about-update-status">${esc(updateStatusText || `当前版本 ${version}`)}</div></div>
+      <button class="btn-text" type="button" id="btn-check-update"${updateChecking ? ' disabled' : ''}>${updateChecking ? '检查中' : '检查'}</button>
+    </div>
   </div>
 
   <div class="group-title">更多</div>
@@ -1603,6 +1852,11 @@ function renderAboutPage(): void {
       ${ICON_SET_PROJECT}
       <div class="grow-main"><div class="grow-t">项目</div><div class="grow-s">github.com/liixnglinb/Superstar-checkin</div></div>
       <span class="ext">${ICON_EXT}</span>
+    </button>
+    <button class="set-line set-line-btn" type="button" id="btn-about-disclaimer">
+      ${ICON_SET_DISCLAIMER}
+      <div class="grow-main"><div class="grow-t">免责声明</div><div class="grow-s">使用前请先阅读</div></div>
+      <span class="chev">${ICON_CHEV_16}</span>
     </button>
   </div>`
 }
@@ -1614,17 +1868,19 @@ function bindAbout(): void {
   if (!body) return
   body.querySelectorAll<HTMLElement>('[data-auto-update]').forEach((b) =>
     b.addEventListener('click', () => {
-      writeAutoUpdate(!readAutoUpdate())
-      renderAboutPage()
-      bindAbout()
-      if (settingsOpen) {
-        renderSettingsPage()
-        bindPanels()
-      }
+      const on = !readAutoUpdate()
+      writeAutoUpdate(on)
+      // 就地切换（不整页重绘），开关动画才连贯
+      setSwitch(b, on)
     }),
   )
   body.querySelector('#btn-about-check')?.addEventListener('click', () => void runUpdateCheck(true))
+  body.querySelector('#btn-check-update')?.addEventListener('click', () => void runUpdateCheck(true))
   body.querySelector('#btn-about-project')?.addEventListener('click', () => window.open(REPO_URL, '_blank'))
+  body.querySelector('#btn-about-disclaimer')?.addEventListener('click', () => {
+    hapticLight()
+    openDisclaimer()
+  })
   body.querySelectorAll<HTMLElement>('[data-update-channel]').forEach((b) =>
     b.addEventListener('click', () => openChannelMenu(b)),
   )
@@ -1648,16 +1904,22 @@ function closeAbout(): void {
   }
 }
 
-// —— 主题页：顶部实时预览 + 主题模式 / 底栏 / 选项卡动画（即切换即生效，互相联动）——
+// —— 主题页：顶部实时预览 + 主题模式 / 纯黑 / 主题色彩 / 底栏 / 选项卡动画 / 液态玻璃 / 字体 / 文本缩放 ——
+// 每一项都是即切换即生效（写 localStorage + applyAppearance()），互相联动。
 let themeOpen = false
 
+const FONT_LABEL: Record<FontMode, string> = { default: '默认', serif: '衬线', mono: '等宽' }
+
 /** 迷你屏幕：按给定外观画一个「我的 App」缩略图（缺省用当前设置） */
-function miniScreenHtml(opts: { nav?: NavStyle; anim?: TabAnim; mode?: 'light' | 'dark' | 'auto' } = {}): string {
+function miniScreenHtml(
+  opts: { nav?: NavStyle; anim?: TabAnim; mode?: 'light' | 'dark' | 'auto'; black?: BlackMode } = {},
+): string {
   const nav = opts.nav || readNavStyle()
   const animCls = opts.anim ? ` is-${opts.anim}` : ''
   const modeCls = opts.mode ? ` is-${opts.mode}` : ''
+  const blackCls = opts.black === 'pure' ? ' is-pure' : ''
   return `
-  <span class="tt-screen${modeCls}">
+  <span class="tt-screen${modeCls}${blackCls}">
     <span class="tt-head"><i class="tt-title"></i><i class="tt-pill"></i></span>
     <span class="tt-card"><i class="tt-icon"></i><i class="tt-lines"><b></b><b class="is-short"></b></i></span>
     <span class="tt-tiles"><i></i><i class="is-primary"></i></span>
@@ -1670,14 +1932,28 @@ function renderThemePage(): void {
   const body = byId('themeBody')
   if (!body) return
   const mode = readThemeMode()
+  const black = readBlackMode()
   const nav = readNavStyle()
   const anim = readTabAnim()
+  const glass = readGlass()
+  const scheme = readColorScheme()
+  const font = readFont()
+  const scaleMode = readTextScaleMode()
+  const scale = readTextScale()
+  const accent = readAccent()
+  const activeAccent = (accent || DEFAULT_ACCENT).toLowerCase()
   const row = (kind: string, value: string, label: string, selected: boolean, thumb: string): string =>
     `<button class="theme-row" type="button" role="radio" aria-checked="${selected}" data-theme-pick="${kind}:${value}">
       <span class="theme-thumb">${thumb}</span>
       <span class="theme-row-label">${label}</span>
       ${selected ? `<span class="theme-check">${ICON_CHECK_20}</span>` : ''}
     </button>`
+  const title = (icon: string, text: string): string =>
+    `<div class="group-title theme-group-title">${icon}<span>${text}</span></div>`
+  const swatch = (hex: string, name: string): string => {
+    const selected = activeAccent === hex.toLowerCase()
+    return `<button class="swatch${selected ? ' is-selected' : ''}" type="button" data-accent-pick="${hex}" aria-label="${name}" title="${name}" style="--sw:${hex}">${selected ? ICON_CHECK_20 : ''}</button>`
+  }
 
   body.innerHTML = `
   <div class="theme-preview">
@@ -1690,23 +1966,79 @@ function renderThemePage(): void {
     </div>
   </div>
 
-  <div class="group-title">主题模式</div>
+  ${title(ICON_THEME_MODE, '主题模式')}
   <div class="group">
     ${row('mode', 'system', '自动', mode === 'system', miniScreenHtml({ mode: 'auto' }))}
     ${row('mode', 'light', '浅色', mode === 'light', miniScreenHtml({ mode: 'light' }))}
     ${row('mode', 'dark', '深色', mode === 'dark', miniScreenHtml({ mode: 'dark' }))}
   </div>
 
-  <div class="group-title">底栏</div>
+  ${title(ICON_THEME_BLACK, '纯黑模式')}
+  <div class="group">
+    ${row('black', 'standard', '标准', black === 'standard', miniScreenHtml({ mode: 'dark', black: 'standard' }))}
+    ${row('black', 'pure', '纯黑', black === 'pure', miniScreenHtml({ mode: 'dark', black: 'pure' }))}
+  </div>
+
+  ${title(ICON_SET_THEME, '主题色彩')}
+  <div class="group">
+    <div class="swatch-grid">
+      ${ACCENT_PRESETS.map((p) => swatch(p.hex, p.name)).join('')}
+      <button class="swatch is-custom" type="button" data-accent-custom aria-label="自定义颜色" title="自定义颜色">${ICON_PLUS_20}</button>
+    </div>
+    <button class="theme-row theme-row-menu" type="button" data-theme-menu="scheme">
+      <span class="theme-row-label">配色风格</span>
+      <span class="set-value">${scheme === 'soft' ? '柔和' : '鲜明'}</span>
+      <span class="chev">${ICON_CHEV_DOWN}</span>
+    </button>
+  </div>
+
+  ${title(ICON_THEME_LAYERS, '底栏')}
   <div class="group">
     ${row('nav', 'floating', '悬浮', nav === 'floating', miniScreenHtml({ nav: 'floating' }))}
     ${row('nav', 'docked', '固定', nav === 'docked', miniScreenHtml({ nav: 'docked' }))}
   </div>
 
-  <div class="group-title">选项卡动画</div>
+  ${title(ICON_THEME_TAB, '选项卡动画')}
   <div class="group">
     ${row('anim', 'slide', '滑动', anim === 'slide', miniScreenHtml({ anim: 'slide' }))}
     ${row('anim', 'fade', '淡入', anim === 'fade', miniScreenHtml({ anim: 'fade' }))}
+  </div>
+
+  ${title(ICON_THEME_GLASS, '液态玻璃')}
+  <div class="group">
+    ${row('glass', 'none', '无', glass === 'none', miniScreenHtml({ nav }))}
+    ${row('glass', 'standard', '标准', glass === 'standard', miniScreenHtml({ nav }))}
+    ${row('glass', 'ultra', '极致', glass === 'ultra', miniScreenHtml({ nav }))}
+  </div>
+
+  ${title(ICON_THEME_FONT, '字体')}
+  <div class="group">
+    <button class="theme-row theme-row-menu" type="button" data-theme-menu="font">
+      <span class="theme-row-icon">Aa</span>
+      <span class="theme-row-label">${FONT_LABEL[font]}</span>
+      <span class="chev">${ICON_CHEV_16}</span>
+    </button>
+  </div>
+
+  ${title(ICON_THEME_SCALE, '文本缩放')}
+  <div class="group">
+    <div class="seg" role="radiogroup" aria-label="文本缩放">
+      <button class="seg-item${scaleMode === 'system' ? ' is-active' : ''}" type="button" role="radio" aria-checked="${scaleMode === 'system'}" data-scale-mode="system">跟随系统</button>
+      <button class="seg-item${scaleMode === 'custom' ? ' is-active' : ''}" type="button" role="radio" aria-checked="${scaleMode === 'custom'}" data-scale-mode="custom">自定义</button>
+    </div>
+    ${
+      scaleMode === 'custom'
+        ? `<div class="scale-card">
+      <div class="scale-head"><span class="scale-aa">Aa</span><span class="scale-badge" id="scale-badge">${scale}%</span></div>
+      <div class="scale-desc">应用内的文字将以这个大小显示</div>
+      <div class="scale-slider">
+        <span class="scale-a is-small">A</span>
+        <input type="range" min="85" max="130" step="5" value="${scale}" data-text-scale aria-label="文本缩放百分比" />
+        <span class="scale-a is-large">A</span>
+      </div>
+    </div>`
+        : ''
+    }
   </div>`
 }
 
@@ -1727,11 +2059,76 @@ function bindTheme(): void {
       } else if (kind === 'anim') {
         writeTabAnim(value as TabAnim)
         applyAppearance()
+      } else if (kind === 'black') {
+        writeStr(BLACK_KEY, value)
+        applyAppearance()
+      } else if (kind === 'glass') {
+        writeStr(GLASS_KEY, value)
+        applyAppearance()
       }
       renderThemePage()
       bindTheme()
     })
   })
+  // 主题色彩：点色圆直接换主色；「＋」打开系统取色器自定义
+  body.querySelectorAll<HTMLElement>('[data-accent-pick]').forEach((b) => {
+    b.addEventListener('click', () => {
+      hapticLight()
+      writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
+      applyAppearance()
+      renderThemePage()
+      bindTheme()
+    })
+  })
+  body.querySelector<HTMLElement>('[data-accent-custom]')?.addEventListener('click', () => {
+    hapticLight()
+    const input = document.createElement('input')
+    input.type = 'color'
+    input.value = readAccent() || '#4F46E5'
+    input.style.position = 'fixed'
+    input.style.opacity = '0'
+    input.style.pointerEvents = 'none'
+    document.body.appendChild(input)
+    input.addEventListener('input', () => {
+      // 拖动取色时实时预览
+      writeStr(ACCENT_KEY, input.value)
+      applyAppearance()
+    })
+    input.addEventListener('change', () => {
+      input.remove()
+      renderThemePage()
+      bindTheme()
+    })
+    input.click()
+  })
+  // 配色风格 / 字体：点行弹下拉
+  body.querySelectorAll<HTMLElement>('[data-theme-menu]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const kind = b.getAttribute('data-theme-menu')
+      if (kind === 'scheme' || kind === 'font') openThemeMenu(kind, b)
+    })
+  })
+  // 文本缩放：跟随系统 / 自定义
+  body.querySelectorAll<HTMLElement>('[data-scale-mode]').forEach((b) => {
+    b.addEventListener('click', () => {
+      hapticLight()
+      writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
+      applyAppearance()
+      renderThemePage()
+      bindTheme()
+    })
+  })
+  // 滑块：拖动时实时生效，只改徽标文案（不重绘，避免滑块被打断）
+  const slider = body.querySelector<HTMLInputElement>('[data-text-scale]')
+  if (slider) {
+    const badge = body.querySelector<HTMLElement>('#scale-badge')
+    slider.addEventListener('input', () => {
+      const v = Math.max(85, Math.min(130, Math.round(Number(slider.value) || 100)))
+      writeStr(TEXT_SCALE_KEY, String(v))
+      applyAppearance()
+      if (badge) badge.textContent = `${v}%`
+    })
+  }
 }
 
 function openTheme(): void {
@@ -2703,24 +3100,16 @@ function bindPanels(): void {
     })
   })
   // 设置页「更新」分组：自动检查更新开关 / 手动检查
-  q('[data-auto-update]').forEach((b) =>
-    b.addEventListener('click', () => {
-      writeAutoUpdate(!readAutoUpdate())
-      renderSettingsPage()
-      bindPanels()
-    }),
-  )
   q('#btn-check-update').forEach((b) => b.addEventListener('click', () => void runUpdateCheck(true)))
-  // 设置页「更多 / 其他」：项目地址 / 关于 / 免责声明（独立整页或外链）
-  q('#btn-open-project').forEach((b) => b.addEventListener('click', () => window.open(REPO_URL, '_blank')))
+  // 设置页「其他」：关于（独立整页；更新 / 项目 / 免责声明都在里面）
   q('#btn-open-about').forEach((b) => b.addEventListener('click', () => openAbout()))
-  q('#btn-open-disclaimer').forEach((b) => b.addEventListener('click', () => openDisclaimer()))
   // 通用设置：连续扫码（localStorage）/ 折叠签到信息、收到签到响铃（写 config）
+  // —— 全部就地切换，不重绘整页，开关动画才连贯
   q('[data-continuous-scan]').forEach((b) =>
     b.addEventListener('click', () => {
-      writeContinuousScan(!readContinuousScan())
-      renderSettingsPage()
-      bindPanels()
+      const on = !readContinuousScan()
+      writeContinuousScan(on)
+      setSwitch(b, on)
     }),
   )
   q('[data-collapse-details]').forEach((b) =>
@@ -2730,8 +3119,7 @@ function bindPanels(): void {
       const ui = (cfg.ui = cfg.ui || ({} as any))
       ui.collapseSigninDetails = !ui.collapseSigninDetails
       engine.saveConfig()
-      renderSettingsPage()
-      bindPanels()
+      setSwitch(b, !!ui.collapseSigninDetails)
     }),
   )
   q('[data-ring]').forEach((b) =>
@@ -2741,28 +3129,7 @@ function bindPanels(): void {
       const notify = (cfg.notify = cfg.notify || ({} as any))
       notify.ringOnNewSignin = !notify.ringOnNewSignin
       engine.saveConfig()
-      renderSettingsPage()
-      bindPanels()
-    }),
-  )
-  // 账号别名（≤32 字；显示时优先别名）
-  q('[data-alias-save]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const username = b.getAttribute('data-alias-save') || ''
-      const input = document.querySelector(`[data-alias-input="${CSS.escape(username)}"]`) as HTMLInputElement | null
-      const alias = (input?.value || '').trim()
-      if (alias.length > 32) {
-        toast('别名最多 32 个字')
-        return
-      }
-      try {
-        await engine.setAccountAlias(username, alias)
-        toast('别名已保存')
-      } catch (e: any) {
-        toast(`保存失败：${e?.message || '未知错误'}`)
-      }
-      renderSettingsPage()
-      bindPanels()
+      setSwitch(b, !!notify.ringOnNewSignin)
     }),
   )
   // 我的：诊断（复制诊断信息；剪贴板不可用时退化为选中原文手动复制）

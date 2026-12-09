@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.6) |
-| 🤖 安卓 | [**SuperstarCheckin-3.18.6-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.18.6-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.0) |
+| 🤖 安卓 | [**SuperstarCheckin-3.19.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.0-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,24 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.19.0（2026-12-09，设置页与主题页整体重做）
+
+当前最新正式版，发布页：[v3.19.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.0)。
+
+- **设置页图标统一**：账号管理、签到推送、常用位置、通用设置、诊断、关于全部改成和「主题」同一套线性无填充图标。
+- **菜单结构收口**：自动检查更新、更新渠道、检查更新，以及项目、免责声明，全部移进「关于」；设置页外面只留账号 / 推送 / 常用位置、主题 / 通用设置 / 诊断和「关于」。
+- **开关更顺滑**：通用设置里的开关就地切换（不再整页重绘），按住时圆点拉伸、松手回弹。
+- **账号管理**：每行显示学习通头像 + 姓名 + 手机号，去掉别名输入框。
+- **常用位置**：添加后直接在设置里列出标签、地址与坐标。
+- **签到推送**：显示账号头像、姓名与手机号。
+- **主题页大改**：新增纯黑模式、主题色彩（10 个预设色 + 自定义取色）、配色风格（鲜明 / 柔和）、液态玻璃（无 / 标准 / 极致）、字体（默认 / 衬线 / 等宽）、文本缩放（跟随系统 / 自定义 85%~130%）。
+- **头像与学习通一致**：我的页账号头像、课程封面都带登录态拉取真实图片。
+- **签到成功卡片**：显示该账号的头像、姓名与手机号。
+- **左上角标题切换**：签到助手 / 课程 / 我的 三个标题换字带滑入滑出过渡，不再生硬跳变。
+
 ### v3.18.6（2026-12-09，测速阶段显示预计秒数 + 轻提示改居中）
 
-当前最新正式版，发布页：[v3.18.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.6)。
+发布页：[v3.18.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.18.6)。
 
 - **测速阶段也显示预计秒数**：更新弹窗在「正在测速…」期间每半秒刷新一次，显示「已用 X 秒，预计还需 约 Y 秒」（各线路并行测，单条超时 7 秒，所以整体最多约 7 秒）。测速完照旧显示版本信息、更新内容、各线路实测速度。
 - **轻提示不再从下方冒出**：提示条改成在屏幕中间偏上居中出现。

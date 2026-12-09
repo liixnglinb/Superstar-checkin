@@ -29,6 +29,8 @@ export interface QrPreview {
 
 export interface ScannerResultLine {
   name: string
+  /** 账号（手机号 / 学号）：签到成功后要能一眼看出是哪个号签的 */
+  username?: string
   ok: boolean
   message: string
   /** 学习通头像地址（没有就显示首字母） */
@@ -183,7 +185,7 @@ export function openScanner(opts: ScannerOptions): void {
       ${opts.accounts
         .map(
           (a) =>
-            `<label class="check"><input type="checkbox" data-acc="${esc(a.username)}" checked /> ${esc(a.name)}</label>`,
+            `<label class="check"><input type="checkbox" data-acc="${esc(a.username)}" checked /> ${esc(a.name)}<span class="check-sub">${esc(a.username)}</span></label>`,
         )
         .join('')}
       <div class="form-err" id="scan-err" hidden></div>
@@ -221,13 +223,14 @@ export function openScanner(opts: ScannerOptions): void {
           ${res.lines
             .map(
               (l) => `
-            <div class="list-item" style="padding:10px 0;display:flex;gap:10px;align-items:center">
-              <div class="mine-avatar" style="width:40px;height:40px;flex:none">
+            <div class="list-item scan-result-row">
+              <div class="mine-avatar scan-result-avatar">
                 <span class="avatar-fallback">${esc(String(l.name || '?').slice(0, 1))}</span>
                 ${l.avatar ? `<span class="avatar-photo" style="background-image:url('${esc(l.avatar)}')"></span>` : ''}
               </div>
-              <div style="flex:1;min-width:0">
+              <div class="scan-result-main">
                 <div class="t">${esc(l.name)} <span class="pill ${l.ok ? 'pill-ok' : 'pill-bad'}">${l.ok ? '成功' : '失败'}</span></div>
+                ${l.username ? `<div class="s">${esc(l.username)}</div>` : ''}
                 <div class="s">${esc(l.courseName || '二维码签到')} · ${l.address ? esc(l.address) : '未指定地点'}</div>
                 ${l.message ? `<div class="s">${esc(l.message)}</div>` : ''}
               </div>

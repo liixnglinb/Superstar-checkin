@@ -2637,3 +2637,329 @@ body.lp-open { overflow: hidden; }
 .acct-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--text-muted); }
 .acct-dot.is-online { background: var(--emerald); }
 .acct-dot.is-connecting { background: var(--amber); }
+
+/* ==========================================================================
+   设置页改版（2026-12-09）：丝滑开关 / 顶栏标题换字 / 主题页扩充 / 扫码结果卡
+   ========================================================================== */
+
+:root { --ts: 1; }
+
+/* —— 1) 开关：按住圆点拉伸、松手回弹、轨道换色带缓动 —— */
+.switch {
+  width: 52px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-high);
+  border: 1px solid var(--border-strong);
+  transition:
+    background-color 240ms var(--ease-emphasized),
+    border-color 240ms var(--ease-emphasized);
+}
+.switch::after {
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.28), 0 3px 8px rgba(15, 23, 42, 0.16);
+  transition:
+    transform 300ms cubic-bezier(0.3, 1.35, 0.5, 1),
+    width 180ms var(--ease-standard);
+}
+/* 按住时圆点横向拉伸，像被手指捏住 */
+.switch:active::after { width: 30px; }
+.switch.is-on { background: var(--accent); border-color: transparent; }
+.switch.is-on::after { transform: translateX(20px); }
+.switch.is-on:active::after { transform: translateX(14px); }
+[data-theme="dark"] .switch.is-on { background: var(--accent); }
+
+/* —— 2) 左上角标题换字：旧字滑出 → 新字滑入 —— */
+.app-title {
+  transition: opacity 150ms var(--ease-standard), transform 150ms var(--ease-standard);
+  will-change: opacity, transform;
+}
+.app-title.is-out-left { opacity: 0; transform: translate3d(-10px, 0, 0); }
+.app-title.is-out-right { opacity: 0; transform: translate3d(10px, 0, 0); }
+.app-title.is-in-right { animation: title-in-right 260ms var(--ease-decelerate) both; }
+.app-title.is-in-left { animation: title-in-left 260ms var(--ease-decelerate) both; }
+@keyframes title-in-right {
+  from { opacity: 0; transform: translate3d(12px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes title-in-left {
+  from { opacity: 0; transform: translate3d(-12px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+/* —— 3) 顶栏右侧控件显隐：淡入淡出 + 宽度收放（不再 hidden 硬切） —— */
+.engine-status,
+.circle-btn {
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 200ms var(--ease-standard),
+    max-width 260ms var(--ease-emphasized),
+    width 260ms var(--ease-emphasized),
+    padding 260ms var(--ease-emphasized),
+    margin 260ms var(--ease-emphasized),
+    border-width 260ms var(--ease-emphasized);
+}
+.engine-status { max-width: 220px; overflow: hidden; }
+.engine-status.is-hidden {
+  opacity: 0;
+  transform: translate3d(-8px, 0, 0) scale(0.94);
+  max-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  margin-left: 0;
+  pointer-events: none;
+}
+.circle-btn.is-hidden {
+  opacity: 0;
+  transform: scale(0.82);
+  width: 0;
+  min-width: 0;
+  border-width: 0;
+  box-shadow: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* —— 4) 常用位置行的小图钉 —— */
+.loc-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.loc-ico svg { width: 16px; height: 16px; }
+
+/* —— 5) 主题页：带图标的分组标题 / 色板 / 下拉行 / 分段控件 / 文本缩放 —— */
+.theme-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.theme-group-title svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.swatch-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 16px;
+  padding: 16px;
+}
+.swatch {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sw, var(--accent));
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  transition: transform 180ms var(--ease-standard), box-shadow 180ms var(--ease-standard);
+}
+.swatch:active { transform: scale(0.92); }
+.swatch.is-selected {
+  box-shadow: 0 0 0 3px var(--bg-surface), 0 0 0 5px var(--sw, var(--accent));
+}
+.swatch svg { width: 20px; height: 20px; }
+.swatch.is-custom {
+  background: var(--bg-surface-high);
+  color: var(--text-secondary);
+}
+.theme-row-menu { gap: 10px; }
+.theme-row-icon {
+  width: 34px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.theme-row .set-value { color: var(--text-secondary); font-size: 14px; }
+.theme-row .chev { width: 18px; height: 18px; color: var(--text-muted); flex-shrink: 0; }
+.theme-row .chev svg { width: 100%; height: 100%; display: block; }
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px;
+}
+.seg-item {
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14.5px;
+  font-weight: 600;
+  transition: background-color 220ms var(--ease-standard), color 220ms var(--ease-standard);
+}
+.seg-item.is-active { background: var(--accent); color: var(--accent-on); }
+.scale-card { padding: 14px 16px 16px; }
+.scale-head { display: flex; align-items: center; justify-content: space-between; }
+.scale-aa { font-size: 22px; font-weight: 600; color: var(--text-primary); }
+.scale-badge {
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-high);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.scale-desc { margin-top: 4px; font-size: 13.5px; color: var(--text-secondary); }
+.scale-slider { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.scale-a { color: var(--text-secondary); font-weight: 600; flex-shrink: 0; }
+.scale-a.is-small { font-size: 13px; }
+.scale-a.is-large { font-size: 20px; }
+.scale-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.scale-slider input[type="range"]:focus { box-shadow: none; }
+.scale-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-surface-high);
+}
+.scale-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+}
+.scale-slider input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-surface-high);
+}
+.scale-slider input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* 纯黑缩略图 */
+.tt-screen.is-pure {
+  background: #000000;
+  --bg-surface: #0C0C0D;
+  --text-primary: #E3E3E3;
+  --border-strong: rgba(255, 255, 255, 0.16);
+}
+
+/* —— 6) 纯黑模式：深色档下把画布与卡片压到纯黑（OLED 友好） —— */
+[data-theme="dark"][data-black="pure"] {
+  --bg-canvas: #000000;
+  --bg-surface: #0B0B0C;
+  --bg-surface-alt: #121212;
+  --bg-surface-high: #1B1B1C;
+  --bg-nav: rgba(0, 0, 0, 0.86);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+}
+[data-theme="dark"][data-black="pure"] .sheet,
+[data-theme="dark"][data-black="pure"] .dialog,
+[data-theme="dark"][data-black="pure"] .modal-card { background: #0B0B0C; }
+[data-theme="dark"][data-black="pure"] .sheet input,
+[data-theme="dark"][data-black="pure"] .sheet select,
+[data-theme="dark"][data-black="pure"] .sheet textarea,
+[data-theme="dark"][data-black="pure"] .dialog input,
+[data-theme="dark"][data-black="pure"] .dialog select,
+[data-theme="dark"][data-black="pure"] .dialog textarea,
+[data-theme="dark"][data-black="pure"] .modal-card input,
+[data-theme="dark"][data-black="pure"] .modal-card select,
+[data-theme="dark"][data-black="pure"] .modal-card textarea { background: #000000; }
+
+/* —— 7) 液态玻璃：底栏的磨砂强度（无 / 标准 / 极致） —— */
+[data-glass="none"] .bottom-nav {
+  background: var(--bg-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-glass="ultra"] .bottom-nav {
+  background: color-mix(in srgb, var(--bg-surface) 58%, transparent);
+  backdrop-filter: blur(34px) saturate(220%);
+  -webkit-backdrop-filter: blur(34px) saturate(220%);
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 18px 44px -10px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16);
+}
+[data-theme="dark"][data-glass="ultra"] .bottom-nav {
+  box-shadow:
+    0 18px 44px -10px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* —— 8) 字体：默认 / 衬线 / 等宽（跟随系统已装字体） —— */
+[data-font="serif"] html,
+[data-font="serif"] body { font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif; }
+[data-font="mono"] html,
+[data-font="mono"] body { font-family: "SF Mono", "Menlo", "Consolas", "Noto Sans Mono", "Courier New", monospace; }
+
+/* —— 9) 文本缩放：只放大 / 缩小文字，布局尺寸不动 —— */
+.app-title { font-size: calc(22px * var(--ts)); }
+.status-title { font-size: calc(16px * var(--ts)); }
+.status-desc { font-size: calc(13px * var(--ts)); }
+.action-title { font-size: calc(16px * var(--ts)); }
+.action-sub { font-size: calc(12.5px * var(--ts)); }
+.section-title { font-size: calc(15px * var(--ts)); }
+.grow-t { font-size: calc(15px * var(--ts)); }
+.grow-s { font-size: calc(12.5px * var(--ts)); }
+.list-item .t { font-size: calc(14.5px * var(--ts)); }
+.list-item .s { font-size: calc(12.5px * var(--ts)); }
+.course-name { font-size: calc(15px * var(--ts)); }
+.course-sub { font-size: calc(12.5px * var(--ts)); }
+.theme-row { font-size: calc(15.5px * var(--ts)); }
+.about-name { font-size: calc(19px * var(--ts)); }
+.about-desc { font-size: calc(13.5px * var(--ts)); }
+@media (max-height: 640px) {
+  .app-title { font-size: calc(20px * var(--ts)); }
+}
+
+/* —— 10) 免责声明页：从「关于」里进，层级必须在关于页之上 —— */
+.settings-disclaimerpage { z-index: 1580; }
+
+/* —— 11) 扫码结果卡：头像 + 名字 + 手机号 + 课程 / 地点 —— */
+.scan-result-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.scan-result-avatar { width: 44px; height: 44px; font-size: 17px; flex: none; }
+.scan-result-main { flex: 1; min-width: 0; }
+.check-sub {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
