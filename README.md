@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.3) |
-| 🤖 安卓 | [**SuperstarCheckin-3.19.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.3-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.4) |
+| 🤖 安卓 | [**SuperstarCheckin-3.19.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.4-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,16 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.19.4（2026-12-10，守护通知自带新版图标）
+
+当前最新正式版，发布页：[v3.19.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.4)。
+
+- **守护通知自带新版图标**：常驻的「正在守护签到」通知现在由 App 自己带一张当前应用图标（蓝色书本 + 对勾）作为大图标，不再依赖系统去取应用图标。部分手机系统会按包名缓存旧版图标、覆盖安装后不刷新（换版本号、换通知 ID、换通知频道都试过），通知里就会一直显示旧图标；现在通知里一定会出现新版图标。
+- **装过旧版的话请卸载后重装**：系统缓存的旧图标只有干净安装才会清掉，重装后通知左侧的图标也会变成新版。
+
 ### v3.19.3（2026-12-09，底栏归位 + 首次启动不再叠弹窗）
 
-当前最新正式版，发布页：[v3.19.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.3)。
+发布页：[v3.19.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.3)。
 
 - **底部导航回到中间**：上一版给底栏加的独立合成层把居中位移覆盖掉了，整条导航跑到屏幕右边、三项被截断。现在居中与合成层共存，三项完整可见。
 - **设置页不再出现 `undefined`**：分组页底部按钮的登记函数被写进模板时返回了空值，设置页顶部会多出三行 `undefined`。已修。
