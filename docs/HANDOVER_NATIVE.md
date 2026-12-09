@@ -16,10 +16,11 @@
 | 阶段 | 状态 |
 |---|---|
 | 阶段 0 可行性验证（环信 SDK、旧数据读取） | ✅ 已完成（`spike/` 里的探针与单测保留作记录） |
-| 阶段 1 核心链路 | ✅ 代码已落地（未提交、未在真机验证） |
+| 阶段 1 核心链路 | ✅ 已提交到 `main`；CI 编译 + 54 项单测 + 包名/版本/签名校验全绿；**未在真机验证** |
 | 阶段 2 周边功能（设置页、地图选点、应用内更新、诊断页） | ⬜ 未做 |
 | 阶段 3 旧数据迁移与切换 | ⬜ 只做了「读」（账号来源），未做写入迁移与切换 |
 
+原生 debug 包已挂到 v3.18.6 Release：`SuperstarCheckin-3.18.6-native-android.apk`（约 23.7 MB，与 Capacitor 版同包名、同签名、同 versionCode，可覆盖安装）。
 总计划见 `.trae/documents/android-native-rewrite-plan.md`。
 
 ## 3. 模块地图
@@ -87,6 +88,10 @@ npm test
 gradle :app:testDebugUnitTest --no-daemon
 gradle :app:assembleDebug --no-daemon -PkeystorePath=../../mobile/debug.keystore
 ```
+
+CI 现状（2026-12-09）：`Build Android (Native)` 全绿 —— 54 项单测通过、APK 构建成功、包名 / versionCode / versionName / 签名指纹校验通过。
+过程中修过的两处（别再踩）：`ComponentActivity.onRequestPermissionsResult` 在 activity 1.9.x 已不可覆写，通知权限改用 `registerForActivityResult`；
+预设位置匹配是「按数组顺序取第一条命中」（与桌面端一致），不是「不限星期优先」。
 
 **必须真机验证**（一个都没验过）：
 
