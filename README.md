@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.0) |
-| 🤖 安卓 | [**SuperstarCheckin-3.19.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.0-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.1) |
+| 🤖 安卓 | [**SuperstarCheckin-3.19.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.1-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,23 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.19.1（2026-12-09，弹窗不跳 + 测速提速 + 签到记录带账号 + 通知图标）
+
+当前最新正式版，发布页：[v3.19.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.1)。
+
+- **更新弹窗不再每秒跳**：测速与下载进度改为原地刷新文字（以前整张弹窗重绘，看着像每秒跳一下），版本信息从一开始就显示。
+- **测速更快**：取样从 512KB 降到 192KB、单条超时 7 秒降到 3.2 秒，只要有一条线路可用 1.5 秒就收工。
+- **签到记录带账号**：首页「最近签到」和「全部签到记录」的每一行都显示学习通头像、课程、结果、账号姓名与手机号。
+- **账号管理重排**：每个账号一个小圈（头像 + 姓名 + 手机号），右上角 × 删除；「添加账号」按钮放到最下面。
+- **重新连接 / 常用位置**：「签到推送」改成「重新连接」并挪到设置列表下方；常用位置外层列表带「删除」，点「添加常用位置」后只显示添加表单。
+- **弹层四角圆角**：弹出的卡片不再上圆下直。
+- **主题页缩略图**：底栏、选项卡动画、液态玻璃、纯黑、主题色的缩略图都会跟着当前设置变，液态玻璃三档也重画了。
+- **通知图标**：守护通知与签到通知改用 App 自己的单色图标（书 + 对勾），不再显示旧图标。
+- **点击更跟手**：全局按压反馈，按下立刻缩一点、松手回弹。
+
 ### v3.19.0（2026-12-09，设置页与主题页整体重做）
 
-当前最新正式版，发布页：[v3.19.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.0)。
+发布页：[v3.19.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.0)。
 
 - **设置页图标统一**：账号管理、签到推送、常用位置、通用设置、诊断、关于全部改成和「主题」同一套线性无填充图标。
 - **菜单结构收口**：自动检查更新、更新渠道、检查更新，以及项目、免责声明，全部移进「关于」；设置页外面只留账号 / 推送 / 常用位置、主题 / 通用设置 / 诊断和「关于」。
