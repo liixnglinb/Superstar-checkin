@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.2) |
-| 🤖 安卓 | [**SuperstarCheckin-3.19.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.2-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.3) |
+| 🤖 安卓 | [**SuperstarCheckin-3.19.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.3-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,18 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.19.3（2026-12-09，底栏归位 + 首次启动不再叠弹窗）
+
+当前最新正式版，发布页：[v3.19.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.3)。
+
+- **底部导航回到中间**：上一版给底栏加的独立合成层把居中位移覆盖掉了，整条导航跑到屏幕右边、三项被截断。现在居中与合成层共存，三项完整可见。
+- **设置页不再出现 `undefined`**：分组页底部按钮的登记函数被写进模板时返回了空值，设置页顶部会多出三行 `undefined`。已修。
+- **首次启动只弹一个对话框**：「添加账号」和「允许后台运行」以前会叠在一起，现在排队，等前一个关掉再问。
+- **已在真机视口逐页核对**：首页 / 我的 / 课程 / 账号管理 / 常用位置 / 重新连接 / 通用设置 / 诊断 / 关于 / 主题页全部正常。
+
 ### v3.19.2（2026-12-09，流畅度大改：切页不重建、主题页增量同步）
 
-当前最新正式版，发布页：[v3.19.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.2)。
+发布页：[v3.19.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.2)。
 
 - **切 Tab 不再全量重建**：切页只切类名，数据真的变了才在动画开始后重建当前页；引擎事件合并到下一帧处理，设置页 / 课程 / 我的 / 签到记录内容没变就不重绘。
 - **主题页不再整页重建**：点任何选项只改类名与选中态，预览小手机和缩略图平滑过渡；切主题走 View Transition（不支持时降级短淡入），不再同步重绘底层三页。
