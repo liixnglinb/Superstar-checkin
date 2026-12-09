@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.1) |
-| 🤖 安卓 | [**SuperstarCheckin-3.19.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.1-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.2) |
+| 🤖 安卓 | [**SuperstarCheckin-3.19.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.2-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,22 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.19.2（2026-12-09，流畅度大改：切页不重建、主题页增量同步）
+
+当前最新正式版，发布页：[v3.19.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.2)。
+
+- **切 Tab 不再全量重建**：切页只切类名，数据真的变了才在动画开始后重建当前页；引擎事件合并到下一帧处理，设置页 / 课程 / 我的 / 签到记录内容没变就不重绘。
+- **主题页不再整页重建**：点任何选项只改类名与选中态，预览小手机和缩略图平滑过渡；切主题走 View Transition（不支持时降级短淡入），不再同步重绘底层三页。
+- **纯黑模式连系统栏一起变黑**：状态栏与导航栏同步刷成 #000000。
+- **冷启动不再闪默认主题**：纯黑 / 底栏 / 玻璃 / 字体 / 文本缩放 / 自定义主题色在首帧前就恢复。
+- **自定义颜色**：改成页内面板（取色器 + Hex 输入 + 应用），不再往页面里塞隐藏输入框。
+- **动画只走合成属性**：顶栏显隐不再用宽度动画、隐藏页不再常驻 will-change、按压过渡去掉阴影；底栏模糊收敛（14px / 极致 20px）并独立成合成层；重复卡片做样式隔离。
+- **按压反馈不粘手**：手指移动超过 6px 或列表开始滚动就立刻撤销。
+- **分组页主按钮固定在屏幕下方**：添加账号 / 添加常用位置 / 重新连接移出滚动区。
+
 ### v3.19.1（2026-12-09，弹窗不跳 + 测速提速 + 签到记录带账号 + 通知图标）
 
-当前最新正式版，发布页：[v3.19.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.1)。
+发布页：[v3.19.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.1)。
 
 - **更新弹窗不再每秒跳**：测速与下载进度改为原地刷新文字（以前整张弹窗重绘，看着像每秒跳一下），版本信息从一开始就显示。
 - **测速更快**：取样从 512KB 降到 192KB、单条超时 7 秒降到 3.2 秒，只要有一条线路可用 1.5 秒就收工。
