@@ -132,7 +132,12 @@ function buildWebOnce() {
   const js = rawJs.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
     String.fromCharCode(parseInt(h, 16)),
   )
-  return { js, rawJs }
+  return {
+    js,
+    rawJs,
+    // 2026-12-10 起正式版开了 JS 压缩：函数名会被混淆，逻辑类断言改读源码
+    appSrc: fs.readFileSync(path.join(mobileRoot, 'src', 'app.ts'), 'utf-8'),
+  }
 }
 
 let out
@@ -148,7 +153,7 @@ test('D1/D5：bundle 里有 8 秒横幅、30 秒错误卡双按钮与诊断入�
   // 看门狗分级：8 秒横幅与 30 秒判卡住各有自己的诊断事件名
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗（watchdog-slow）')
   assert.ok(out.js.includes('watchdog-fatal'), 'bundle 里没有 30 秒看门狗（watchdog-fatal）')
-  assert.ok(out.js.includes('recordStuckDeath'), 'bundle 里没有 stuck 死亡记录')
+  assert.ok(out.appSrc.includes('recordStuckDeath'), 'app.ts 里没有 stuck 死亡记录')
   // 启动步骤已拆成 4 个本地子步
   for (const id of ['local-fs', 'local-crypto', 'local-config', 'local-engine']) {
     assert.ok(out.js.includes(id), `bundle 里缺少本地子步 ${id}`)

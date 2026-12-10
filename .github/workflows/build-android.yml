@@ -132,16 +132,19 @@ jobs:
           </resources>
           XML
 
-      # D5：用仓库里提交的固定 debug keystore 签名（mobile/debug.keystore，
+      # D5：用仓库里提交的固定 keystore 签名（mobile/debug.keystore，
       # 标准 Android debug 凭证 android/androiddebugkey）。
       # 不固定签名的话，每轮 CI 的 ~/.android/debug.keystore 都不同，
       # Kai 覆盖安装会静默失败。注意：从 v3.15.1 起签名已固定为这个
       # keystore，手机里装的是 v3.15.1 的话，v3.16.0 可直接覆盖安装。
-      - name: 构建 debug APK（固定 debug 签名）
+      #
+      # 2026-12-10：正式版改跑 assembleRelease（R8 + 资源压缩 + debuggable=false）。
+      # 签名密钥保持不变 —— 换密钥的话老用户必须卸载重装，本地账号与签到记录全丢。
+      - name: 构建 release APK（固定签名）
         working-directory: mobile/android
         run: |
           test -f ../debug.keystore || { echo "::error::找不到 mobile/debug.keystore"; exit 1; }
-          ./gradlew assembleDebug --stacktrace \
+          ./gradlew assembleRelease --stacktrace \
             -Pandroid.injected.signing.store.file="$PWD/../debug.keystore" \
             -Pandroid.injected.signing.store.password=android \
             -Pandroid.injected.signing.key.alias=androiddebugkey \
@@ -162,7 +165,7 @@ jobs:
             echo "::error::包名不是 com.liixnglinb.chaoxingcheckin"
             exit 1
           }
-          APK=$(find android/app/build/outputs/apk -name 'app-debug.apk' | head -1)
+          APK=$(find android/app/build/outputs/apk -name 'app-release.apk' | head -1)
           test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
           ls -la "$APK"
           unzip -l "$APK" | head -30
@@ -176,6 +179,12 @@ jobs:
             "$AAPT2" dump badging "$APK" | head -2
             exit 1
           }
+          # 正式版必须是 release 包：debuggable 会让系统跳过深度优化（v3.20.4 之前一直是这样发的）
+          if "$AAPT2" dump badging "$APK" | grep -q 'application-debuggable'; then
+            echo "::error::APK 是 debuggable 的（不是 release 包）"
+            exit 1
+          fi
+          echo "debuggable=false ✓"
           # D5：签名必须是固定 debug keystore 的指纹（否则下次覆盖安装又失败）
           # 注意：keytool 输出带冒号大写（如 89:D1:…），apksigner 输出小写无冒号，先归一化再比；
           # apksigner 的证书信息走 stderr，必须 2>&1 合并进来，否则 grep 永远是空；

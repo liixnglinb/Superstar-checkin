@@ -98,7 +98,7 @@ const result = await esbuild.build({
   jsx: 'automatic',
   loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
   assetNames: 'fonts/[name]-[hash]',
-  minify: false,
+  minify: true,
   logLevel: 'silent',
   metafile: true,
   alias: getAliases(root),

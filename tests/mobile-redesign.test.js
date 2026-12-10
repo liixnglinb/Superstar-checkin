@@ -30,6 +30,10 @@ function buildWebOnce() {
     css: fs.readFileSync(path.join(mobileRoot, 'www', 'styles.css'), 'utf-8'),
     html: fs.readFileSync(path.join(mobileRoot, 'www', 'index.html'), 'utf-8'),
     js,
+    // 2026-12-10 起正式版开了 JS 压缩：函数名会被混淆，逻辑类断言改读源码，
+    // 产物里只断言压缩后仍然存在的字符串（文案、DOM 契约、选择器、存储键）。
+    engineSrc: fs.readFileSync(path.join(mobileRoot, 'src', 'engine.ts'), 'utf-8'),
+    navSrc: fs.readFileSync(path.join(mobileRoot, 'src', 'ui-navigation.ts'), 'utf-8'),
   }
 }
 
@@ -106,7 +110,7 @@ test('重设计：靛蓝 token 与课程配色', () => {
 test('位置预设：全屏地图选点（对齐微信「发送位置」）', () => {
   // 两个表单（课程预设 / 常用位置）都有打开选点器的入口
   assert.ok(out.js.includes('data-loc-pick'), 'bundle 里没有「打开地图选点」入口')
-  assert.ok(out.js.includes('openLocationPicker'), 'bundle 里没有全屏选点器')
+  assert.ok(out.js.includes('lp-sheet'), 'bundle 里没有全屏选点器骨架')
   // 全屏骨架：顶部取消 / 完成、中心图钉、底部搜索与列表
   for (const s of ['lp-cancel', 'lp-done', 'lp-pin', 'lp-search', 'lp-list', 'lp-device-dot']) {
     assert.ok(out.js.includes(s), `bundle 里缺少全屏选点器的 ${s}`)
@@ -129,9 +133,11 @@ test('回归：登录态缺失与通知刷屏（2026-12-07 手机通知栏被「
   assert.ok(out.js.includes('本地没有可用登录态'), 'bundle 里没有登录态缺失的保护逻辑')
   assert.ok(out.js.includes('需要重新登录'), 'bundle 里没有「需要重新登录」提醒')
   // 通知节流：同一条 10 分钟内不重复、异常类限流、同一 aid 只提醒一次
-  assert.ok(out.js.includes('NOTIFY_DEDUPE_MS'), 'bundle 里没有通知去重窗口')
-  assert.ok(out.js.includes('ABNORMAL_MAX_PER_WINDOW'), 'bundle 里没有异常通知限流')
-  assert.ok(out.js.includes('notifiedAids'), 'bundle 里没有按 aid 去重')
+  // （压缩后常量名会被混淆，逻辑断言读源码；产物里断言压缩后仍在的文案）
+  assert.ok(out.engineSrc.includes('NOTIFY_DEDUPE_MS'), 'engine.ts 里没有通知去重窗口')
+  assert.ok(out.engineSrc.includes('ABNORMAL_MAX_PER_WINDOW'), 'engine.ts 里没有异常通知限流')
+  assert.ok(out.engineSrc.includes('notifiedAids'), 'engine.ts 里没有按 aid 去重')
+  assert.ok(out.js.includes('签到异常'), 'bundle 里没有签到异常提醒文案')
   // 启动与运行时新增账号都要把 cookie 灌进本地存储（getMeta 读 storage，不读 config）
   assert.ok(out.js.includes('registerSession'), 'bundle 里没有把 cookie 灌进本地存储的逻辑')
 })
@@ -157,14 +163,15 @@ test('重设计：Tab 与页眉（签到/课程/我的，3 栏 + 监听状态胶
   assert.ok(out.html.includes('>课程<'), '缺少「课程」导航标签')
   assert.ok(out.html.includes('>我的<'), '缺少「我的」导航标签')
   assert.ok(out.html.includes('id="engineStatusPill"'), 'index.html 没有 #engineStatusPill 监听状态胶囊')
-  assert.ok(out.js.includes('bindMobileShellNavigation'), 'bundle 里没有接入 bindMobileShellNavigation')
+  assert.ok(out.js.includes('.bottom-nav .nav-item'), 'bundle 里没有底部导航绑定（选择器）')
+  assert.ok(out.navSrc.includes('bindMobileShellNavigation'), 'ui-navigation.ts 里没有 bindMobileShellNavigation')
   // 版本与 D1–D5 启动修复原样保留
   assert.ok(out.js.includes('3.20.4'), 'APP_VERSION 不是 3.20.4')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
   // 安全模式跳转落点、表单行内报错、长课程名不撑破布局
   // 2026-12-08：诊断搬进右上角三个杠的设置页（折叠分组），不再是页内锚点
   assert.ok(out.js.includes('data-set-section'), 'bundle 里没有设置页的折叠分组（data-set-section）')
-  assert.ok(out.js.includes('openSettings'), 'bundle 里没有打开设置页的入口')
+  assert.ok(out.js.includes('settingsPage'), 'bundle 里没有打开设置页的入口')
   assert.ok(out.html.includes('btnOpenSettings'), 'index.html 没有右上角三个杠设置入口')
   assert.ok(out.js.includes('btn-safe-diag'), 'bundle 里没有安全模式提示条的跳转')
   assert.ok(out.css.includes('.form-err'), 'styles.css 没有表单行内报错 .form-err')

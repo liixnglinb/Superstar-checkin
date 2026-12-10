@@ -18,7 +18,12 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            // 2026-12-10：正式版改为真正的 release 包——R8 代码压缩 + 资源压缩，
+            // 不再把 debug 包当正式版发（debuggable=true、边跑边编译，中低端机明显更卡）。
+            // 签名仍用仓库里那把固定 keystore（见 .github/workflows/build-android.yml）：
+            // 换密钥的话老用户必须卸载重装、本地账号与签到记录全丢。
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }

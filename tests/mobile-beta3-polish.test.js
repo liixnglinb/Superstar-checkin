@@ -36,6 +36,9 @@ function buildWebOnce() {
     css: fs.readFileSync(path.join(mobileRoot, 'www', 'styles.css'), 'utf-8'),
     html: fs.readFileSync(path.join(mobileRoot, 'www', 'index.html'), 'utf-8'),
     js,
+    // 2026-12-10 起正式版开了 JS 压缩：函数名会被混淆，逻辑类断言改读源码，
+    // 产物里只断言压缩后仍然存在的字符串（存储键、事件名、文案、DOM 契约）。
+    appSrc: fs.readFileSync(path.join(mobileRoot, 'src', 'app.ts'), 'utf-8'),
   }
 }
 
@@ -85,9 +88,13 @@ test('beta.3 打磨：空状态用 64px 线性 SVG，不再用 ✓/○ 字符', 
   assert.ok(!out.css.includes('.empty .big'), 'styles.css 还残留 .empty .big')
 })
 
-test('beta.3 打磨：BootGuard 接进启动流程（beginBoot / markRunning / 安全模式 / 1500ms）', () => {
-  for (const s of ['beginBoot', 'markRunning', 'remainingHold', 'bootguard']) {
+test('beta.3 打磨：BootGuard 接进启动流程（bootguard 记录 / 安全模式 / 最短保持）', () => {
+  // 压缩后函数名会被混淆：产物里只断言存储键与状态字符串，逻辑断言读源码
+  for (const s of ['bootguard', 'starting', 'running']) {
     assert.ok(out.js.includes(s), `bundle 里找不到 BootGuard 相关：${s}`)
+  }
+  for (const s of ['beginBoot', 'markRunning', 'remainingHold']) {
+    assert.ok(out.appSrc.includes(s), `app.ts 里找不到 BootGuard 接线：${s}`)
   }
   assert.ok(out.js.includes('安全模式'), 'bundle 里没有安全模式文案')
   assert.ok(out.js.includes('autoStartListeners'), '启动没有接 autoStartListeners（安全模式不自动起监听）')

@@ -5,17 +5,21 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# —— 2026-12-10：正式版开启 R8 后必须保留的东西 ——
+# Capacitor 插件靠反射注册、JS 桥靠 @JavascriptInterface，R8 默认会把它们裁掉，
+# 表现为「装上后白屏 / 插件全部失效」。宁可多 keep 一点也不冒险：
+# 本工程自己的 Java 代码很少，APK 体积的大头是 WebView 里的 JS 资源，
+# R8 的主要收益是 debuggable=false 与运行时优化，不是代码体积。
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keep class com.getcapacitor.** { *; }
+-keep class com.getcapacitor.annotation.** { *; }
+-keep class org.apache.cordova.** { *; }
+-keep class com.liixnglinb.chaoxingcheckin.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 保留行号，方便线上崩溃栈定位（体积代价很小）
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
