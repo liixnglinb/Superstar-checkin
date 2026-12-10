@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.4) |
-| 🤖 安卓 | [**SuperstarCheckin-3.20.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.4-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.0) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.0-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,22 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.21.0（2026-12-10，流畅度优化：正式版 release 包 + 分包懒加载 + 冷启动先出缓存）
+
+当前最新正式版，发布页：[v3.21.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.0)。
+
+- **安卓包正式改出 release 包**：以前发的是 debug 包（带 `debuggable`，系统会跳过深度优化）。现在开 R8 代码与资源压缩、
+  关掉 debuggable，JS 也打开压缩。签名密钥不变，老版本可以直接覆盖安装，账号与签到记录不丢。
+- **首屏只加载用得到的代码**：入口 JS 从约 3.3 MB（未压缩单文件）压到约 116 KB，其余按需分包；
+  环信 SDK、二维码解码、扫码页、地图选点器都改成点了才加载。
+- **界面不再被日志拖着整页重绘**：写日志不再触发整页重建与重新绑事件，只有设置页的诊断面板局部刷新；
+  三个 Tab 只在内容真的变了时才重绑事件。全部签到记录改为分页（先显示 30 条，点「加载更多」再追加）。
+- **冷启动更快**：去掉启动时 1.5 秒的硬性等待；课程列表与班级群先用上次落盘的本地缓存渲染，网络回来再覆盖。
+- **班级群扫描并行**：各群漫游历史由逐个串行改为 4 路并发拉取，并加了「正在扫描」保护，避免定时扫描与前台补扫叠在一起重复拉。
+
 ### v3.20.4（2026-12-10，IM 报错说真话 + 登录态失效自动恢复）
 
-当前最新正式版，发布页：[v3.20.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.4)。
+发布页：[v3.20.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.4)。
 
 - **界面不再误报「登录态失效」**：以前只要报错里带 “token” 就说登录态失效，而环信拒绝 IM 口令的报错本身就带 token ——
   于是 IM 口令问题被说成登录态失效，按提示重新登录也修不好。现在分开说：环信拒绝口令 / 换凭证失败 / 真正的登录态失效。
