@@ -39,7 +39,8 @@
     root.style.setProperty('--ts', String(scale / 100));
 
     // —— 自定义主题色（与 applyAccent 同一套算法） ——
-    var accent = get('voyra-accent', '');
+    // 选了「跟随系统」就用缓存的系统强调色（真值要等原生插件返回，app.ts 启动后再刷一次）
+    var accent = get('voyra-accent-system', '') === '1' ? get('voyra-accent-system-value', '') : get('voyra-accent', '');
     if (/^#[0-9a-fA-F]{6}$/.test(accent)) {
       var hexToRgb = function (hex) {
         var v = parseInt(hex.slice(1), 16);

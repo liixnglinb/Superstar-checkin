@@ -48,6 +48,7 @@ import {
 } from './update'
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
+import { fetchSystemAccent } from './system-accent'
 import { openScanner } from './scanner'
 import { bindMobileShellNavigation, hapticLight, type MainTab } from './ui-navigation'
 import { openLocationPicker, type LocationPickerHandle } from './location-picker'
@@ -121,6 +122,12 @@ type TextScaleMode = 'system' | 'custom'
 
 const BLACK_KEY = 'voyra-black-mode'
 const ACCENT_KEY = 'voyra-accent'
+/** 色板第一格「跟随系统」：主色取系统强调色（Material You） */
+const ACCENT_SYSTEM_KEY = 'voyra-accent-system'
+/** 系统强调色的缓存值：首帧（theme-init.js）与冷启动先用它，插件返回后再刷新 */
+const ACCENT_SYSTEM_VALUE_KEY = 'voyra-accent-system-value'
+/** 用户用「＋」加进来的自定义色（JSON 数组，色板上可长按编辑 / 删除） */
+const ACCENT_CUSTOM_KEY = 'voyra-accent-custom'
 const SCHEME_KEY = 'voyra-color-scheme'
 const GLASS_KEY = 'voyra-glass'
 const FONT_KEY = 'voyra-font'
@@ -167,6 +174,35 @@ function readAccent(): string {
   const v = readStr(ACCENT_KEY).trim()
   return /^#[0-9a-fA-F]{6}$/.test(v) ? v : ''
 }
+/** 色板第一格「跟随系统」是否选中 */
+function readAccentSystem(): boolean {
+  return readStr(ACCENT_SYSTEM_KEY) === '1'
+}
+/** 系统强调色的缓存值（插件还没返回 / 不支持时为空串） */
+function readSystemAccentValue(): string {
+  const v = readStr(ACCENT_SYSTEM_VALUE_KEY).trim()
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : ''
+}
+/** 用户加进来的自定义色（去重、统一大写；坏数据当空列表） */
+function readCustomAccents(): string[] {
+  try {
+    const raw = readStr(ACCENT_CUSTOM_KEY)
+    if (!raw) return []
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return []
+    const out: string[] = []
+    for (const item of arr) {
+      const hex = String(item || '').trim().toUpperCase()
+      if (/^#[0-9A-F]{6}$/.test(hex) && !out.includes(hex)) out.push(hex)
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+function writeCustomAccents(list: string[]): void {
+  writeStr(ACCENT_CUSTOM_KEY, JSON.stringify(list))
+}
 /** 主题页色板：10 个预设（含默认靛蓝）+ 「＋」自定义 */
 const ACCENT_PRESETS: { hex: string; name: string }[] = [
   { hex: '#4F46E5', name: '靛蓝' },
@@ -182,6 +218,15 @@ const ACCENT_PRESETS: { hex: string; name: string }[] = [
 ]
 /** 没选过主题色时，色板上把默认主色当作选中项 */
 const DEFAULT_ACCENT = '#4F46E5'
+/** 当前生效的主色（色板选中态、预览、自定义面板初值都用它） */
+function currentAccent(): string {
+  if (readAccentSystem()) return readSystemAccentValue() || DEFAULT_ACCENT
+  return readAccent() || DEFAULT_ACCENT
+}
+/** 主题色彩是不是默认值（默认 = 跟随系统关、没自定义色、配色风格鲜明）——决定「重置」按钮显不显示 */
+function isAccentDefault(): boolean {
+  return !readAccentSystem() && !readAccent() && readCustomAccents().length === 0 && readColorScheme() === 'vivid'
+}
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || '').trim())
@@ -220,7 +265,8 @@ function applyAccent(): void {
     /* 浏览器沙箱 / 旧 WebView：documentElement 不可用时跳过 */
   }
   if (!root || !root.style) return
-  const custom = readAccent()
+  // 「跟随系统」时用系统强调色（没缓存就回落设计系统默认主色）
+  const custom = readAccentSystem() ? readSystemAccentValue() : readAccent()
   const keys = ['--accent', '--accent-hover', '--accent-soft', '--accent-gradient']
   if (!custom) {
     for (const k of keys) root.style.removeProperty(k)
@@ -293,6 +339,18 @@ function switchThemeWithFade(mode: ThemeMode): void {
   }, 180)
 }
 applyTheme(readThemeMode())
+/**
+ * 启动后拉一次系统强调色（Material You）。
+ * 首帧先用缓存值（theme-init.js 里读），这里拿到真值后再刷新一次，避免冷启动闪一下默认色。
+ */
+void fetchSystemAccent().then((hex) => {
+  if (!hex) return
+  const changed = readSystemAccentValue() !== hex
+  writeStr(ACCENT_SYSTEM_VALUE_KEY, hex)
+  if (!changed || !readAccentSystem()) return
+  applyAppearance()
+  if (themeOpen) syncThemePageState()
+})
 /** 系统状态栏 / 导航栏跟着当前主题 + 纯黑模式刷新（纯黑时两边都要 #000000） */
 function syncSystemBars(): void {
   applySystemBars(resolveTheme(readThemeMode()), readBlackMode() === 'pure')
@@ -1245,6 +1303,12 @@ const ICON_THEME_SCALE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h10v2M9 5v14"/><path d="M14.5 12v-1.5h8V12M18.5 10.5V19"/></svg>'
 const ICON_PLUS_20 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
+/** 吸管：色板「跟随系统」格右下角的小徽标（取的是系统强调色） */
+const ICON_EYEDROPPER_16 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 6.5l4 4"/><path d="M15 5l2.2-2.2a2.1 2.1 0 0 1 3 3L18 8"/><path d="M16.5 7.5L7 17v3H4v-3l9.5-9.5"/></svg>'
+/** 撤销箭头：分组标题右侧的「重置」 */
+const ICON_RESET_16 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4h4"/></svg>'
 /** 设置页「主题」行副标题：当前主题模式 */
 function themeLabel(): string {
   const m = readThemeMode()
@@ -1532,8 +1596,8 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
 }
 
 // —— 悬浮下拉菜单：锚在触发行下方，点外部 / 滚动 / 返回键都能关 ——
-type MenuKind = 'section' | 'channel' | 'scheme' | 'font'
-let menuState: { kind: MenuKind; id?: SettingsSection; anchor: HTMLElement } | null = null
+type MenuKind = 'section' | 'channel' | 'scheme' | 'font' | 'accent'
+let menuState: { kind: MenuKind; id?: SettingsSection; hex?: string; anchor: HTMLElement } | null = null
 /** 各分组的下拉内容：渲染设置页时生成，弹窗直接取用（重绘后自动同步） */
 let settingsPanels: Partial<Record<SettingsSection, string>> = {}
 /** 各分组页底部的主按钮（添加账号 / 添加常用位置 / 重新连接），固定在屏幕下方 */
@@ -1571,7 +1635,9 @@ function findMenuAnchor(): HTMLElement | null {
       ? `[data-set-section="${menuState.id}"]`
       : menuState.kind === 'channel'
         ? '[data-update-channel]'
-        : `[data-theme-menu="${menuState.kind}"]`
+        : menuState.kind === 'accent'
+          ? `[data-accent-owned="${menuState.hex || ''}"]`
+          : `[data-theme-menu="${menuState.kind}"]`
   const scope = aboutOpen ? byId('aboutBody') : themeOpen ? byId('themeBody') : byId('settingsBody')
   return scope?.querySelector<HTMLElement>(sel) || document.querySelector<HTMLElement>(sel)
 }
@@ -1614,17 +1680,45 @@ function renderPopupMenu(): void {
       : menuState.kind === 'channel'
         ? `<div class="menu-title">更新渠道</div>
          <button class="menu-item" type="button" data-channel-pick="stable"><span>正式版</span><span class="check">${ICON_CHECK_20}</span></button>`
-        : menuState.kind === 'scheme'
-          ? `<div class="menu-title">配色风格</div>
+        : menuState.kind === 'accent'
+          ? `<div class="menu-title">${esc(menuState.hex || '')}</div>
+         <button class="menu-item" type="button" data-accent-edit="${esc(menuState.hex || '')}"><span>编辑</span></button>
+         <button class="menu-item is-danger" type="button" data-accent-del="${esc(menuState.hex || '')}"><span>删除</span></button>`
+          : menuState.kind === 'scheme'
+            ? `<div class="menu-title">配色风格</div>
          ${pick('scheme', 'vivid', '鲜明', readColorScheme() === 'vivid')}
          ${pick('scheme', 'soft', '柔和', readColorScheme() === 'soft')}`
-          : `<div class="menu-title">字体</div>
+            : `<div class="menu-title">字体</div>
          ${pick('font', 'default', '默认', readFont() === 'default')}
          ${pick('font', 'serif', '衬线', readFont() === 'serif')}
          ${pick('font', 'mono', '等宽', readFont() === 'mono')}`
   layer.hidden = false
   positionPopupMenu(anchor, menu)
   menu.querySelector('[data-channel-pick]')?.addEventListener('click', () => closePopupMenu())
+  // 色板长按菜单：编辑（打开自定义颜色面板预填）/ 删除（确认后从色板移除）
+  menu.querySelector<HTMLElement>('[data-accent-edit]')?.addEventListener('click', () => {
+    const hex = menu.querySelector<HTMLElement>('[data-accent-edit]')?.getAttribute('data-accent-edit') || ''
+    closePopupMenu()
+    if (hex) openCustomPanelFn?.(hex, hex)
+  })
+  menu.querySelector<HTMLElement>('[data-accent-del]')?.addEventListener('click', () => {
+    const hex = menu.querySelector<HTMLElement>('[data-accent-del]')?.getAttribute('data-accent-del') || ''
+    closePopupMenu()
+    if (!hex) return
+    openConfirm({
+      title: '删除颜色',
+      msg: `把 ${hex} 从色板里删掉？`,
+      confirmLabel: '删除',
+      danger: true,
+      onConfirm: () => {
+        writeCustomAccents(readCustomAccents().filter((c) => c !== hex))
+        // 删掉的正好是当前主色：回落默认主色
+        if (!readAccentSystem() && readAccent().toUpperCase() === hex) writeStr(ACCENT_KEY, '')
+        applyAppearance()
+        refreshSwatches()
+      },
+    })
+  })
   // 主题页的两类下拉（配色风格 / 字体）：选中后立刻生效并重绘主题页
   menu.querySelectorAll<HTMLElement>('[data-menu-pick]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -1666,6 +1760,13 @@ function openChannelMenu(anchor: HTMLElement): void {
 /** 主题页里的下拉（配色风格 / 字体） */
 function openThemeMenu(kind: 'scheme' | 'font', anchor: HTMLElement): void {
   menuState = { kind, anchor }
+  bindPopupDismiss()
+  renderPopupMenu()
+}
+
+/** 色板里自定义色的长按菜单（编辑 / 删除） */
+function openAccentMenu(hex: string, anchor: HTMLElement): void {
+  menuState = { kind: 'accent', hex, anchor }
   bindPopupDismiss()
   renderPopupMenu()
 }
@@ -2024,10 +2125,102 @@ function miniScreenHtml(
   </span>`
 }
 
+// —— 主题色彩：色板（跟随系统 / 预设 / 自定义 / 「＋」）——
+/** 长按刚弹过菜单：松手那一下不算「选中颜色」 */
+let accentLongPressed = false
+/** 自定义颜色面板的打开函数（bindTheme 里赋值；色板长按菜单的「编辑」要用） */
+let openCustomPanelFn: ((hex: string, from: string) => void) | null = null
+
+function swatchGridHtml(): string {
+  const swatch = (hex: string, name: string): string =>
+    `<button class="swatch" type="button" data-accent-pick="${hex}" aria-label="${name}" title="${name}" style="--sw:${hex}"></button>`
+  // 用户自己加进来的颜色：长按可编辑 / 删除
+  const owned = (hex: string): string =>
+    `<button class="swatch is-owned" type="button" data-accent-pick="${hex}" data-accent-owned="${hex}" aria-label="自定义颜色 ${hex}" title="${hex}（长按可编辑或删除）" style="--sw:${hex}"></button>`
+  return `
+      <button class="swatch is-system" type="button" data-accent-system aria-label="跟随系统" title="跟随系统（取系统强调色）"><span class="swatch-eye">${ICON_EYEDROPPER_16}</span></button>
+      ${ACCENT_PRESETS.map((p) => swatch(p.hex, p.name)).join('')}
+      ${readCustomAccents().map(owned).join('')}
+      <button class="swatch is-custom" type="button" data-accent-custom aria-label="自定义颜色" title="自定义颜色">${ICON_PLUS_20}</button>`
+}
+
+/** 色板事件：点色圆 / 跟随系统 / 长按自定义色 / 「＋」 */
+function bindSwatches(body: HTMLElement): void {
+  // 点色圆直接换主色（点具体颜色会退出「跟随系统」）
+  body.querySelectorAll<HTMLElement>('[data-accent-pick]').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (accentLongPressed) {
+        accentLongPressed = false
+        return
+      }
+      hapticLight()
+      writeStr(ACCENT_SYSTEM_KEY, '')
+      writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
+      applyAppearance()
+      syncThemePageState()
+    })
+  })
+  // 第一格「跟随系统」：主色取系统强调色（Android 12+ 才有；拿不到就回落默认色）
+  body.querySelector<HTMLElement>('[data-accent-system]')?.addEventListener('click', () => {
+    hapticLight()
+    writeStr(ACCENT_SYSTEM_KEY, '1')
+    applyAppearance()
+    syncThemePageState()
+    // 缓存可能还是空的：拉一次真值再刷新
+    void fetchSystemAccent().then((hex) => {
+      if (!hex) return
+      writeStr(ACCENT_SYSTEM_VALUE_KEY, hex)
+      if (!readAccentSystem()) return
+      applyAppearance()
+      syncThemePageState()
+    })
+  })
+  // 自定义色长按：弹出「编辑 / 删除」
+  body.querySelectorAll<HTMLElement>('[data-accent-owned]').forEach((b) => {
+    let timer = 0
+    const cancel = (): void => window.clearTimeout(timer)
+    b.addEventListener('pointerdown', () => {
+      cancel()
+      timer = window.setTimeout(() => {
+        const hex = b.getAttribute('data-accent-owned') || ''
+        if (!hex) return
+        accentLongPressed = true
+        hapticLight()
+        openAccentMenu(hex, b)
+      }, 480)
+    })
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
+      b.addEventListener(ev, cancel)
+    }
+    b.addEventListener('contextmenu', (ev) => ev.preventDefault())
+  })
+  // 「＋」自定义颜色：展开页内面板
+  body.querySelector<HTMLElement>('[data-accent-custom]')?.addEventListener('click', () => {
+    hapticLight()
+    if (!openCustomPanelFn) return
+    const panel = body.querySelector<HTMLElement>('#custom-color')
+    if (panel && !panel.hidden) {
+      panel.hidden = true
+      return
+    }
+    openCustomPanelFn(currentAccent(), '')
+  })
+}
+
+/** 自定义色增删改后只重画色板这一块，不动整页（滚动位置与面板状态都保住） */
+function refreshSwatches(): void {
+  const body = byId('themeBody')
+  const grid = body?.querySelector<HTMLElement>('.swatch-grid')
+  if (!body || !grid) return
+  grid.innerHTML = swatchGridHtml()
+  bindSwatches(body)
+  syncThemePageState()
+}
+
 function renderThemePage(): void {
   const body = byId('themeBody')
   if (!body) return
-  const accent = readAccent() || DEFAULT_ACCENT
+  const accent = currentAccent()
   const scale = readTextScale()
   // 选中态与缩略图类名都由 syncThemePageState() 增量同步，这里只搭骨架
   const row = (kind: string, value: string, label: string, thumb: string): string =>
@@ -2036,11 +2229,11 @@ function renderThemePage(): void {
       <span class="theme-row-label">${label}</span>
       <span class="theme-check is-off">${ICON_CHECK_20}</span>
     </button>`
-  const title = (icon: string, text: string): string =>
-    `<div class="group-title theme-group-title">${icon}<span>${text}</span></div>`
-  const swatch = (hex: string, name: string): string =>
-    `<button class="swatch" type="button" data-accent-pick="${hex}" aria-label="${name}" title="${name}" style="--sw:${hex}"></button>`
-
+  // 分组标题；给了 resetAttr 就在右侧挂一个「重置」按钮（只在偏离默认时显示）
+  const title = (icon: string, text: string, resetAttr?: string): string =>
+    `<div class="group-title theme-group-title">${icon}<span>${text}</span>${
+      resetAttr ? `<button class="theme-reset" type="button" ${resetAttr} hidden>${ICON_RESET_16}<span>重置</span></button>` : ''
+    }</div>`
   body.innerHTML = `
   <div class="theme-preview">
     <div class="tp-phone">
@@ -2054,7 +2247,7 @@ function renderThemePage(): void {
 
   ${title(ICON_THEME_MODE, '主题模式')}
   <div class="group">
-    ${row('mode', 'system', '自动', miniScreenHtml({ mode: 'auto' }))}
+    ${row('mode', 'system', '自动', `<span class="tt-split">${miniScreenHtml({ mode: 'light' })}${miniScreenHtml({ mode: 'dark' })}</span>`)}
     ${row('mode', 'light', '浅色', miniScreenHtml({ mode: 'light' }))}
     ${row('mode', 'dark', '深色', miniScreenHtml({ mode: 'dark' }))}
   </div>
@@ -2065,16 +2258,20 @@ function renderThemePage(): void {
     ${row('black', 'pure', '纯黑', miniScreenHtml({ mode: 'dark', black: 'pure' }))}
   </div>
 
-  ${title(ICON_SET_THEME, '主题色彩')}
+  ${title(ICON_SET_THEME, '主题色彩', 'data-accent-reset')}
   <div class="group">
-    <div class="swatch-grid">
-      ${ACCENT_PRESETS.map((p) => swatch(p.hex, p.name)).join('')}
-      <button class="swatch is-custom" type="button" data-accent-custom aria-label="自定义颜色" title="自定义颜色">${ICON_PLUS_20}</button>
+    <div class="swatch-grid">${swatchGridHtml()}
     </div>
     <div class="custom-color" id="custom-color" hidden>
-      <input type="color" id="custom-color-picker" value="${accent}" aria-label="取色器" />
-      <input type="text" id="custom-color-hex" maxlength="7" placeholder="#RRGGBB" value="${accent}" autocapitalize="off" autocorrect="off" spellcheck="false" />
-      <button class="btn btn-soft" type="button" id="custom-color-apply">应用</button>
+      <div class="cc-previews" id="custom-color-previews">
+        <span class="cc-screen">${miniScreenHtml({ mode: 'light' })}</span>
+        <span class="cc-screen">${miniScreenHtml({ mode: 'dark' })}</span>
+      </div>
+      <div class="cc-row">
+        <input type="color" id="custom-color-picker" value="${accent}" aria-label="取色器" />
+        <input type="text" id="custom-color-hex" maxlength="7" placeholder="#RRGGBB" value="${accent}" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <button class="btn btn-soft" type="button" id="custom-color-apply">应用</button>
+      </div>
     </div>
     <button class="theme-row theme-row-menu" type="button" data-theme-menu="scheme">
       <span class="theme-row-label">配色风格</span>
@@ -2097,9 +2294,9 @@ function renderThemePage(): void {
 
   ${title(ICON_THEME_GLASS, '液态玻璃')}
   <div class="group">
-    ${row('glass', 'none', '无', miniScreenHtml({ glass: 'none' }))}
-    ${row('glass', 'standard', '标准', miniScreenHtml({ glass: 'standard' }))}
-    ${row('glass', 'ultra', '极致', miniScreenHtml({ glass: 'ultra' }))}
+    ${row('glass', 'none', '无', miniScreenHtml({ glass: 'none', nav: 'floating' }))}
+    ${row('glass', 'standard', '标准', miniScreenHtml({ glass: 'standard', nav: 'floating' }))}
+    ${row('glass', 'ultra', '极致', miniScreenHtml({ glass: 'ultra', nav: 'floating' }))}
   </div>
 
   ${title(ICON_THEME_FONT, '字体')}
@@ -2111,7 +2308,7 @@ function renderThemePage(): void {
     </button>
   </div>
 
-  ${title(ICON_THEME_SCALE, '文本缩放')}
+  ${title(ICON_THEME_SCALE, '文本缩放', 'data-scale-reset')}
   <div class="group">
     <div class="seg" role="radiogroup" aria-label="文本缩放">
       <button class="seg-item" type="button" role="radio" aria-checked="false" data-scale-mode="system">跟随系统</button>
@@ -2149,7 +2346,8 @@ function syncThemePageState(): void {
   const font = readFont()
   const scaleMode = readTextScaleMode()
   const scale = readTextScale()
-  const accent = (readAccent() || DEFAULT_ACCENT).toLowerCase()
+  const systemAccent = readAccentSystem()
+  const accent = currentAccent().toLowerCase()
 
   // 1) 缩略图：data-tt-* 里写死的值优先，其余跟随当前设置
   body.querySelectorAll<HTMLElement>('.tt-screen').forEach((el) => {
@@ -2182,12 +2380,23 @@ function syncThemePageState(): void {
     b.querySelector('.theme-check')?.classList.toggle('is-off', !selected)
   })
 
-  // 4) 色板
+  // 4) 色板：第一格「跟随系统」+ 各个色圆（选了跟随系统时其余都不选中）
+  const sysSwatch = body.querySelector<HTMLElement>('[data-accent-system]')
+  if (sysSwatch) {
+    sysSwatch.classList.toggle('is-selected', systemAccent)
+    sysSwatch.style.setProperty('--sw', readSystemAccentValue() || DEFAULT_ACCENT)
+  }
   body.querySelectorAll<HTMLElement>('[data-accent-pick]').forEach((b) => {
-    const selected = (b.getAttribute('data-accent-pick') || '').toLowerCase() === accent
+    const selected = !systemAccent && (b.getAttribute('data-accent-pick') || '').toLowerCase() === accent
     b.classList.toggle('is-selected', selected)
     b.innerHTML = selected ? ICON_CHECK_20 : ''
   })
+
+  // 4b) 「重置」按钮：偏离默认才出现
+  const accentReset = body.querySelector<HTMLElement>('[data-accent-reset]')
+  if (accentReset) accentReset.hidden = isAccentDefault()
+  const scaleReset = body.querySelector<HTMLElement>('[data-scale-reset]')
+  if (scaleReset) scaleReset.hidden = !(scaleMode === 'custom' && scale !== 100)
 
   // 5) 配色风格 / 字体文案
   const schemeValue = body.querySelector<HTMLElement>('[data-theme-menu="scheme"] .set-value')
@@ -2265,44 +2474,55 @@ function bindTheme(): void {
       syncThemePageState()
     })
   })
-  // 主题色彩：点色圆直接换主色
-  body.querySelectorAll<HTMLElement>('[data-accent-pick]').forEach((b) => {
-    b.addEventListener('click', () => {
-      hapticLight()
-      writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
-      applyAppearance()
-      syncThemePageState()
-    })
-  })
-  // 「＋」自定义颜色：展开页内面板（取色器 + Hex 输入 + 应用）。
+  // 主题色彩：色板（跟随系统 / 色圆 / 长按 / 「＋」）统一在 bindSwatches 里绑
+  bindSwatches(body)
+  // 自定义颜色面板（浅色 / 深色两个小屏预览 + 取色器 + Hex 输入 + 应用）。
   // 不用「往 body 塞隐藏 input 再 click」那套：部分 WebView 上取消取色不会触发 change，
   // 隐藏 input 会永远留在 body 里。
   const customPanel = body.querySelector<HTMLElement>('#custom-color')
   const picker = body.querySelector<HTMLInputElement>('#custom-color-picker')
   const hexInput = body.querySelector<HTMLInputElement>('#custom-color-hex')
+  /** 编辑已有自定义色时记下原色值；新增时为空 */
+  let editingFrom = ''
+  const openCustomPanel = (hex: string, from: string): void => {
+    if (!customPanel) return
+    editingFrom = from
+    customPanel.hidden = false
+    if (picker) picker.value = hex
+    if (hexInput) hexInput.value = hex
+  }
+  openCustomPanelFn = openCustomPanel
   const applyCustom = (hex: string): void => {
-    const v = String(hex || '').trim()
-    if (!/^#[0-9a-fA-F]{6}$/.test(v)) {
+    const v = String(hex || '').trim().toUpperCase()
+    if (!/^#[0-9A-F]{6}$/.test(v)) {
       toast('颜色格式不对，请填 #RRGGBB')
       return
     }
-    writeStr(ACCENT_KEY, v.toUpperCase())
+    // 自定义色要落进色板：编辑就地替换（换成已有的色就删掉被替换的那个），新增追加
+    const list = readCustomAccents()
+    if (editingFrom) {
+      const i = list.indexOf(editingFrom)
+      if (i >= 0) {
+        if (list.includes(v)) list.splice(i, 1)
+        else list[i] = v
+      }
+      editingFrom = ''
+    } else if (!list.includes(v) && !ACCENT_PRESETS.some((p) => p.hex.toUpperCase() === v)) {
+      list.push(v)
+    }
+    writeCustomAccents(list)
+    writeStr(ACCENT_SYSTEM_KEY, '')
+    writeStr(ACCENT_KEY, v)
     applyAppearance()
-    syncThemePageState()
+    // 色板要跟着多一个 / 少一个色：只重画色板这一块
+    refreshSwatches()
+    if (customPanel) customPanel.hidden = true
   }
-  body.querySelector<HTMLElement>('[data-accent-custom]')?.addEventListener('click', () => {
-    hapticLight()
-    if (!customPanel) return
-    customPanel.hidden = !customPanel.hidden
-    if (customPanel.hidden) return
-    const cur = readAccent() || DEFAULT_ACCENT
-    if (picker) picker.value = cur
-    if (hexInput) hexInput.value = cur
-  })
   picker?.addEventListener('input', () => {
-    // 拖动取色时实时预览（不写存储，松手/应用时才落盘）
+    // 拖动取色时实时预览（跟着整屏一起变色，松手 / 应用时才落盘）
     const v = picker.value
     if (hexInput) hexInput.value = v.toUpperCase()
+    writeStr(ACCENT_SYSTEM_KEY, '')
     writeStr(ACCENT_KEY, v.toUpperCase())
     applyAppearance()
   })
@@ -2310,6 +2530,28 @@ function bindTheme(): void {
   body.querySelector<HTMLElement>('#custom-color-apply')?.addEventListener('click', () => applyCustom(hexInput?.value || ''))
   hexInput?.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') applyCustom(hexInput.value)
+  })
+  // 「重置」：主题色彩回到默认（跟随系统关、清空自选色与自定义色、配色风格回鲜明）
+  body.querySelector<HTMLElement>('[data-accent-reset]')?.addEventListener('click', () => {
+    openConfirm({
+      title: '重置主题色彩',
+      msg: '会把主题色、自定义颜色和配色风格恢复成默认。',
+      confirmLabel: '重置',
+      danger: true,
+      onConfirm: () => {
+        writeStr(ACCENT_SYSTEM_KEY, '')
+        writeStr(ACCENT_KEY, '')
+        writeCustomAccents([])
+        writeStr(SCHEME_KEY, 'vivid')
+        applyAppearance()
+        refreshSwatches()
+      },
+    })
+  })
+  body.querySelector<HTMLElement>('[data-scale-reset]')?.addEventListener('click', () => {
+    writeStr(TEXT_SCALE_KEY, '100')
+    applyAppearance()
+    syncThemePageState()
   })
   // 配色风格 / 字体：点行弹下拉
   body.querySelectorAll<HTMLElement>('[data-theme-menu]').forEach((b) => {
@@ -2327,15 +2569,17 @@ function bindTheme(): void {
       syncThemePageState()
     })
   })
-  // 滑块：拖动时实时生效，只改徽标文案（不重绘，避免滑块被打断）
+  // 滑块：拖动时实时生效，只改徽标文案与「重置」显隐（不重绘，避免滑块被打断）
   const slider = body.querySelector<HTMLInputElement>('[data-text-scale]')
   if (slider) {
     const badge = body.querySelector<HTMLElement>('#scale-badge')
+    const scaleReset = body.querySelector<HTMLElement>('[data-scale-reset]')
     slider.addEventListener('input', () => {
       const v = Math.max(85, Math.min(130, Math.round(Number(slider.value) || 100)))
       writeStr(TEXT_SCALE_KEY, String(v))
       applyAppearance()
       if (badge) badge.textContent = `${v}%`
+      if (scaleReset) scaleReset.hidden = !(readTextScaleMode() === 'custom' && v !== 100)
     })
   }
 }

@@ -2388,6 +2388,7 @@ body.lp-open { overflow: hidden; }
   text-align: left;
 }
 .menu-item:active { background: var(--bg-surface-alt); }
+.menu-item.is-danger { color: var(--danger); }
 .menu-item .check { margin-left: auto; width: 20px; height: 20px; color: var(--accent); flex-shrink: 0; }
 .menu-item .check svg { width: 100%; height: 100%; display: block; }
 /* 弹窗里复用设置面板的行：去掉分隔线与多余内边距 */
@@ -2516,23 +2517,37 @@ body.lp-open { overflow: hidden; }
   border: 1px solid var(--border-subtle);
   overflow: hidden;
 }
+/* 缩略图只固定底色与文字色，主色（--accent / --accent-soft）跟随当前主题色：
+   改了主题色，所有缩略图与预览一起变（旧实现写死蓝，缩略图和实际界面不是一个色） */
 .tt-screen.is-light {
   background: #FFFFFF;
   --bg-surface: #F0F4F9;
   --text-primary: #1F1F1F;
   --border-strong: rgba(31, 31, 31, 0.14);
-  --accent: #1A73E8;
-  --accent-soft: #D3E3FD;
 }
 .tt-screen.is-dark {
   background: #131314;
   --bg-surface: #1E1F20;
   --text-primary: #E3E3E3;
   --border-strong: rgba(255, 255, 255, 0.14);
-  --accent: #A8C7FA;
-  --accent-soft: rgba(168, 199, 250, 0.16);
 }
-.tt-screen.is-auto { background: linear-gradient(90deg, #FFFFFF 50%, #131314 50%); }
+/* 「自动」缩略图：浅色与深色两张完整小屏沿对角线拼在一起 */
+.tt-split {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.tt-split > .tt-screen {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  border: 0;
+}
+.tt-split > .tt-screen:first-child { clip-path: polygon(0 0, 70% 0, 30% 100%, 0 100%); }
+.tt-split > .tt-screen:last-child { clip-path: polygon(70% 0, 100% 0, 100% 100%, 30% 100%); }
 .tt-head { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; }
 .tt-title { width: 14px; height: 4px; border-radius: 2px; background: var(--text-primary); opacity: 0.7; }
 .tt-pill { width: 10px; height: 4px; border-radius: 2px; background: var(--border-strong); }
@@ -2789,6 +2804,40 @@ body.lp-open { overflow: hidden; }
   background: var(--bg-surface-high);
   color: var(--text-secondary);
 }
+/* 第一格「跟随系统」：底色是系统强调色（拿不到就默认主色），右下角挂吸管小徽标 */
+.swatch-eye {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 20px;
+  height: 20px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.swatch-eye svg { width: 100%; height: 100%; display: block; }
+/* 分组标题右侧的「重置」：只在偏离默认时出现 */
+.theme-group-title .theme-reset {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-high);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  transition: transform var(--dur-short) var(--ease-standard);
+}
+.theme-group-title .theme-reset[hidden] { display: none; }
+.theme-group-title .theme-reset:active { transform: scale(0.96); }
+.theme-group-title .theme-reset svg { width: 14px; height: 14px; flex-shrink: 0; }
 .theme-row-menu { gap: 10px; }
 .theme-row-icon {
   width: 34px;
@@ -2901,14 +2950,21 @@ body.lp-open { overflow: hidden; }
   from { opacity: 0.35; }
   to { opacity: 1; }
 }
-/* 自定义颜色面板：取色器 + Hex 输入 + 应用 */
+/* 自定义颜色面板：浅色 / 深色两个小屏预览 + 取色器 + Hex 输入 + 应用 */
 .custom-color {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 12px;
   padding: 0 16px 14px;
 }
 .custom-color[hidden] { display: none; }
+.cc-previews { display: flex; gap: 10px; }
+.cc-screen { width: 72px; height: 96px; flex-shrink: 0; }
+.cc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .custom-color input[type="color"] {
   width: 44px;
   min-height: 44px;

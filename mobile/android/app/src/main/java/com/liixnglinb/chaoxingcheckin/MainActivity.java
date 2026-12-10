@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SystemBarsPlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(KeepAlivePlugin.class);
+        registerPlugin(SystemAccentPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
