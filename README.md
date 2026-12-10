@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.1) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.1-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.2) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.2-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,21 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.21.2（2026-12-10，安装包瘦身 + 渲染开销优化）
+
+当前最新正式版，发布页：[v3.21.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.2)。
+
+- **安装包再小约 23%**：启动图标原来把 512px 原图原样复制到 5 个密度目录（包里 20 份全尺寸 PNG，约 1 MB），
+  现在按密度各给一份缩放好的；「关于」页图标也从 512px 换成 256px。本地 release 包实测 4,043,249 → 3,125,643 字节。
+- **「守护中」光环不再每帧重画**：原来直接动画 `box-shadow`，空闲时也一直在烧主线程；
+  改成合成器动画后，20 秒空闲的主线程任务从 1681ms 降到 81ms。
+- **滚动时底栏不做磨砂**：`backdrop-filter` 每滚一帧都要重采样底栏背后的内容，现在滚动期间关掉、停手 160ms 恢复，
+  静止观感不变。实测课程页滚动平均帧时间 32.8ms → 20.3~21.3ms。
+- 清掉历史构建留在包里的无用字体资源与临时文件；启动时不再请求不存在的 favicon。
+
 ### v3.21.1（2026-12-10，修「只有个别账号能连上 IM」）
 
-当前最新正式版，发布页：[v3.21.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.1)。
+发布页：[v3.21.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.1)。
 
 - **别的账号 IM 连不上（根因修复）**：换环信 token 与班级群接口以前用「登录时存下来的 UID」当环信用户名，
   但学习通下发的 `imAccount` 里另有 uid / username —— 两者不一致的账号会被环信直接拒
