@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.0) |
-| 🤖 安卓 | [**SuperstarCheckin-3.20.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.0-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.1) |
+| 🤖 安卓 | [**SuperstarCheckin-3.20.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.1-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,18 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.20.1（2026-12-10，通知左侧图标归位 + 主题切换全部带过渡）
+
+当前最新正式版，发布页：[v3.20.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.1)。
+
+- **守护通知左侧换成新版图标**：通知卡片改用自定义布局，左侧图标由 App 自己给（当前应用图标），不再用系统模板左侧那个「系统按包名缓存、覆盖安装后不刷新」的旧图标；右侧不再挂大图标。
+- **主题页缩略图重做**：放大到 58px，迷你屏改成「标题栏 + 状态卡 + 两个折线卡 + 底栏」，折线卡用 SVG 折线（主色 / 中性色各一条），不再是一堆纯色块。
+- **外观切换全部带过渡**：主题模式、纯黑、主题色、配色风格、底栏、选项卡动画、液态玻璃、字体、文本缩放都走 View Transition（不支持时短淡入）；以前只有切主题模式有过渡，其余都是硬跳。
+- **固定底栏不再磨砂**：通栏纯色底下没有内容可透，滚动时不必每帧重采样整条底栏。
+
 ### v3.20.0（2026-12-10，主题页对齐 FlClash：跟随系统取色 + 自定义色可编辑删除）
 
-当前最新正式版，发布页：[v3.20.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.0)。
+发布页：[v3.20.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.0)。
 
 - **主题色彩第一格「跟随系统」**：主色取系统强调色（Android 12+ 跟随壁纸的动态色），右下角带吸管小徽标；低版本回落默认主色。
 - **自定义色进色板**：用「＋」加进来的颜色会留在色板上，长按可编辑或删除（删除有二次确认；删掉的正好是当前主色就回落默认）。
