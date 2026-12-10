@@ -43,6 +43,17 @@ export interface UserInfo {
    */
   imEncryptedPassword?: string
   /**
+   * `msg.accountInfo.imAccount` 的键名列表（只含键名，不含任何值）。
+   * 不同账号下发的字段可能不一样，诊断日志里记一份键名，便于定位「为什么这个账号换不到 token」。
+   */
+  imAccountKeys?: string[]
+  /**
+   * `imAccount` 里可能存在的「环信用户名」候选（account / username / user / name / uid 等键）。
+   * 目前换 token 用的是登录 Cookie 里的 UID；如果某些账号的环信用户名不是 UID，
+   * 诊断里会看到「与 uid 不同」，据此再决定要不要改用这个值。
+   */
+  imAccountName?: string
+  /**
    * 学习通头像 URL。
    * ⚠️ 字段名**未实测**：`userLogin4Uname.do` 的 `msg` 里到底有没有头像、叫什么名字，
    * 代码层面无法确认；`getUserInfo` 按多候选键名兼容读取，取不到就不填。

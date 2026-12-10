@@ -648,6 +648,22 @@ function backfillAvatar(username: string, avatar?: string): void {
 }
 
 /**
+ * 记一条 imAccount 结构诊断（只含键名与长度，不含任何值）。
+ *
+ * 换 token 用的是登录 Cookie 里的 UID。不同账号下发的 imAccount 字段可能不一样，
+ * 万一某个账号的环信用户名不是 UID，光看「被拒」定位不了；键名 + 「账号字段是否与 uid 相同」
+ * 足够判断要不要改用 imAccount 里的账号字段。
+ */
+function recordImAccountDiag(st: ImAccountState, uid: number, info: any): void {
+  const keys: string[] = Array.isArray(info?.imAccountKeys) ? info.imAccountKeys : []
+  const name = typeof info?.imAccountName === 'string' ? info.imAccountName : ''
+  const account = name
+    ? `账号字段长度 ${name.length}（${name === String(uid) ? '与 uid 相同' : '与 uid 不同'}）`
+    : '没有账号字段'
+  recordDiag('im:account-info', `${st.name} imAccount 键名：${keys.join(',') || '（无）'}；${account}`)
+}
+
+/**
  * IM：环信直连，每个账号一条独立长连接（与桌面 src/index.ts 的接线一致）。
  *
  * 学习通 App 同一台设备只能登一个账号，但本应用要「一次登录多个账号都能签到」，
@@ -747,6 +763,7 @@ async function startIm(): Promise<void> {
         const pw = info.imEncryptedPassword || null
         if (pw) imPasswords.set(username, pw)
         backfillAvatar(username, (info as any).avatar)
+        recordImAccountDiag(st, meta.uid, info)
         return pw
       }
 

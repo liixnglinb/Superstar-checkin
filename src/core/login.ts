@@ -60,6 +60,23 @@ export function extractImEncryptedPassword(msg: any): string | undefined {
 }
 
 /**
+ * 取 `msg.accountInfo.imAccount` 的键名列表与可能的「环信用户名」候选（纯函数，可单元测试）。
+ *
+ * 换 token 现在用的是登录 Cookie 里的 UID。不同账号下发的 imAccount 字段可能不一样，
+ * 万一某些账号的环信用户名不是 UID（例如带前缀的 account 字段），只看得到「被拒」，
+ * 定位不了。诊断里记一份**键名**（不含任何值）+ 候选用户名是否与 UID 相同，就够判断了。
+ */
+export function extractImAccountInfo(msg: any): { keys: string[]; name?: string } {
+  const im = msg?.accountInfo?.imAccount
+  if (!im || typeof im !== 'object') return { keys: [] }
+  const keys = Object.keys(im)
+  const candidate = ['account', 'username', 'userName', 'user', 'name', 'uid', 'userId', 'id']
+    .map((k) => im[k])
+    .find((v) => (typeof v === 'string' && v.trim()) || typeof v === 'number')
+  return { keys, name: candidate === undefined ? undefined : String(candidate).trim() }
+}
+
+/**
  * 从 userLogin4Uname.do 的 msg 里取头像 URL（纯函数，可单元测试）。
  *
  * ⚠️ 字段名**未实测**：`getUserInfo` 以前只挑 5 个字段、`msg` 全量被丢弃，
@@ -140,12 +157,15 @@ export async function getUserInfo(cookie: string): Promise<UserInfo> {
   } catch {
     /* 诊断失败不影响登录 */
   }
+  const imAccount = extractImAccountInfo(msg)
   return {
     uid: msg.uid,
     name: msg.name,
     schoolname: msg.schoolname,
     phone: msg.phone,
     imEncryptedPassword: extractImEncryptedPassword(msg),
+    imAccountKeys: imAccount.keys,
+    imAccountName: imAccount.name,
     avatar: extractAvatarUrl(msg),
   }
 }

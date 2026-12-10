@@ -143,6 +143,81 @@ const HANDSHAKE_TIMEOUT_MS = 15000
  * - token 定时刷新：IM token 会过期，过期后静默重连会失败，这里周期性重新获取并重连；
  * - 断线自动重连（带退避），避免 onError 里只重连一次就放弃。
  */
+/**
+ * 环信 SDK 的「多实例」是假的：socket 存在模块级变量 `y` 和 `connection.prototype.sock` 上，
+ * 所有 connection 实例共享同一个 socket（2026-12-10 逐行核对 src/sdk/Easemob-chat-3.6.3.js）。
+ *
+ * 后果（GitHub 用户 FENG5643142 反馈，现象完全对得上）：
+ *  - `login()` 里 `if (!this.isOpened())` 读到的是**别人的** socket，只要另一个账号已经连上，
+ *    这个账号就跳过 `_login` —— 永远停在「已换到 token」，等不到 `onOpened`；
+ *  - 后一个账号 `_login` 会把原型上的 sock 顶掉；
+ *  - `close()` / `reconnect()` / `sendMSync()` 读到的都是别人的 socket，A 调 close 关掉的是 B；
+ *  - `_base64transform`（发 provision / 心跳 / 消息）直接用模块级 `y` 发送，会发到别人的连接上。
+ *
+ * 这里在 SDK 加载后打两个补丁（只打一次）：
+ *  1) `_login` 跑完立刻把 socket 落到实例自有属性，并删掉原型上那份；
+ *  2) `_base64transform` 改成用 conn 自己的 socket 发送（原来用模块级 `y`）。
+ * 另外原型上的可变容器（`_queues` / `_msgHash`）也是共享的，实例创建后各给一份。
+ */
+export function isolateConnectionSockets(): void {
+  const proto: any = (window as any)?.WebIM?.connection?.prototype
+  if (!proto || proto.__voyraSocketIsolated) return
+  const origLogin = proto._login
+  if (typeof origLogin !== 'function') return
+  const origTransform = proto._base64transform
+
+  proto._login = function (this: any, e: any, t: any) {
+    // 只有本次调用真的新建了 socket（原型上的值变了）才落到实例上：
+    // e 为假时原实现什么都不做，原型上若留着别人的 socket 不能当成自己的
+    const before = proto.sock
+    const result = origLogin.call(this, e, t)
+    const conn = t || this
+    const shared = proto.sock
+    if (shared && shared !== before && conn) {
+      try {
+        Object.defineProperty(conn, 'sock', {
+          value: shared,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        })
+      } catch {
+        conn.sock = shared
+      }
+      try {
+        delete proto.sock
+      } catch {
+        proto.sock = undefined
+      }
+    }
+    return result
+  }
+
+  if (typeof origTransform === 'function') {
+    proto._base64transform = function (
+      this: any,
+      payload: any,
+      conn: any,
+      onlyTransform?: any,
+      extra?: any,
+    ) {
+      // 第三个参数为真时原实现只做 base64 转换并返回，不发送
+      if (onlyTransform) return origTransform.call(this, payload, conn, true, extra)
+      const b64 = origTransform.call(this, payload, conn, true, extra)
+      const sock = conn && conn.sock
+      try {
+        if (!sock) throw new Error('当前连接还没有建立 socket')
+        sock.send(b64)
+      } catch (err: any) {
+        // 999 = SDK_RUNTIME_ERROR（与原实现一致），让上层按普通错误处理
+        conn?.onError?.({ type: 999, message: 'send message error', data: err })
+      }
+    }
+  }
+
+  proto.__voyraSocketIsolated = true
+}
+
 export class ImListener {
   private cookie = ''
   private uid = 0
@@ -173,7 +248,7 @@ export class ImListener {
    * 本监听器自己的连接实例。
    * 以前直接写在 `window.WebIM.conn` 上——多账号同时监听时后创建的会覆盖先创建的，
    * 先创建的监听器在 onError 里 `WebIM.conn.close()` 就会关掉别人的连接。
-   * SDK 内部不引用全局 `WebIM.conn`（已核对 vendor 源码），每个监听器持有自己的实例是安全的。
+   * 注意：实例分开**不等于**连接分开——SDK 把 socket 存在原型上，见 isolateConnectionSockets()。
    */
   private conn: any = null
   /** 最近一次诊断事件（界面展示「为什么没连上」用） */
@@ -290,6 +365,7 @@ export class ImListener {
 
   private setupWebIM() {
     const W: any = window as any
+    isolateConnectionSockets()
 
     W.WebIM.config = {
       xmppURL: EASEMOB.XMPP_URL,
@@ -325,6 +401,10 @@ export class ImListener {
       delivery: W.WebIM.config.delivery,
       isDebug: W.WebIM.config.isDebug,
     })
+    // 原型上的可变容器是共享的（_queues 漫游队列 / _msgHash 去重缓存）：
+    // 不各给一份的话，两个账号会互相 splice 对方的队列、把对方的 msgId 当成自己的去重
+    this.conn._queues = []
+    this.conn._msgHash = {}
     // 兼容旧调用方（个别 SDK 辅助函数会读全局 conn）；每个监听器仍然用 this.conn 操作自己的连接
     W.WebIM.conn = this.conn
 
