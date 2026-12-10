@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.0) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.0-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.1) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.1-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,19 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.21.1（2026-12-10，修「只有个别账号能连上 IM」）
+
+当前最新正式版，发布页：[v3.21.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.1)。
+
+- **别的账号 IM 连不上（根因修复）**：换环信 token 与班级群接口以前用「登录时存下来的 UID」当环信用户名，
+  但学习通下发的 `imAccount` 里另有 uid / username —— 两者不一致的账号会被环信直接拒
+  （HTTP 400 `invalid_grant / invalid password`，口令本身是对的）。所以只有「两个值恰好相同」的账号能连上。
+  现在统一用 `imAccount` 的 uid / username，取不到才回落旧值；安卓与 Windows 两端同时修正。
+- 实测：修复后换 token 成功、长连接建立、班级群枚举与漫游历史拉取恢复正常。
+
 ### v3.21.0（2026-12-10，流畅度优化：正式版 release 包 + 分包懒加载 + 冷启动先出缓存）
 
-当前最新正式版，发布页：[v3.21.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.0)。
+发布页：[v3.21.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.0)。
 
 - **安卓包正式改出 release 包**：以前发的是 debug 包（带 `debuggable`，系统会跳过深度优化）。现在开 R8 代码与资源压缩、
   关掉 debuggable，JS 也打开压缩。签名密钥不变，老版本可以直接覆盖安装，账号与签到记录不丢。
