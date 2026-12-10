@@ -3,6 +3,7 @@ import { logger } from '../utils/logger'
 import { EASEMOB } from '../constants'
 import type { ImMessage } from '../types'
 import { fetchEasemobToken } from '../providers/im-token'
+import { isImFailureDiagnostic, isSessionInvalidError } from '../utils/im-status'
 
 const { JSDOM } = jsdom
 
@@ -109,6 +110,7 @@ export interface ImDiagnostic {
     | 'no-password'
     | 'token-rejected'
     | 'token-error'
+    | 'session-invalid'
     | 'open-called'
     | 'opened'
     | 'closed'
@@ -253,6 +255,9 @@ export class ImListener {
   private conn: any = null
   /** 最近一次诊断事件（界面展示「为什么没连上」用） */
   private lastDiag: ImDiagnostic | null = null
+  /** 最近一次**失败类**诊断：过程信息（口令格式、已换到 token、已连接）不算失败，
+   *  界面展示失败原因只认它，否则握手超时后会显示成一句「IM 口令格式：hex，长度 32 字符……」 */
+  private lastFailureDiag: ImDiagnostic | null = null
   /** 连接状态回调（看门狗用） */
   onStatusChange: ((connected: boolean) => void) | null = null
   /** 诊断回调（界面 / 启动诊断日志用；只带原因，不带任何凭据） */
@@ -310,6 +315,7 @@ export class ImListener {
   private diag(code: ImDiagnostic['code'], message: string): void {
     const d: ImDiagnostic = { code, message, at: Date.now() }
     this.lastDiag = d
+    if (isImFailureDiagnostic(code)) this.lastFailureDiag = d
     try {
       this.onDiagnostic?.(d)
     } catch {
@@ -320,6 +326,11 @@ export class ImListener {
   /** 最近一次诊断事件；从未连接过时为 null */
   getLastDiagnostic(): ImDiagnostic | null {
     return this.lastDiag
+  }
+
+  /** 最近一次**失败类**诊断（过程信息不算）；界面展示失败原因只认它 */
+  getLastFailureDiagnostic(): ImDiagnostic | null {
+    return this.lastFailureDiag
   }
 
   /** 等握手结果：连上返回 true，超时返回 false（不抛错，供调用方决定怎么提示） */
@@ -415,6 +426,7 @@ export class ImListener {
         this.connected = true
         this.reconnectAttempt = 0
         this.reconnectFailCount = 0
+        this.lastFailureDiag = null
         this.clearPlatformDown()
         logger.success('IM 协议连接成功')
         this.diag('opened', '已连接')
@@ -599,8 +611,16 @@ export class ImListener {
       const fresh = (await this.refreshImPassword()) || null
       if (fresh) this.getImPassword = () => fresh
       return fresh
-    } catch {
-      return null
+    } catch (e: any) {
+      const message = String(e?.message || e || '')
+      if (!isSessionInvalidError(message)) return null // 超时 / 断网：这次没拿到，下次再试
+      // 学习通会话已死：不能吞成「这次没下发口令」——那样监听器会拿着死会话一直重试，
+      // 永远好不了。抛出带标记的错误，让引擎用已存密码重新登录后再重连。
+      this.diag('session-invalid', `学习通登录态已失效：${message}`)
+      const err: any = new Error(`学习通登录态已失效：${message}`)
+      err.sessionInvalid = true
+      err.retryAfterMs = TOKEN_REJECTED_RETRY_MS
+      throw err
     }
   }
 

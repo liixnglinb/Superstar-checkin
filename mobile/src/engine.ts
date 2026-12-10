@@ -22,6 +22,7 @@ import { writeFileSync } from './shims/fs'
 import { APP_VERSION } from './version'
 
 import { logger } from '../../src/utils/logger'
+import { isImFailureDiagnostic } from '../../src/utils/im-status'
 import { loadConfig, defaultConfig } from '../../src/providers/config'
 import { initStorage } from '../../src/providers/storage'
 import { AccountManager } from '../../src/providers/account-manager'
@@ -618,7 +619,7 @@ function refreshImState(): void {
       any = true
     } else if (st.state === 'connected') {
       st.state = 'failed'
-      st.reason = listener.getLastDiagnostic()?.message || '连接中断，正在重连'
+      st.reason = listener.getLastFailureDiagnostic()?.message || '连接中断，正在重连'
     }
   }
   imConnected = any
@@ -725,11 +726,14 @@ async function startIm(): Promise<void> {
       listener.onDiagnostic = (d) => {
         if (stale()) return
         recordDiag(`im:${d.code}`, `${st.name} ${d.message}`)
-        if (d.code !== 'opened' && d.code !== 'token-ok') {
-          st.reason = d.message
-          if (st.state !== 'connected') st.state = 'failed'
-          emit()
-        }
+        // 过程信息（口令格式 / 已换到 token / 已连接）不算失败：以前一律翻成 failed，
+        // 握手超时后失败原因会显示成一句「IM 口令格式：hex，长度 32 字符……」
+        if (!isImFailureDiagnostic(d.code)) return
+        st.reason = d.message
+        if (st.state !== 'connected') st.state = 'failed'
+        emit()
+        // 学习通登录态已死：自动用已存密码重登再重连（不靠用户点「重新连接」）
+        if (d.code === 'session-invalid') void recoverSession(username, st.name)
       }
       listener.onMessage(async (message: ImMessage) => {
         if (stale()) return
@@ -811,7 +815,7 @@ async function startIm(): Promise<void> {
           pushLog(`[${st.name}] IM 监听已启动（环信直连）`)
         } else {
           st.state = 'failed'
-          st.reason = listener.getLastDiagnostic()?.message || '握手超时：环信网关没有响应'
+          st.reason = listener.getLastFailureDiagnostic()?.message || '握手超时：环信网关没有响应'
           pushLog(`[${st.name}] IM 握手失败：${st.reason}`)
         }
       } catch (e: any) {
@@ -963,10 +967,50 @@ export async function scanClassGroups(): Promise<ClassGroup[]> {
   return classGroups
 }
 
-/** 手动重连 IM（「我的」页的「重新连接」用）：全部账号重新走一遍握手 */
-export async function reconnectIm(): Promise<void> {
+/** 停掉旧监听、重新起一遍（不刷新登录态） */
+async function restartListeners(): Promise<void> {
   stopListeners()
   await startIm()
+}
+
+/**
+ * 手动重连 IM（「我的」页的「重新连接」用）：先刷新登录态，再全部账号重新握手。
+ *
+ * 以前只是拿同一个会话再握手一次 —— 会话已经死了的话，怎么点「重新连接」都连不上。
+ */
+export async function reconnectIm(): Promise<void> {
+  try {
+    await refreshAllCookies()
+  } catch (e: any) {
+    pushLog(`刷新登录态失败（${e?.message || e}），仍按现有会话重连`)
+  }
+  await restartListeners()
+}
+
+/**
+ * 会话失效自动恢复：学习通说登录态已死时，用已保存的密码重新登录再重连 IM。
+ *
+ * 每个账号 10 分钟内只尝试一次 —— 学习通对密码登录有风控，高频重登反而可能把可用会话挤掉。
+ */
+const SESSION_RECOVERY_COOLDOWN_MS = 10 * 60 * 1000
+const sessionRecoveryAt = new Map<string, number>()
+
+async function recoverSession(username: string, name: string): Promise<void> {
+  const last = sessionRecoveryAt.get(username) || 0
+  if (Date.now() - last < SESSION_RECOVERY_COOLDOWN_MS) return
+  sessionRecoveryAt.set(username, Date.now())
+  pushLog(`[${name}] 学习通登录态已失效，正在用已保存的密码重新登录…`)
+  try {
+    await refreshAllCookies()
+  } catch (e: any) {
+    pushLog(`[${name}] 会话恢复失败（${e?.message || e}），请手动重新登录该账号`)
+  }
+  try {
+    await restartListeners()
+    pushLog(`[${name}] 已重新连接 IM`)
+  } catch (e: any) {
+    pushLog(`[${name}] 重新连接 IM 失败（${e?.message || e}）`)
+  }
 }
 
 /**

@@ -59,6 +59,7 @@ import {
 } from './keep-alive'
 import { SLOTS, WEEKDAYS } from '../../src/providers/timetable'
 import { wgs84ToGcj02 } from '../../src/utils/gcj'
+import { humanizeImError } from '../../src/utils/im-status'
 
 type Tab = MainTab
 
@@ -835,24 +836,12 @@ const ICON_STATUS_USER = ICON_USER_24
  * 把底层异常翻译成一句中文。
  * 认不出来的英文（fetch failed / ETIMEDOUT 之类）一律不往界面上放——
  * 用户看到的是「正在连接」或一句人话，而不是一串乱码。
+ *
+ * 2026-12-10 改用 src/utils/im-status.ts 的 humanizeImError：旧版把任何含 “token”
+ * 的报错都翻译成「登录态失效」，而环信换 token 被拒的报错本身就带 token，
+ * 于是 IM 口令问题被说成登录态失效，用户按提示重新登录也修不好。
  */
-function humanizeReason(raw: any): string {
-  const s = String(raw || '').trim()
-  if (!s) return ''
-  if (/timeout|ETIMEDOUT|ESOCKETTIMEDOUT|timed out/i.test(s)) return '连接超时，请点「重新连接」重试'
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|network|fetch failed|Failed to fetch|offline/i.test(s))
-    return '网络不通，请检查网络后重试'
-  if (/401|403|unauthor|token|登录态|cookie/i.test(s)) return '登录态失效，请重新登录该账号'
-  // IM 口令格式不对（non-hex 之类）：不把底层术语甩给用户
-  if (/口令|non-hex|hex/i.test(s)) return '签到推送通道暂时连不上，正在自动重试'
-  // 兜底：界面上不出现英文（用户看不懂），只保留中文部分
-  const zh = s
-    .replace(/[A-Za-z][A-Za-z0-9_.\-]*/g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s,，:：、]+|[\s,，:：、]+$/g, '')
-    .trim()
-  return zh.length >= 4 ? zh : '连接失败，请点「重新连接」重试'
-}
+const humanizeReason = humanizeImError
 
 function renderStatus(): void {
   const st = engine.getStatus().booted ? data.getStatus() : engine.getStatus()
