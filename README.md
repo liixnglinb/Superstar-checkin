@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.1) |
-| 🤖 安卓 | [**SuperstarCheckin-3.20.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.1-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.2) |
+| 🤖 安卓 | [**SuperstarCheckin-3.20.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.2-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,21 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.20.2（2026-12-10，删除账号修好 + 头像封面显示 + IM 重连修复）
+
+当前最新正式版，发布页：[v3.20.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.2)。
+
+- **删除账号点了没反应**：确认框被账号信息弹层整个挡住（两者遮罩同层级）。确认框现在一定盖在弹层之上。
+- **头像与课程封面不显示**：超星图片是 `http://` 地址，安卓默认拦明文流量。现在只给超星域名放行明文，取图时先试 https；账号信息弹层里的头像也会正常加载，老账号缺头像字段的启动时自动补写。
+- **通知不再出现两个图标**：左侧那个是系统按包名缓存的旧版应用图标，自定义布局又画了一个 —— 已回到系统模板，只留一个图标（系统缓存的旧图标需要卸载重装或清系统缓存后才会刷新）。
+- **「登录中…」只算实际登录用时**：课程同步与 IM 握手改到后台，不再把等待时间算进登录。
+- **IM 连不上修了一串**：已释放的监听器不再继续重连；同一账号不会再出现两条长连接互相挤下线；班级群扫描复用长连接的 token；token 被拒时自动重拉一次 IM 口令再试，界面直接显示环信给的真实拒绝原因。
+- **课程页排版**：课程卡片之间补上间距，不再贴在一起。
+- **主题页缩略图**：去掉左上角灰条与右上角绿点，卡片 / 折线卡 / 底栏不再重叠。
+
 ### v3.20.1（2026-12-10，通知左侧图标归位 + 主题切换全部带过渡）
 
-当前最新正式版，发布页：[v3.20.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.1)。
+发布页：[v3.20.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.1)。
 
 - **守护通知左侧换成新版图标**：通知卡片改用自定义布局，左侧图标由 App 自己给（当前应用图标），不再用系统模板左侧那个「系统按包名缓存、覆盖安装后不刷新」的旧图标；右侧不再挂大图标。
 - **主题页缩略图重做**：放大到 58px，迷你屏改成「标题栏 + 状态卡 + 两个折线卡 + 底栏」，折线卡用 SVG 折线（主色 / 中性色各一条），不再是一堆纯色块。
