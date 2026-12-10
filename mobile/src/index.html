@@ -8,6 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>学习通签到助手</title>
+  <!-- WebView 会自动请求 /favicon.ico，没有这个文件就是一次 404；用空 data URI 顶掉 -->
+  <link rel="icon" href="data:," />
   <script src="./theme-init.js"></script>
   <link rel="stylesheet" href="./styles.css" />
 </head>

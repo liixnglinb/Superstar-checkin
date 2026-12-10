@@ -83,9 +83,15 @@ function writeAtomic(file, data) {
 for (const f of ['index.html', 'styles.css', 'theme-init.js']) {
   writeAtomic(path.join(outdir, f), fs.readFileSync(path.join(root, 'src', f)))
 }
-// 桌面图标作启动占位（原生启动图由 cap add 生成的平台工程管理）
-const iconSrc = path.join(repoRoot, 'assets', 'app-icon.png')
-if (fs.existsSync(iconSrc)) fs.copyFileSync(iconSrc, path.join(outdir, 'icon.png'))
+// 「关于」页的应用图标：页面里显示 88px（xxxhdpi 约 264 物理像素），
+// 256px 足够清晰；以前塞的是 512px 原图（81 KB），白占安装包体积。
+const iconCandidates = [
+  path.join(repoRoot, 'assets', 'app-icon-256.png'),
+  path.join(repoRoot, 'assets', 'app-icon-192.png'),
+  path.join(repoRoot, 'assets', 'app-icon.png'),
+]
+const iconSrc = iconCandidates.find((p) => fs.existsSync(p))
+if (iconSrc) fs.copyFileSync(iconSrc, path.join(outdir, 'icon.png'))
 
 // 同一份依赖在仓库根与 mobile/ 下各装了一份（jsqr / yaml / crypto-js），
 // 两边都打进 bundle 等于白带一份。统一指到仓库根那一份（版本一致或只差补丁号）。
@@ -185,6 +191,39 @@ for (const f of fs.readdirSync(outdir)) {
   }
 }
 void keep
+
+// 字体资源同理：本次构建没产出的 fonts/* 一律删掉。
+// 现在的包根本不引用 KaTeX 字体，www/fonts 里那 60 个文件（约 1 MB）是历史构建留下的，
+// cap copy 会原样打进 APK —— 2026-12-10 实测本地 debug 包因此多背了 1 MB。
+const fontsDir = path.join(outdir, 'fonts')
+if (fs.existsSync(fontsDir)) {
+  const produced = new Set(Object.keys(meta.outputs).map((o) => path.basename(o)))
+  for (const f of fs.readdirSync(fontsDir)) {
+    if (produced.has(f)) continue
+    try {
+      fs.rmSync(path.join(fontsDir, f), { force: true })
+    } catch {
+      /* 删不掉只影响体积 */
+    }
+  }
+  if (!fs.readdirSync(fontsDir).length) {
+    try {
+      fs.rmSync(fontsDir, { recursive: true, force: true })
+    } catch {
+      /* 留着空目录不影响运行 */
+    }
+  }
+}
+// 并发测试留下的 *.tmp-<pid> 垃圾（writeAtomic 的临时文件）：cap copy 会一起打进 APK
+for (const f of fs.readdirSync(outdir)) {
+  if (/\.tmp-\d+$/.test(f)) {
+    try {
+      fs.rmSync(path.join(outdir, f), { force: true })
+    } catch {
+      /* 删不掉只影响体积 */
+    }
+  }
+}
 
 const entryBytes = fs.statSync(path.join(outdir, 'app.js')).size
 console.log(

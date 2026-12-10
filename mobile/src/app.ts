@@ -707,6 +707,26 @@ function bindKeyboardInset(): void {
   apply()
 }
 
+/**
+ * 滚动期间给 <html> 挂 is-scrolling：底栏的 backdrop-filter（磨砂）在滚动时关掉，
+ * 停手 160ms 后恢复，静止观感不变。磨砂每滚一帧都要重采样底栏背后的内容，
+ * 实测课程页滚动帧时间平均 32.8ms → 24.3ms（见 styles.css 的 html.is-scrolling）。
+ */
+let scrollIdleTimer: number | null = null
+function bindScrollBlurSuspension(): void {
+  const onScroll = (): void => {
+    document.documentElement.classList.add('is-scrolling')
+    if (scrollIdleTimer !== null) window.clearTimeout(scrollIdleTimer)
+    scrollIdleTimer = window.setTimeout(() => {
+      document.documentElement.classList.remove('is-scrolling')
+      scrollIdleTimer = null
+    }, 160)
+  }
+  // 主滚动容器是 #appMain；再挂一个 window 兜底（个别页面滚的是文档本身）
+  byId('appMain')?.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('scroll', onScroll, { passive: true })
+}
+
 function esc(s: string): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 }
@@ -4079,6 +4099,7 @@ async function boot(): Promise<void> {
   }
   bindShell()
   bindKeyboardInset()
+  bindScrollBlurSuspension()
   engine.onEngineChange(() => scheduleRender())
   // 日志只在设置页的诊断面板里显示：那里才局部刷新，不触发整页重绘
   // （2026-12-10：以前每写一行日志就整页 innerHTML 重建 + 重绑事件，滑动时手感是断的）

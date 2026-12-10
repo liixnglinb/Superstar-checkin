@@ -103,15 +103,17 @@ jobs:
         working-directory: mobile
         run: node scripts/set-android-version.mjs
 
+      # 图标按密度各给一份（48dp 启动图标 / 108dp 自适应图层），不再把 512px 原图
+      # 复制到 5 个密度目录 —— 那样包里有 20 份全尺寸 PNG，白占约 1 MB。
       - name: 写入应用图标（四层：旧版 / 圆形 / 自适应前景 / 自适应背景）
         working-directory: mobile
         run: |
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p android/app/src/main/res/mipmap-$d
-            cp ../assets/android-icon.png            android/app/src/main/res/mipmap-$d/ic_launcher.png
-            cp ../assets/android-icon-round.png      android/app/src/main/res/mipmap-$d/ic_launcher_round.png
-            cp ../assets/android-icon-foreground.png android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png
-            cp ../assets/android-icon-background.png android/app/src/main/res/mipmap-$d/ic_launcher_background.png
+            cp ../assets/android-icons/$d/ic_launcher.png            android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cp ../assets/android-icons/$d/ic_launcher_round.png      android/app/src/main/res/mipmap-$d/ic_launcher_round.png
+            cp ../assets/android-icons/$d/ic_launcher_foreground.png android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png
+            cp ../assets/android-icons/$d/ic_launcher_background.png android/app/src/main/res/mipmap-$d/ic_launcher_background.png
           done
           # Android 8.0+ 走自适应图标：Capacitor 生成的 v26 XML 指向 @color/ic_launcher_background
           # （白色）与默认前景，必须一起覆盖，否则新系统桌面显示的还是默认图标。
