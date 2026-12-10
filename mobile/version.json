@@ -1,1 +1,1 @@
-{"_comment": "Android versionCode：每次发版 +1，只能涨不能降（否则覆盖安装被系统拒绝）。versionName 从 mobile/src/version.ts 的 APP_VERSION 取。set-android-version.mjs 在 CI 里把它写进 android/app/build.gradle。", "versionCode": 33}
+{"_comment": "Android versionCode：每次发版 +1，只能涨不能降（否则覆盖安装被系统拒绝）。versionName 从 mobile/src/version.ts 的 APP_VERSION 取。set-android-version.mjs 在 CI 里把它写进 android/app/build.gradle。", "versionCode": 34}

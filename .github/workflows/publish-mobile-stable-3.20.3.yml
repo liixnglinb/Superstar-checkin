@@ -1,0 +1,65 @@
+name: Publish Mobile Assets to v3.20.3
+
+# 把 v3.20.3 正式版的安卓 APK 挂到 Release v3.20.3 上。
+# 触发方式：Actions 页手动触发（Release 由 build-release.yml 打 v3.20.3 标签后创建）。
+# 前置条件：1) 正式版 v3.20.3 已存在；2) build-android.yml 在 main 上有成功的 run。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-android-stable:
+    name: 发布安卓包到正式版 v3.20.3
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 确认正式版 v3.20.3 已存在且是正式版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v3.20.3 --repo liixnglinb/Superstar-checkin --json tagName,isPrerelease,isDraft --jq '{tag: .tagName, prerelease: .isPrerelease, draft: .isDraft}'
+          test "$(gh release view v3.20.3 --repo liixnglinb/Superstar-checkin --json isPrerelease --jq .isPrerelease)" = "false" || {
+            echo "::error::v3.20.3 是预发布或草稿，拒绝挂正式版资产"
+            exit 1
+          }
+
+      - name: 取最新成功的 Android 构建并下载产物
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ANDROID_RUN=$(gh run list --workflow build-android.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "Android run: $ANDROID_RUN"
+          test -n "$ANDROID_RUN" && test "$ANDROID_RUN" != "null" || { echo "::error::main 上没有成功的 Android 构建"; exit 1; }
+          mkdir -p dist-mobile/android
+          gh run download "$ANDROID_RUN" --repo liixnglinb/Superstar-checkin --name SuperstarCheckin-3.20.3-stable-android --dir dist-mobile/android
+          ls -lh dist-mobile/android/
+          test -f dist-mobile/android/SuperstarCheckin-3.20.3-stable-android.apk || {
+            echo "::error::最新 Android 构建里没有 3.20.3 的 APK（可能取到了旧构建）"
+            exit 1
+          }
+
+      - name: 核对 APK 内 build-meta 版本
+        run: |
+          APK=dist-mobile/android/SuperstarCheckin-3.20.3-stable-android.apk
+          META_PATH=$(unzip -l "$APK" | awk '{print $4}' | grep 'build-meta.json' | head -1)
+          test -n "$META_PATH" || { echo "::error::APK 里找不到 build-meta.json"; exit 1; }
+          echo "build-meta 路径：$META_PATH"
+          unzip -p "$APK" "$META_PATH"
+          unzip -p "$APK" "$META_PATH" | grep -q '"version": "3.20.3"' \
+            || { echo "::error::APK 内 build-meta 版本不是 3.20.3"; exit 1; }
+          echo "--- SHA-256 ---"
+          sha256sum "$APK"
+
+      - name: 上传到正式版 v3.20.3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v3.20.3 dist-mobile/android/SuperstarCheckin-3.20.3-stable-android.apk --repo liixnglinb/Superstar-checkin --clobber
+          echo "--- v3.20.3 资产清单 ---"
+          gh release view v3.20.3 --repo liixnglinb/Superstar-checkin --json assets --jq '.assets[] | "\(.name)  \(.size) bytes"'

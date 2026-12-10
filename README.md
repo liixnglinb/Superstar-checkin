@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.2) |
-| 🤖 安卓 | [**SuperstarCheckin-3.20.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.2-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.3) |
+| 🤖 安卓 | [**SuperstarCheckin-3.20.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.3-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,20 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.20.3（2026-12-10，修多账号 IM 全员连不上）
+
+当前最新正式版，发布页：[v3.20.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.3)。
+
+- **多账号 IM 连不上（根因修复）**：环信 SDK 把 WebSocket 存在模块级变量和 `connection.prototype.sock`（原型属性）上，
+  所有连接实例共享同一个 socket —— 只要一个账号连上，另一个账号的 `login()` 读到别人的 socket 就直接跳过建连，
+  永远停在「已换到 token」等不到连接成功；`close()` 也会关掉别人的连接，消息会发到别人的 socket 上。
+  现在每个账号各拿各的 socket、互不干扰（`_queues` / `_msgHash` 这些原型上的共享容器也各给一份）。
+- **诊断增强**：换 token 被拒时，诊断日志里会记 `imAccount` 的键名与「账号字段是否与 uid 相同」（不含任何值），
+  万一是「环信用户名不是 UID」导致的，一眼就能看出来。
+
 ### v3.20.2（2026-12-10，删除账号修好 + 头像封面显示 + IM 重连修复）
 
-当前最新正式版，发布页：[v3.20.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.2)。
+发布页：[v3.20.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.2)。
 
 - **删除账号点了没反应**：确认框被账号信息弹层整个挡住（两者遮罩同层级）。确认框现在一定盖在弹层之上。
 - **头像与课程封面不显示**：超星图片是 `http://` 地址，安卓默认拦明文流量。现在只给超星域名放行明文，取图时先试 https；账号信息弹层里的头像也会正常加载，老账号缺头像字段的启动时自动补写。
