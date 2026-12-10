@@ -6,14 +6,11 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.IBinder;
+import android.widget.RemoteViews;
 
 import androidx.core.app.NotificationCompat;
-import androidx.core.content.res.ResourcesCompat;
 
 /**
  * 后台保活前台服务。
@@ -95,39 +92,18 @@ public class KeepAliveService extends Service {
                     : android.app.PendingIntent.getActivity(context, 0, launch, flags)
             );
 
-        // 大图标由 App 自己给：部分 ROM 通知卡片左侧显示的是系统按包名缓存的应用图标，
-        // 覆盖安装后那个缓存不会刷新（换版本号、换通知 ID、换频道都试过），
-        // 通知里就会一直是旧版图标。显式带一张当前图标，保证通知里出现的是新版。
-        Bitmap large = appIconBitmap(context);
-        if (large != null) {
-            builder.setLargeIcon(large);
+        // 自定义布局：卡片左侧的图标由 App 自己给（当前应用图标）。
+        // 系统模板左侧放的是系统按包名缓存的应用图标，覆盖安装后那个缓存不刷新
+        // （换版本号、换通知 ID、换频道都试过），通知里就一直显示旧版图标。
+        try {
+            builder.setCustomContentView(
+                new RemoteViews(context.getPackageName(), R.layout.notification_guard));
+            builder.setCustomBigContentView(
+                new RemoteViews(context.getPackageName(), R.layout.notification_guard_big));
+        } catch (Exception e) {
+            // 布局资源异常时退回系统模板：保活服务不能因为通知样式起不来
         }
         return builder.build();
-    }
-
-    /**
-     * 把当前应用图标画成位图。
-     *
-     * 不能直接 BitmapFactory.decodeResource(R.mipmap.ic_launcher)：Android 8.0+ 上这个资源
-     * 指向的是自适应图标 XML，decodeResource 只认位图文件，会静默返回 null（大图标等于没设）。
-     */
-    private static Bitmap appIconBitmap(Context context) {
-        try {
-            Drawable icon = ResourcesCompat.getDrawable(
-                context.getResources(), R.mipmap.ic_launcher, context.getTheme());
-            if (icon == null) return null;
-            int w = icon.getIntrinsicWidth();
-            int h = icon.getIntrinsicHeight();
-            if (w <= 0 || h <= 0) return null;
-            Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            icon.setBounds(0, 0, w, h);
-            icon.draw(canvas);
-            return bitmap;
-        } catch (Exception e) {
-            // 画不出来就退回只用小图标，不能让保活服务起不来
-            return null;
-        }
     }
 
     /** PendingIntent 的 FLAG 常量（兼容旧 SDK，避免直接引高版本常量） */

@@ -2548,27 +2548,6 @@ body.lp-open { overflow: hidden; }
 }
 .tt-split > .tt-screen:first-child { clip-path: polygon(0 0, 70% 0, 30% 100%, 0 100%); }
 .tt-split > .tt-screen:last-child { clip-path: polygon(70% 0, 100% 0, 100% 100%, 30% 100%); }
-.tt-head { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; }
-.tt-title { width: 14px; height: 4px; border-radius: 2px; background: var(--text-primary); opacity: 0.7; }
-.tt-pill { width: 10px; height: 4px; border-radius: 2px; background: var(--border-strong); }
-.tt-card {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  margin-bottom: 4px;
-}
-.tt-icon { width: 8px; height: 8px; border-radius: 3px; background: var(--accent-soft); flex-shrink: 0; }
-.tt-lines { display: flex; flex-direction: column; gap: 2px; flex: 1; }
-.tt-lines b { height: 2.5px; border-radius: 2px; background: var(--border-strong); }
-.tt-lines b.is-short { width: 60%; }
-.tt-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-bottom: 4px; }
-.tt-tiles i { height: 12px; border-radius: 5px; background: var(--bg-surface); }
-.tt-tiles i.is-primary { background: var(--accent); }
-.tt-rows { display: flex; flex-direction: column; gap: 2px; }
-.tt-rows i { height: 4px; border-radius: 2px; background: var(--bg-surface); }
 .tt-nav {
   position: absolute;
   left: 5px;
@@ -3007,6 +2986,11 @@ body.lp-open { overflow: hidden; }
 [data-theme="dark"][data-black="pure"] .modal-card textarea { background: #000000; }
 
 /* —— 7) 液态玻璃：底栏的磨砂强度（无 / 标准 / 极致） —— */
+/* 固定底栏是通栏纯色，底下没有内容可透：关掉磨砂，滚动时不必每帧重采样整条底栏 */
+[data-nav="docked"] .bottom-nav {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 [data-glass="none"] .bottom-nav {
   background: var(--bg-surface);
   backdrop-filter: none;
@@ -3144,14 +3128,14 @@ body.lp-open { overflow: hidden; }
 .acct-chip-del svg { width: 12px; height: 12px; }
 
 /* —— 主题页缩略图重做：小手机（标题栏 + 卡片 + 双入口 + 底栏） —— */
-.theme-thumb { width: 46px; height: 46px; }
+.theme-thumb { width: 58px; height: 58px; }
 .tt-screen {
   position: relative;
   display: block;
   width: 100%;
   height: 100%;
   padding: 5px 5px 0;
-  border-radius: 11px;
+  border-radius: 13px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
@@ -3163,7 +3147,7 @@ body.lp-open { overflow: hidden; }
   justify-content: space-between;
   margin-bottom: 4px;
 }
-.tt-title { width: 14px; height: 4px; border-radius: 2px; background: var(--text-primary); opacity: 0.75; }
+.tt-title { width: 17px; height: 4px; border-radius: 2px; background: var(--text-primary); opacity: 0.75; }
 .tt-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--emerald); }
 .tt-card {
   display: flex;
@@ -3172,17 +3156,24 @@ body.lp-open { overflow: hidden; }
   padding: 4px;
   border-radius: 7px;
   background: var(--bg-surface);
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 .tt-avatar { width: 9px; height: 9px; border-radius: 50%; background: var(--accent-soft); flex-shrink: 0; }
 .tt-lines { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .tt-lines b { height: 2.5px; border-radius: 2px; background: var(--border-strong); }
-.tt-lines b.is-short { width: 60%; }
-.tt-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-bottom: 4px; }
-.tt-tiles i { height: 11px; border-radius: 5px; background: var(--bg-surface); }
-.tt-tiles i.is-primary { background: var(--accent); }
-.tt-rows { display: flex; flex-direction: column; gap: 2px; }
-.tt-rows i { height: 4px; border-radius: 2px; background: var(--bg-surface); }
+.tt-lines b.is-short { width: 58%; }
+/* 两个折线卡：让缩略图看起来像真实界面，而不是几个色块 */
+.tt-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.tt-chart {
+  display: block;
+  height: 12px;
+  padding: 2px 2px 1px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--accent);
+}
+.tt-chart.is-alt { color: var(--border-strong); }
+.tt-chart svg { display: block; width: 100%; height: 100%; }
 .tt-nav {
   position: absolute;
   left: 4px;

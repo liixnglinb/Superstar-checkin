@@ -1309,6 +1309,9 @@ const ICON_EYEDROPPER_16 =
 /** 撤销箭头：分组标题右侧的「重置」 */
 const ICON_RESET_16 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4h4"/></svg>'
+/** 缩略图里折线卡的小折线（颜色跟着 currentColor 走） */
+const ICON_SPARK =
+  '<svg viewBox="0 0 24 9" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7 L6 4 L11 6 L16 2 L23 5"/></svg>'
 /** 设置页「主题」行副标题：当前主题模式 */
 function themeLabel(): string {
   const m = readThemeMode()
@@ -1711,11 +1714,13 @@ function renderPopupMenu(): void {
       confirmLabel: '删除',
       danger: true,
       onConfirm: () => {
-        writeCustomAccents(readCustomAccents().filter((c) => c !== hex))
-        // 删掉的正好是当前主色：回落默认主色
-        if (!readAccentSystem() && readAccent().toUpperCase() === hex) writeStr(ACCENT_KEY, '')
-        applyAppearance()
-        refreshSwatches()
+        withThemeTransition(() => {
+          writeCustomAccents(readCustomAccents().filter((c) => c !== hex))
+          // 删掉的正好是当前主色：回落默认主色
+          if (!readAccentSystem() && readAccent().toUpperCase() === hex) writeStr(ACCENT_KEY, '')
+          applyAppearance()
+          refreshSwatches()
+        })
       },
     })
   })
@@ -1723,11 +1728,13 @@ function renderPopupMenu(): void {
   menu.querySelectorAll<HTMLElement>('[data-menu-pick]').forEach((b) =>
     b.addEventListener('click', () => {
       const [kind, value] = (b.getAttribute('data-menu-pick') || '').split(':')
-      if (kind === 'scheme') writeStr(SCHEME_KEY, value)
-      else if (kind === 'font') writeStr(FONT_KEY, value)
-      applyAppearance()
       closePopupMenu()
-      if (themeOpen) syncThemePageState()
+      withThemeTransition(() => {
+        if (kind === 'scheme') writeStr(SCHEME_KEY, value)
+        else if (kind === 'font') writeStr(FONT_KEY, value)
+        applyAppearance()
+        if (themeOpen) syncThemePageState()
+      })
     }),
   )
 }
@@ -2119,8 +2126,7 @@ function miniScreenHtml(
   <span class="tt-screen"${attr('mode', opts.mode)}${attr('black', opts.black)}${attr('nav', opts.nav)}${attr('anim', opts.anim)}${attr('glass', opts.glass)}>
     <span class="tt-head"><i class="tt-title"></i><i class="tt-dot"></i></span>
     <span class="tt-card"><i class="tt-avatar"></i><i class="tt-lines"><b></b><b class="is-short"></b></i></span>
-    <span class="tt-tiles"><i></i><i class="is-primary"></i></span>
-    <span class="tt-rows"><i></i><i></i></span>
+    <span class="tt-charts"><i class="tt-chart">${ICON_SPARK}</i><i class="tt-chart is-alt">${ICON_SPARK}</i></span>
     <span class="tt-nav"><i class="is-active"></i><i></i><i></i></span>
   </span>`
 }
@@ -2154,18 +2160,22 @@ function bindSwatches(body: HTMLElement): void {
         return
       }
       hapticLight()
-      writeStr(ACCENT_SYSTEM_KEY, '')
-      writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
-      applyAppearance()
-      syncThemePageState()
+      withThemeTransition(() => {
+        writeStr(ACCENT_SYSTEM_KEY, '')
+        writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
+        applyAppearance()
+        syncThemePageState()
+      })
     })
   })
   // 第一格「跟随系统」：主色取系统强调色（Android 12+ 才有；拿不到就回落默认色）
   body.querySelector<HTMLElement>('[data-accent-system]')?.addEventListener('click', () => {
     hapticLight()
-    writeStr(ACCENT_SYSTEM_KEY, '1')
-    applyAppearance()
-    syncThemePageState()
+    withThemeTransition(() => {
+      writeStr(ACCENT_SYSTEM_KEY, '1')
+      applyAppearance()
+      syncThemePageState()
+    })
     // 缓存可能还是空的：拉一次真值再刷新
     void fetchSystemAccent().then((hex) => {
       if (!hex) return
@@ -2419,18 +2429,12 @@ function syncThemePageState(): void {
 }
 
 /**
- * 在主题页里切主题：优先走原生 View Transition（跨帧淡入），
- * 不支持时给「壳层 + 当前打开的设置页」一起加一次短淡入（.is-theme-out 只加在壳层上，盖不住设置页）。
- * 主题页里切主题不需要重建底层页面（颜色全靠 CSS 变量），标记为脏即可。
+ * 外观变化统一走过渡：优先原生 View Transition（整屏交叉淡入），
+ * 不支持时给「壳层 + 当前打开的设置页」一起加一次短淡入。
+ * 主题模式、纯黑、主题色、配色风格、底栏、动画、玻璃、字体都走这里——以前只有切主题模式有过渡，
+ * 其余都是硬跳。
  */
-function switchThemeSmooth(mode: ThemeMode): void {
-  const apply = (): void => {
-    applyTheme(mode)
-    syncThemePageState()
-    dirtyTabs.checkin = true
-    dirtyTabs.courses = true
-    dirtyTabs.mine = true
-  }
+function withThemeTransition(apply: () => void): void {
   const doc = document as any
   if (typeof doc.startViewTransition === 'function') {
     doc.startViewTransition(apply)
@@ -2445,6 +2449,19 @@ function switchThemeSmooth(mode: ThemeMode): void {
   window.setTimeout(() => targets.forEach((el) => el.classList.remove('is-theme-fade')), 240)
 }
 
+/**
+ * 在主题页里切主题模式。主题页里不需要重建底层页面（颜色全靠 CSS 变量），标记为脏即可。
+ */
+function switchThemeSmooth(mode: ThemeMode): void {
+  withThemeTransition(() => {
+    applyTheme(mode)
+    syncThemePageState()
+    dirtyTabs.checkin = true
+    dirtyTabs.courses = true
+    dirtyTabs.mine = true
+  })
+}
+
 function bindTheme(): void {
   const body = byId('themeBody')
   if (!body) return
@@ -2456,22 +2473,22 @@ function bindTheme(): void {
         // 切主题走过渡动画；主题页里不重建底层页面
         switchThemeSmooth(value as ThemeMode)
         return
-      } else if (kind === 'nav') {
-        writeNavStyle(value as NavStyle)
-        applyAppearance()
-      } else if (kind === 'anim') {
-        writeTabAnim(value as TabAnim)
-        applyAppearance()
-      } else if (kind === 'black') {
-        writeStr(BLACK_KEY, value)
+      }
+      withThemeTransition(() => {
+        if (kind === 'nav') {
+          writeNavStyle(value as NavStyle)
+        } else if (kind === 'anim') {
+          writeTabAnim(value as TabAnim)
+        } else if (kind === 'black') {
+          writeStr(BLACK_KEY, value)
+        } else if (kind === 'glass') {
+          writeStr(GLASS_KEY, value)
+        }
         applyAppearance()
         // 纯黑要连系统状态栏 / 导航栏一起刷成 #000000
-        syncSystemBars()
-      } else if (kind === 'glass') {
-        writeStr(GLASS_KEY, value)
-        applyAppearance()
-      }
-      syncThemePageState()
+        if (kind === 'black') syncSystemBars()
+        syncThemePageState()
+      })
     })
   })
   // 主题色彩：色板（跟随系统 / 色圆 / 长按 / 「＋」）统一在 bindSwatches 里绑
@@ -2510,12 +2527,14 @@ function bindTheme(): void {
     } else if (!list.includes(v) && !ACCENT_PRESETS.some((p) => p.hex.toUpperCase() === v)) {
       list.push(v)
     }
-    writeCustomAccents(list)
-    writeStr(ACCENT_SYSTEM_KEY, '')
-    writeStr(ACCENT_KEY, v)
-    applyAppearance()
-    // 色板要跟着多一个 / 少一个色：只重画色板这一块
-    refreshSwatches()
+    withThemeTransition(() => {
+      writeCustomAccents(list)
+      writeStr(ACCENT_SYSTEM_KEY, '')
+      writeStr(ACCENT_KEY, v)
+      applyAppearance()
+      // 色板要跟着多一个 / 少一个色：只重画色板这一块
+      refreshSwatches()
+    })
     if (customPanel) customPanel.hidden = true
   }
   picker?.addEventListener('input', () => {
@@ -2539,19 +2558,23 @@ function bindTheme(): void {
       confirmLabel: '重置',
       danger: true,
       onConfirm: () => {
-        writeStr(ACCENT_SYSTEM_KEY, '')
-        writeStr(ACCENT_KEY, '')
-        writeCustomAccents([])
-        writeStr(SCHEME_KEY, 'vivid')
-        applyAppearance()
-        refreshSwatches()
+        withThemeTransition(() => {
+          writeStr(ACCENT_SYSTEM_KEY, '')
+          writeStr(ACCENT_KEY, '')
+          writeCustomAccents([])
+          writeStr(SCHEME_KEY, 'vivid')
+          applyAppearance()
+          refreshSwatches()
+        })
       },
     })
   })
   body.querySelector<HTMLElement>('[data-scale-reset]')?.addEventListener('click', () => {
-    writeStr(TEXT_SCALE_KEY, '100')
-    applyAppearance()
-    syncThemePageState()
+    withThemeTransition(() => {
+      writeStr(TEXT_SCALE_KEY, '100')
+      applyAppearance()
+      syncThemePageState()
+    })
   })
   // 配色风格 / 字体：点行弹下拉
   body.querySelectorAll<HTMLElement>('[data-theme-menu]').forEach((b) => {
@@ -2564,9 +2587,11 @@ function bindTheme(): void {
   body.querySelectorAll<HTMLElement>('[data-scale-mode]').forEach((b) => {
     b.addEventListener('click', () => {
       hapticLight()
-      writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
-      applyAppearance()
-      syncThemePageState()
+      withThemeTransition(() => {
+        writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
+        applyAppearance()
+        syncThemePageState()
+      })
     })
   })
   // 滑块：拖动时实时生效，只改徽标文案与「重置」显隐（不重绘，避免滑块被打断）
