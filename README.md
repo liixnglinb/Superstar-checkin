@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.3) |
-| 🤖 安卓 | [**SuperstarCheckin-3.20.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.3-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.4) |
+| 🤖 安卓 | [**SuperstarCheckin-3.20.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.4-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,19 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.20.4（2026-12-10，IM 报错说真话 + 登录态失效自动恢复）
+
+当前最新正式版，发布页：[v3.20.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.4)。
+
+- **界面不再误报「登录态失效」**：以前只要报错里带 “token” 就说登录态失效，而环信拒绝 IM 口令的报错本身就带 token ——
+  于是 IM 口令问题被说成登录态失效，按提示重新登录也修不好。现在分开说：环信拒绝口令 / 换凭证失败 / 真正的登录态失效。
+- **登录态真的失效时自动恢复**：学习通会话死了会自动用已保存的密码重新登录再重连（每个账号 10 分钟内只试一次，避免触发风控）；
+  「重新连接」按钮也会先刷新登录态再握手，不再拿死会话空转。
+- **失败原因不再被过程信息覆盖**：握手超时后显示的就是握手超时，不会再冒出「IM 口令格式：hex，长度 32 字符……」。
+
 ### v3.20.3（2026-12-10，修多账号 IM 全员连不上）
 
-当前最新正式版，发布页：[v3.20.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.3)。
+发布页：[v3.20.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.3)。
 
 - **多账号 IM 连不上（根因修复）**：环信 SDK 把 WebSocket 存在模块级变量和 `connection.prototype.sock`（原型属性）上，
   所有连接实例共享同一个 socket —— 只要一个账号连上，另一个账号的 `login()` 读到别人的 socket 就直接跳过建连，
