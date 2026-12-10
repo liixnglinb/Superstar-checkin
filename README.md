@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.4) |
-| 🤖 安卓 | [**SuperstarCheckin-3.19.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.19.4-stable-android.apk) | debug 包，可直接安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.0) |
+| 🤖 安卓 | [**SuperstarCheckin-3.20.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.20.0-stable-android.apk) | debug 包，可直接安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -411,9 +411,21 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.20.0（2026-12-10，主题页对齐 FlClash：跟随系统取色 + 自定义色可编辑删除）
+
+当前最新正式版，发布页：[v3.20.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.20.0)。
+
+- **主题色彩第一格「跟随系统」**：主色取系统强调色（Android 12+ 跟随壁纸的动态色），右下角带吸管小徽标；低版本回落默认主色。
+- **自定义色进色板**：用「＋」加进来的颜色会留在色板上，长按可编辑或删除（删除有二次确认；删掉的正好是当前主色就回落默认）。
+- **「重置」按钮**：主题色彩与文本缩放两组在偏离默认时出现重置按钮，点开二次确认后恢复默认（主题色彩会连配色风格一起恢复）。
+- **缩略图跟随主题色**：所有选项的缩略图和顶部预览都用当前主题色渲染。以前浅色 / 深色缩略图写死蓝色，改主题色时缩略图和实际界面不是一个色。
+- **「自动」缩略图**：改成浅色 + 深色两张完整小屏沿对角线拼。
+- **自定义取色面板**：加了浅色 / 深色两个小屏预览。
+- **液态玻璃缩略图**：统一用悬浮底栏（固定底栏是纯色，看不出玻璃）。
+
 ### v3.19.4（2026-12-10，守护通知自带新版图标）
 
-当前最新正式版，发布页：[v3.19.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.4)。
+发布页：[v3.19.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.19.4)。
 
 - **守护通知自带新版图标**：常驻的「正在守护签到」通知现在由 App 自己带一张当前应用图标（蓝色书本 + 对勾）作为大图标，不再依赖系统去取应用图标。部分手机系统会按包名缓存旧版图标、覆盖安装后不刷新（换版本号、换通知 ID、换通知频道都试过），通知里就会一直显示旧图标；现在通知里一定会出现新版图标。
 - **装过旧版的话请卸载后重装**：系统缓存的旧图标只有干净安装才会清掉，重装后通知左侧的图标也会变成新版。

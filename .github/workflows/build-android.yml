@@ -1,7 +1,7 @@
 # Android debug APK（workflow_dispatch 手动触发）
 #
 # 正式版 v3.15.1 起：本工作流打出的 APK 直接挂到正式版 Release 上
-# （见 publish-mobile-stable-3.19.4.yml），文件名用 -stable- 后缀。
+# （见 publish-mobile-stable-3.20.0.yml），文件名用 -stable- 后缀。
 # Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。
 #
 # 包名与桌面端 appId 保持一致：com.liixnglinb.chaoxingcheckin
@@ -166,13 +166,13 @@ jobs:
           test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
           ls -la "$APK"
           unzip -l "$APK" | head -30
-          cp "$APK" SuperstarCheckin-3.19.4-stable-android.apk
+          cp "$APK" SuperstarCheckin-3.20.0-stable-android.apk
           # D5：版本号必须是对的（否则覆盖安装被系统拒绝）
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
           test -n "$AAPT2" || { echo "::error::找不到 aapt2"; exit 1; }
           EXPECT_CODE=$(node -p "require('./version.json').versionCode")
-          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='$EXPECT_CODE' versionName='3.19.4'" || {
-            echo "::error::APK 包名/versionCode/versionName 不对（期望 versionCode=$EXPECT_CODE versionName=3.19.4）"
+          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='$EXPECT_CODE' versionName='3.20.0'" || {
+            echo "::error::APK 包名/versionCode/versionName 不对（期望 versionCode=$EXPECT_CODE versionName=3.20.0）"
             "$AAPT2" dump badging "$APK" | head -2
             exit 1
           }
@@ -196,6 +196,6 @@ jobs:
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.19.4-stable-android
-          path: mobile/SuperstarCheckin-3.19.4-stable-android.apk
+          name: SuperstarCheckin-3.20.0-stable-android
+          path: mobile/SuperstarCheckin-3.20.0-stable-android.apk
           if-no-files-found: error
