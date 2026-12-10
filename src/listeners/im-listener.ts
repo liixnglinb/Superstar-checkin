@@ -194,7 +194,8 @@ export function isolateConnectionSockets(): void {
 
 export class ImListener {
   private cookie = ''
-  private uid = 0
+  /** 环信用户名（imAccount.uid / imAccount.username；取不到时才是登录存的 meta.uid） */
+  private uid: number | string = 0
   /** 取本账号 IM 加密口令的回调（启动时从 userLogin4Uname.do 拉取，内存保存）。 */
   private getImPassword: (() => string | null | undefined) | null = null
   /** 重新拉一次 IM 口令（口令被学习通轮换后用它恢复；拿不到返回 null）。 */
@@ -459,9 +460,19 @@ export class ImListener {
     })
   }
 
+  /**
+   * 建立环信长连接。
+   *
+   * @param cookie 学习通登录态
+   * @param uid **环信用户名**：优先用 userLogin4Uname.do 下发的 imAccount.uid / imAccount.username，
+   *            取不到才回落登录时存的 meta.uid。2026-12-10 实测：两者不同的账号用 meta.uid 换 token
+   *            会被环信拒（HTTP 400 invalid_grant / invalid password），口令本身没问题。
+   * @param getImPassword 取当前 IM 口令（可变引用）
+   * @param refreshImPassword 重新拉一次 IM 口令（token 被拒时自愈用）
+   */
   async connect(
     cookie: string,
-    uid: number,
+    uid: number | string,
     getImPassword?: () => string | null | undefined,
     refreshImPassword?: () => Promise<string | null>,
   ): Promise<void> {

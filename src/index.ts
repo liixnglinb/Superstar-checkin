@@ -956,9 +956,14 @@ async function main() {
       if (!meta.cookie || !meta.uid) continue
 
       let imPassword = ''
+      // 环信用户名：优先 imAccount 的 uid/username，取不到回落登录存的 meta.uid。
+      // 2026-12-10 实测：两者不同的账号用 meta.uid 换 token 会被环信拒（400 invalid_grant / invalid password）。
+      let imUser: string | number = meta.uid
       try {
         const info = await getUserInfo(meta.cookie)
         imPassword = info.imEncryptedPassword || ''
+        const name = String(info.imAccountName || '').trim()
+        if (name) imUser = name
       } catch (e: any) {
         logger.warn(`[${meta.name}] 班级群扫描：拉取 IM 口令失败（${e.message}）`)
         continue
@@ -970,7 +975,7 @@ async function main() {
 
       let accessToken = ''
       try {
-        accessToken = (await fetchEasemobToken(meta.uid, imPassword)).accessToken
+        accessToken = (await fetchEasemobToken(imUser, imPassword)).accessToken
       } catch (e: any) {
         logger.warn(`[${meta.name}] 班级群扫描：换环信 token 失败（${e.message}）`)
         continue
@@ -978,7 +983,7 @@ async function main() {
 
       let groups: ImGroup[] = []
       try {
-        groups = await listJoinedGroups(meta.uid, accessToken)
+        groups = await listJoinedGroups(imUser, accessToken)
       } catch (e: any) {
         logger.warn(`[${meta.name}] 班级群扫描：枚举群失败（${e.message}）`)
         continue
@@ -990,7 +995,7 @@ async function main() {
         const g = list[i]
         let activities: Awaited<ReturnType<typeof fetchGroupHistory>>['activities'] = []
         try {
-          const hist = await fetchGroupHistory(meta.uid, accessToken, groups[i], { pbRoot })
+          const hist = await fetchGroupHistory(imUser, accessToken, groups[i], { pbRoot })
           activities = hist.activities
         } catch (e: any) {
           logger.warn(`[${meta.name}] 群 ${g.name} 拉历史失败（${e.message}）`)
@@ -1064,15 +1069,19 @@ async function main() {
       // IM 口令：启动时从 userLogin4Uname.do 拉一次（内存保存，不落盘）。
       // 拿不到不致命——IM 监听会以「暂不可用」降级，签到检测由轮询承担。
       let primaryImPassword: string | null = null
+      // 环信用户名：优先 imAccount 的 uid/username（与安卓端同一口径），取不到回落 meta.uid
+      let primaryImUser: string | number = getPrimaryMeta().uid
       try {
         const primaryInfo = await getUserInfo(getPrimaryMeta().cookie)
         primaryImPassword = primaryInfo.imEncryptedPassword || null
+        const name = String(primaryInfo.imAccountName || '').trim()
+        if (name) primaryImUser = name
         if (!primaryImPassword) logger.warn('未从学习通取到 IM 加密口令，IM 实时通道暂不可用，签到检测由轮询承担')
       } catch (e: any) {
         logger.warn(`拉取 IM 加密口令失败（${e.message}），IM 实时通道暂不可用，签到检测由轮询承担`)
       }
       try {
-        await imListener.connect(getPrimaryMeta().cookie, getPrimaryMeta().uid, () => primaryImPassword)
+        await imListener.connect(getPrimaryMeta().cookie, primaryImUser, () => primaryImPassword)
       } catch (e: any) {
         logger.error(`IM 连接失败（轮询/上传页仍可用）: ${e.message}`)
       }

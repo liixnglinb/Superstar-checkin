@@ -292,6 +292,16 @@ const imStates = new Map<string, ImAccountState>()
 /** 每个账号最近一次拿到的 IM 口令（只在内存里，供班级群链路换环信 token 用；不落盘、不进日志） */
 const imPasswords = new Map<string, string>()
 /**
+ * 每个账号的**环信用户名**（userLogin4Uname.do 下发的 imAccount.uid / imAccount.username）。
+ *
+ * 2026-12-10 用真实账号实测：换 token 与班级群接口必须用这个值，
+ * 不能用登录时存下来的 meta.uid —— 两者不同的账号会直接被环信拒：
+ * HTTP 400 invalid_grant / invalid password，而口令本身是对的。
+ * 以前只有「meta.uid 恰好等于 imAccount.uid」的账号能连上，别的账号一律连不上。
+ * 取不到时回落 meta.uid（老行为不变）。
+ */
+const imUsernames = new Map<string, string>()
+/**
  * 监听器代次：stopListeners / startIm 每次都会 +1。
  *
  * startIm 是异步的（要拉 IM 口令、等握手），期间再起一次（比如刚添加完账号）就会和上一轮重叠：
@@ -835,6 +845,9 @@ async function startIm(): Promise<void> {
         const info = await withTimeout(getUserInfo(meta.cookie), 10000, '重新拉取 IM 口令')
         const pw = info.imEncryptedPassword || null
         if (pw) imPasswords.set(username, pw)
+        // 环信用户名跟着 imAccount 走（见 imUsernames 的说明）：换 token 与群接口都要用它
+        const imUser = String((info as any).imAccountName || '').trim()
+        if (imUser) imUsernames.set(username, imUser)
         backfillAvatar(username, (info as any).avatar)
         recordImAccountDiag(st, meta.uid, info)
         return pw
@@ -861,9 +874,10 @@ async function startIm(): Promise<void> {
 
       try {
         // 口令用可变引用：监听器被拒后自己重新拉一次（refreshPassword）再试
+        // 第二个参数是环信用户名：优先 imAccount 的 uid/username，取不到才回落登录存的 meta.uid
         await listener.connect(
           meta.cookie,
-          meta.uid,
+          imUsernames.get(username) || meta.uid,
           () => imPasswords.get(username) || imPassword,
           refreshPassword,
         )
@@ -1013,6 +1027,8 @@ async function runScanClassGroups(): Promise<ClassGroup[]> {
     const imPassword = imPasswords.get(username)
     const listener = imListeners.get(username)
     if (!meta.cookie || !meta.uid) continue
+    // 环信用户名：优先 imAccount 的 uid/username（与换 token 同一个口径），取不到回落 meta.uid
+    const imUser = imUsernames.get(username) || String(meta.uid)
 
     // 优先复用长连接已经换到的 token：每分钟再换一次会让环信把旧会话挤下线
     // （2026-12-10 实测：连上 30 秒后被 close，随后重连一直握手不上）
@@ -1020,7 +1036,7 @@ async function runScanClassGroups(): Promise<ClassGroup[]> {
     if (!accessToken) {
       if (!imPassword) continue
       try {
-        accessToken = (await fetchEasemobToken(meta.uid, imPassword)).accessToken
+        accessToken = (await fetchEasemobToken(imUser, imPassword)).accessToken
       } catch (e: any) {
         pushLog(`[${meta.name}] 班级群扫描：换环信 token 失败（${e.message}）`)
         continue
@@ -1030,7 +1046,7 @@ async function runScanClassGroups(): Promise<ClassGroup[]> {
     const pbRoot = listener?.getProtobufRoot() || null
     let groups: ImGroup[] = []
     try {
-      groups = await listJoinedGroups(meta.uid, accessToken)
+      groups = await listJoinedGroups(imUser, accessToken)
     } catch (e: any) {
       pushLog(`[${meta.name}] 班级群扫描：枚举群失败（${e.message}）`)
       continue
@@ -1042,7 +1058,7 @@ async function runScanClassGroups(): Promise<ClassGroup[]> {
     // 一分钟一轮经常跑不完）。签到提交仍在下面按群顺序串行，不并发提交。
     const histories = await mapWithConcurrency(list, GROUP_FETCH_CONCURRENCY, async (g, i) => {
       try {
-        return (await fetchGroupHistory(meta.uid, accessToken, groups[i], { pbRoot })).activities
+        return (await fetchGroupHistory(imUser, accessToken, groups[i], { pbRoot })).activities
       } catch (e: any) {
         pushLog(`[${meta.name}] 群 ${g.name} 拉历史失败（${e.message}）`)
         return [] as Awaited<ReturnType<typeof fetchGroupHistory>>['activities']
@@ -1216,6 +1232,9 @@ export async function removeAccount(username: string): Promise<void> {
   accountManager = new AccountManager(config.accounts)
   handler = new CheckinHandler(config, accountManager)
   pushLog(`账号已删除：${username}`)
+  // 内存里的 IM 口令与环信用户名跟着账号一起清掉（它们只在内存里，不落盘）
+  imPasswords.delete(username)
+  imUsernames.delete(username)
   if (!config.accounts.length) clearLocalCaches()
   await setMode(mode)
   emit()
