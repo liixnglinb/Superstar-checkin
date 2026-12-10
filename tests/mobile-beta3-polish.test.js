@@ -29,7 +29,13 @@ function buildWebOnce() {
   const rawJs = fs.readFileSync(path.join(mobileRoot, 'www', 'app.js'), 'utf-8')
   // esbuild 会把 bundle 里的中文转成 \uXXXX 形式：先还原再断言中文文案，
   // 否则“没有 ✓/○ 字符”这类否定断言会因为转义而虚假通过
-  const js = rawJs.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
+  // 2026-12-10 起产物是 ESM 分包：断言要覆盖入口 + 全部 chunk
+  const allJs = fs
+    .readdirSync(path.join(mobileRoot, 'www'))
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => fs.readFileSync(path.join(mobileRoot, 'www', f), 'utf-8'))
+    .join('\n')
+  const js = allJs.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
     String.fromCharCode(parseInt(h, 16)),
   )
   return {

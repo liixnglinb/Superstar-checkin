@@ -30,7 +30,9 @@ import { CheckinHandler } from '../../src/handlers/checkin-handler'
 import { CheckinEngine } from '../../src/core/checkin-engine'
 import { getCourseList, type CourseInfo } from '../../src/core/course'
 import { login, getUserInfo } from '../../src/core/login'
-import { ImListener, isImCheckinActivity } from '../../src/listeners/im-listener'
+import { isImCheckinActivity } from '../../src/listeners/im-activity'
+// ImListener 顶层会 require 环信 SDK（约 256 KB）：只按需加载，首屏不必解析它
+import type { ImListener } from '../../src/listeners/im-listener'
 import {
   initSignState,
   markProcessed,
@@ -69,7 +71,9 @@ import {
   type ClassGroup,
   type ImGroup,
 } from '../../src/providers/im-groups'
-import { decodeQrFromBuffer, extractPayload } from '../../src/utils/qr-decoder'
+import { extractPayload } from '../../src/utils/qr-payload'
+// decodeQrFromBuffer 会拉进 jsQR / jpeg-js（约 300 KB）：只在真的扫码时再加载
+type DecodeQrFromBuffer = typeof import('../../src/utils/qr-decoder')['decodeQrFromBuffer']
 import {
   findCourseLocation,
   upsertCourseLocation,
@@ -194,10 +198,25 @@ export function onEngineChange(f: ChangeListener): () => void {
 function emit(): void {
   listeners.forEach((f) => f())
 }
+
+/**
+ * 日志专用通道（2026-12-10）：写日志不再 emit() 触发整页重绘。
+ *
+ * 以前每写一行日志就整页 innerHTML 重建 + 重新绑一遍事件；课表定时器每 30 秒一条、
+ * IM 断开/发现签到时一次多条，用户正滑动页面时 DOM 被整个换掉，手感就是断的。
+ * 现在只有真正关心日志的区域（设置页诊断面板）订阅这个通道做局部刷新。
+ */
+const logListeners = new Set<ChangeListener>()
+export function onLogChange(f: ChangeListener): () => void {
+  logListeners.add(f)
+  return () => {
+    logListeners.delete(f)
+  }
+}
 function pushLog(text: string): void {
   logs.push({ at: Date.now(), text })
   if (logs.length > 200) logs.splice(0, logs.length - 200)
-  emit()
+  logListeners.forEach((f) => f())
 }
 export function getLogs(): LogEntry[] {
   return [...logs].reverse()
@@ -710,7 +729,9 @@ async function startIm(): Promise<void> {
       }
       let listener: ImListener
       try {
-        listener = new ImListener()
+        // 环信 SDK（约 256 KB）在这里才按需加载：首屏渲染不背这个解析成本
+        const { ImListener: ImListenerImpl } = await import('../../src/listeners/im-listener')
+        listener = new ImListenerImpl()
       } catch (e: any) {
         imAvailable = false
         st.state = 'failed'
@@ -1218,6 +1239,10 @@ export interface QrPreview {
 }
 
 export async function decodeQrImage(arrayBuffer: ArrayBuffer): Promise<QrPreview> {
+  // 图片解码那一坨（jsQR / jpeg-js）按需加载：首屏用不到，扫码时才拉
+  const { decodeQrFromBuffer } = (await import('../../src/utils/qr-decoder')) as {
+    decodeQrFromBuffer: DecodeQrFromBuffer
+  }
   const payload = await decodeQrFromBuffer(Buffer.from(arrayBuffer))
   if (!payload) throw new Error('未识别到二维码（请对准学习通签到码，避开反光）')
   const token = pendingQr.create(payload.aid || '', payload.enc)

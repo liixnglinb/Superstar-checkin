@@ -24,7 +24,7 @@
  */
 import axios from 'axios'
 import { logger } from '../utils/logger'
-import { isImCheckinActivity } from '../listeners/im-listener'
+import { isImCheckinActivity } from '../listeners/im-activity'
 import { getProxyConfig } from './runtime-config'
 import type { CourseInfo } from '../core/course'
 

@@ -87,13 +87,19 @@ for (const f of ['index.html', 'styles.css', 'theme-init.js']) {
 const iconSrc = path.join(repoRoot, 'assets', 'app-icon.png')
 if (fs.existsSync(iconSrc)) fs.copyFileSync(iconSrc, path.join(outdir, 'icon.png'))
 
-const result = await esbuild.build({
+// 同一份依赖在仓库根与 mobile/ 下各装了一份（jsqr / yaml / crypto-js），
+// 两边都打进 bundle 等于白带一份。统一指到仓库根那一份（版本一致或只差补丁号）。
+const dedupeAliases = {
+  jsqr: path.join(repoRoot, 'node_modules', 'jsqr'),
+  yaml: path.join(repoRoot, 'node_modules', 'yaml'),
+  'crypto-js': path.join(repoRoot, 'node_modules', 'crypto-js'),
+}
+
+const baseOptions = {
   entryPoints: [path.join(root, 'src', 'app.ts')],
   bundle: true,
   platform: 'browser',
   target: 'es2020',
-  format: 'iife',
-  outfile: path.join(outdir, `app.js.tmp-${process.pid}`),
   sourcemap: false,
   jsx: 'automatic',
   loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
@@ -101,7 +107,7 @@ const result = await esbuild.build({
   minify: true,
   logLevel: 'silent',
   metafile: true,
-  alias: getAliases(root),
+  alias: { ...getAliases(root), ...dedupeAliases },
   // 浏览器没有全局 process：裸引用 process 的 Node 兼容包（如 util）
   // 会在模块顶层崩掉，见 shims/process-inject.ts
   inject: [path.join(root, 'src', 'shims', 'process-inject.ts')],
@@ -113,6 +119,30 @@ const result = await esbuild.build({
     __AMAP_KEY__: JSON.stringify(process.env.AMAP_KEY || ''),
     __AMAP_SECURITY_CODE__: JSON.stringify(process.env.AMAP_SECURITY_CODE || ''),
   },
+}
+
+// —— 测试用：--iife=<路径> 出一份单文件 IIFE 包（ESM 分包产物没法直接在 vm 里跑）——
+const iifeArg = process.argv.find((a) => a.startsWith('--iife='))
+if (iifeArg) {
+  const outFile = iifeArg.slice('--iife='.length)
+  fs.mkdirSync(path.dirname(outFile), { recursive: true })
+  await esbuild.build({ ...baseOptions, format: 'iife', splitting: false, outfile: outFile })
+  console.log(`[mobile] iife 测试包：${outFile}`)
+  releaseLock()
+  process.exit(0)
+}
+
+// —— 正式产物：ESM + 分包，非首屏模块（环信 SDK / 扫码 / 地图）按需 import() ——
+const buildDir = path.join(outdir, `__build-${process.pid}`)
+fs.rmSync(buildDir, { recursive: true, force: true })
+
+const result = await esbuild.build({
+  ...baseOptions,
+  format: 'esm',
+  splitting: true,
+  outdir: buildDir,
+  entryNames: 'app',
+  chunkNames: 'chunk-[hash]',
 })
 
 // Preserve the existing vendored SDK without changing its code. Its two
@@ -125,18 +155,42 @@ for (const warning of await esbuild.formatMessages(warnings, { kind: 'warning' }
 
 const meta = result.metafile
 const bytes = Object.values(meta.outputs).reduce((n, o) => n + o.bytes, 0)
-console.log(`[mobile] bundle: ${(bytes / 1024).toFixed(0)} KiB -> ${path.join('www', 'app.js')}`)
 
-// 自检：bundle 里不能残留 Node 原生 require / 未解析的内置模块引用
-const tmpAppJs = path.join(outdir, `app.js.tmp-${process.pid}`)
-const js = fs.readFileSync(tmpAppJs, 'utf-8')
+// 自检：所有产物里都不能残留 Node 原生 require / 未解析的内置模块引用
+const builtFiles = fs.readdirSync(buildDir).filter((f) => f.endsWith('.js'))
 const banned = ['require("fs")', "require('fs')", 'require("child_process")', 'require("sharp")']
-for (const b of banned) {
-  if (js.includes(b)) throw new Error(`bundle 残留 Node 引用: ${b}`)
+for (const f of builtFiles) {
+  const code = fs.readFileSync(path.join(buildDir, f), 'utf-8')
+  for (const b of banned) {
+    if (code.includes(b)) throw new Error(`bundle 残留 Node 引用（${f}）: ${b}`)
+  }
 }
-// 自检通过后才原子 rename 成正式产物：并发读者要么看到旧包、要么看到完整新包
-fs.renameSync(tmpAppJs, path.join(outdir, 'app.js'))
 console.log('[mobile] bundle 自检通过（无残留 Node 内置引用）')
+
+// 自检通过后才原子搬运进 www：并发读者要么看到旧包、要么看到完整新包
+for (const f of fs.readdirSync(buildDir)) {
+  const data = fs.readFileSync(path.join(buildDir, f))
+  writeAtomic(path.join(outdir, f), data)
+}
+fs.rmSync(buildDir, { recursive: true, force: true })
+// 清掉上一版遗留的分包（哈希变了文件名就变，不清会越攒越多、白占安装包体积）
+const keep = new Set(fs.readdirSync(outdir))
+for (const f of fs.readdirSync(outdir)) {
+  if (/^chunk-.*\.js$/.test(f) && !builtFiles.includes(f)) {
+    try {
+      fs.rmSync(path.join(outdir, f), { force: true })
+    } catch {
+      /* 删不掉不影响本次产物 */
+    }
+  }
+}
+void keep
+
+const entryBytes = fs.statSync(path.join(outdir, 'app.js')).size
+console.log(
+  `[mobile] bundle: 总 ${(bytes / 1024).toFixed(0)} KiB（${builtFiles.length} 个文件），首屏入口 app.js ${(entryBytes / 1024).toFixed(0)} KiB`,
+)
+const js = fs.readFileSync(path.join(outdir, 'app.js'), 'utf-8')
 
 // D5 防呆：www 三件套必须齐全（缺一个就是半成品包，绝不能进 CI 打包）
 for (const f of ['index.html', 'styles.css', 'app.js']) {
@@ -161,7 +215,8 @@ const buildMeta = {
   version: versionMatch[1],
   builtAt: new Date().toISOString(),
   appJsHash,
-  bundleBytes: Buffer.byteLength(js),
+  // 分包后总字节数不等于入口大小：这里记总量，入口大小看构建日志
+  bundleBytes: bytes,
 }
 writeAtomic(path.join(outdir, 'build-meta.json'), JSON.stringify(buildMeta, null, 2) + '\n')
 console.log(`[mobile] build-meta: ${buildMeta.version} builtAt=${buildMeta.builtAt} appJsHash=${appJsHash}`)

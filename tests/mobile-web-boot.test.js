@@ -28,14 +28,21 @@ const repoRoot = path.resolve(__dirname, '..')
 const mobileRoot = path.join(repoRoot, 'mobile')
 
 test('移动端 bundle 能在无 global、无 process 的浏览器沙箱里加载', () => {
-  const build = spawnSync(process.execPath, ['scripts/build-web.mjs'], {
+  // 2026-12-10 起正式产物是 ESM 分包（入口 + chunk），ESM 不能直接在 vm 里求值；
+  // 这里让 build-web 额外出一份单文件 IIFE 包用于沙箱加载，回归护栏不变。
+  const iifePath = path.join(mobileRoot, 'www', '__sandbox-app.iife.js')
+  const build = spawnSync(process.execPath, ['scripts/build-web.mjs', `--iife=${iifePath}`], {
     cwd: mobileRoot,
     encoding: 'utf-8',
   })
   assert.equal(build.status, 0, `build-web 失败：${build.stderr || build.stdout}`)
 
-  const bundlePath = path.join(mobileRoot, 'www', 'app.js')
-  const code = fs.readFileSync(bundlePath, 'utf-8')
+  const code = fs.readFileSync(iifePath, 'utf-8')
+  try {
+    fs.rmSync(iifePath, { force: true })
+  } catch {
+    /* 删不掉不影响断言 */
+  }
   // 回归护栏：bundle 里不允许再出现裸 global 引用导致的加载崩溃
   assert.ok(
     !code.includes('Object.defineProperty(global,'),

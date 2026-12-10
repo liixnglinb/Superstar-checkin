@@ -49,9 +49,8 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
 import { fetchSystemAccent } from './system-accent'
-import { openScanner } from './scanner'
+import type { LocationPickerHandle } from './location-picker'
 import { bindMobileShellNavigation, hapticLight, type MainTab } from './ui-navigation'
-import { openLocationPicker, type LocationPickerHandle } from './location-picker'
 import {
   startKeepAlive,
   isIgnoringBatteryOptimizations,
@@ -1018,25 +1017,33 @@ function activityHtml(): string {
   return history.map((r: any) => historyRowHtml(r, collapse)).join('')
 }
 
-function renderCheckin(): void {
+function renderCheckin(): boolean {
+  let changed = false
   const notice = byId('checkinNotice')
   if (notice) {
-    setHtmlIfChanged(
-      notice,
-      'checkinNotice',
-      [
-        safeMode
-          ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="safe-link">查看详情${ICON_CHEV_16}</span></button>`
-          : '',
-        ...data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`),
-        demoVariant ? `<div class="note-card">演示数据</div>` : '',
-      ].join(''),
-    )
+    if (
+      setHtmlIfChanged(
+        notice,
+        'checkinNotice',
+        [
+          safeMode
+            ? `<button class="safe-strip" id="btn-safe-diag"><span><b>安全模式</b> · 监听未自动启动</span><span class="safe-link">查看详情${ICON_CHEV_16}</span></button>`
+            : '',
+          ...data.getBootWarnings().map((w: string) => `<div class="warn-box">${esc(w)}</div>`),
+          demoVariant ? `<div class="note-card">演示数据</div>` : '',
+        ].join(''),
+      )
+    ) {
+      changed = true
+    }
   }
   const list = byId('checkinActivityList')
   const listChanged = setHtmlIfChanged(list, 'checkinActivityList', activityHtml())
   // 签到记录里的头像同样要带登录态拉一次
-  if (listChanged) void hydrateCovers()
+  if (listChanged) {
+    changed = true
+    void hydrateCovers()
+  }
   // 今日签到统计（签到页专门负责签到与预设位置，统计也放这里）
   const stats = byId('signinStats')
   if (stats) {
@@ -1044,18 +1051,23 @@ function renderCheckin(): void {
     dayStart.setHours(0, 0, 0, 0)
     const today = data.getHistory().filter((h: any) => h.timestamp && h.timestamp >= dayStart.getTime())
     const ok = today.filter((h: any) => h.success).length
-    setHtmlIfChanged(
-      stats,
-      'signinStats',
-      `
+    if (
+      setHtmlIfChanged(
+        stats,
+        'signinStats',
+        `
     <div class="signin-stat"><b>${ok}</b><span>今日签到成功</span></div>
     <div class="signin-stat"><b>${today.length - ok}</b><span>今日签到失败</span></div>`,
-    )
+      )
+    ) {
+      changed = true
+    }
   }
+  return changed
 }
 
 /** 打开全屏扫码（微信式取景框；识别成功后在底部弹出确认卡） */
-function openScan(): void {
+async function openScan(): Promise<void> {
   closePicker()
   const cfg = data.getConfig()
   const accounts = (cfg?.accounts || []).map((a: any) => ({ username: a.username, name: a.name || a.username }))
@@ -1064,6 +1076,8 @@ function openScan(): void {
     openAddAccount()
     return
   }
+  // 扫码模块（jsQR + Worker 源码，约 400 KB）按需加载：首屏不必解析它
+  const { openScanner } = await import('./scanner')
   openScanner({
     accounts,
     onDetect: (text: string) => engine.decodeQrText(text),
@@ -1200,17 +1214,19 @@ function classGroupsHtml(): string {
   </div>`
 }
 
-function renderCourses(): void {
+function renderCourses(): boolean {
   const box = byId('coursesContainer')
-  if (!box) return
-  if (setHtmlIfChanged(box, 'coursesContainer', allCoursesHtml())) void hydrateCovers()
+  if (!box) return false
+  const changed = setHtmlIfChanged(box, 'coursesContainer', allCoursesHtml())
+  if (changed) void hydrateCovers()
+  return changed
 }
 
 // —— 我的页（Tab 3：多账号 / 推送 / 主题 / 诊断） ——
 // —— 我的页（只管账号：多账号列表 + 添加；签到概览与监听状态都在「签到」页） ——
-function renderMine(): void {
+function renderMine(): boolean {
   const box = byId('mineContainer')
-  if (!box) return
+  if (!box) return false
   const cfg = data.getConfig()
   const st = data.getStatus()
   const accounts = cfg?.accounts || []
@@ -1254,6 +1270,7 @@ function renderMine(): void {
   )
   // 学习通头像要带登录态才拉得到：渲染完统一补一次
   if (changed) void hydrateCovers()
+  return changed
 }
 
 // —— 设置页（三个杠打开；分组卡片 + 图标行，点行在下方展开） ——
@@ -2717,6 +2734,14 @@ let modalState: ModalState = null
 let lastSheetKey = ''
 let lastModalKey = ''
 
+/**
+ * 「全部签到记录」分页（2026-12-10）：以前一次性渲染最多 80 条，
+ * 记录多了打开弹层要建 80 行的 DOM，卡一下。现在先渲染 30 条，
+ * 点「加载更多」再往后追加（追加而不是整层重绘，滚动位置不会跳）。
+ */
+const HISTORY_PAGE = 30
+let historyShown = HISTORY_PAGE
+
 function sheetKey(s: SheetState | null): string {
   if (!s) return ''
   if (s.kind === 'course') return `course:${s.courseId}:${s.edit ? 'edit' : 'view'}`
@@ -2727,6 +2752,7 @@ function openSheet(s: SheetState): void {
   closePopupMenu()
   closePicker()
   sheetState = s
+  if (s.kind === 'history') historyShown = HISTORY_PAGE
   // openSheet 是显式的「打开 / 刷新」动作，必须重绘：
   // 同 kind 的弹层 key 不变（如保存常用位置后再开 locations），
   // 不重置就会保留旧 DOM，新增的数据看不到。
@@ -2965,17 +2991,20 @@ function sheetHtml(s: SheetState): string {
   }
   if (s.kind === 'history') {
     const total = data.getHistory()
-    const all = total.slice(0, 80)
+    const shown = Math.min(historyShown, total.length)
+    const rest = total.length - shown
+    const all = total.slice(0, shown)
     const collapse = !!data.getConfig()?.ui?.collapseSigninDetails
     return `
     <div class="sheet-backdrop" data-sheet-backdrop></div>
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-title">全部签到记录<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <div class="note-card" style="margin-top:12px">共 ${total.length} 条${total.length > 80 ? '，显示最新 80 条' : ''}</div>
-      <div class="subpanel" style="margin-top:12px">
+      <div class="note-card" id="history-note" style="margin-top:12px">共 ${total.length} 条${rest > 0 ? `，已显示最新 ${shown} 条` : ''}</div>
+      <div class="subpanel" id="history-list" style="margin-top:12px">
         ${all.map((r: any) => historyRowHtml(r, collapse)).join('') || '<div class="empty-state"><p>暂无签到记录</p></div>'}
       </div>
+      ${rest > 0 ? `<button class="btn btn-soft btn-block" id="btn-history-more" style="margin-top:12px">加载更多（还有 ${rest} 条）</button>` : ''}
       <div class="sheet-foot"><button class="btn btn-soft btn-block" id="btn-copy-history">复制为文本</button></div>
     </div>`
   }
@@ -3076,24 +3105,27 @@ function bindSheet(): void {
       // 这样点开选点窗口就直接落在当前位置，不用等定位。
       const saved = readPoint(f)
       const dev = cachedDevicePos ? wgs84ToGcj02(cachedDevicePos.lat, cachedDevicePos.lon) : null
-      activePicker = openLocationPicker({
-        initial: saved || dev,
-        device: cachedDevicePos,
-        requestDevice: () => engine.getDevicePosition(),
-        onDone: (r) => {
-          const latEl = byId(f.lat) as HTMLInputElement | null
-          const lonEl = byId(f.lon) as HTMLInputElement | null
-          const addrEl = byId(f.addr) as HTMLInputElement | null
-          if (latEl) latEl.value = String(r.lat)
-          if (lonEl) lonEl.value = String(r.lon)
-          // 地址文字只在用户没填过时自动补，不覆盖手输内容
-          if (addrEl && !addrEl.value.trim()) addrEl.value = r.name || r.address
-          showCoords(key)
-          activePicker = null
-        },
-        onCancel: () => {
-          activePicker = null
-        },
+      // 地图选点器按需加载：首屏用不到，点开才拉
+      void import('./location-picker').then(({ openLocationPicker }) => {
+        activePicker = openLocationPicker({
+          initial: saved || dev,
+          device: cachedDevicePos,
+          requestDevice: () => engine.getDevicePosition(),
+          onDone: (r) => {
+            const latEl = byId(f.lat) as HTMLInputElement | null
+            const lonEl = byId(f.lon) as HTMLInputElement | null
+            const addrEl = byId(f.addr) as HTMLInputElement | null
+            if (latEl) latEl.value = String(r.lat)
+            if (lonEl) lonEl.value = String(r.lon)
+            // 地址文字只在用户没填过时自动补，不覆盖手输内容
+            if (addrEl && !addrEl.value.trim()) addrEl.value = r.name || r.address
+            showCoords(key)
+            activePicker = null
+          },
+          onCancel: () => {
+            activePicker = null
+          },
+        })
       })
     })
   })
@@ -3109,24 +3141,27 @@ function bindSheet(): void {
   // 常用位置表单：地图直接内嵌在表单里（不点开新页面）；内嵌不可用时退回全屏选点按钮
   const embedBox = byId('loc-map-embed')
   if (embedBox) {
-    try {
-      const p = readPoint(PICK_FIELDS.loc)
-      embedPicker = openLocationPicker({
-        container: embedBox,
-        initial: p || undefined,
-        requestDevice: () => engine.getDevicePosition(),
-        onPick: (r: { lat: number; lon: number; address?: string }) => {
-          const latEl = byId('loc-lat') as HTMLInputElement | null
-          const lonEl = byId('loc-lon') as HTMLInputElement | null
-          const addrEl = byId('loc-addr') as HTMLInputElement | null
-          if (latEl) latEl.value = String(r.lat)
-          if (lonEl) lonEl.value = String(r.lon)
-          if (addrEl && r.address) addrEl.value = r.address
-        },
+    const p = readPoint(PICK_FIELDS.loc)
+    // 地图选点器按需加载；加载或初始化失败都退回全屏选点按钮
+    void import('./location-picker')
+      .then(({ openLocationPicker }) => {
+        embedPicker = openLocationPicker({
+          container: embedBox,
+          initial: p || undefined,
+          requestDevice: () => engine.getDevicePosition(),
+          onPick: (r: { lat: number; lon: number; address?: string }) => {
+            const latEl = byId('loc-lat') as HTMLInputElement | null
+            const lonEl = byId('loc-lon') as HTMLInputElement | null
+            const addrEl = byId('loc-addr') as HTMLInputElement | null
+            if (latEl) latEl.value = String(r.lat)
+            if (lonEl) lonEl.value = String(r.lon)
+            if (addrEl && r.address) addrEl.value = r.address
+          },
+        })
       })
-    } catch {
-      embedPicker = null
-    }
+      .catch(() => {
+        embedPicker = null
+      })
   }
   // 课程详情：复制预设坐标
   root.querySelectorAll('[data-copy-coord]').forEach((b) =>
@@ -3362,6 +3397,35 @@ function bindSheet(): void {
     closeSheet()
     switchTab('courses')
   })
+  // 全部签到记录：加载更多（往后追加 30 条，不整层重绘）
+  $('#btn-history-more')?.addEventListener('click', () => {
+    const total = data.getHistory()
+    const from = Math.min(historyShown, total.length)
+    const to = Math.min(from + HISTORY_PAGE, total.length)
+    const list = byId('history-list')
+    const btn = byId('btn-history-more')
+    if (!list || to <= from) {
+      btn?.remove()
+      return
+    }
+    const collapse = !!data.getConfig()?.ui?.collapseSigninDetails
+    list.insertAdjacentHTML(
+      'beforeend',
+      total
+        .slice(from, to)
+        .map((r: any) => historyRowHtml(r, collapse))
+        .join(''),
+    )
+    historyShown = to
+    const rest = total.length - to
+    const note = byId('history-note')
+    if (note) note.textContent = `共 ${total.length} 条${rest > 0 ? `，已显示最新 ${to} 条` : ''}`
+    if (rest > 0) {
+      if (btn) btn.textContent = `加载更多（还有 ${rest} 条）`
+    } else {
+      btn?.remove()
+    }
+  })
   // 全部签到记录：复制为文本
   $('#btn-copy-history')?.addEventListener('click', async () => {
     const text = data
@@ -3452,11 +3516,11 @@ const dirtyTabs: Record<Tab, boolean> = { checkin: true, courses: true, mine: tr
 let needBind = false
 
 function renderTab(t: Tab): void {
-  if (t === 'checkin') renderCheckin()
-  else if (t === 'courses') renderCourses()
-  else renderMine()
+  // 只有 DOM 真的被重建了才重新绑事件：以前每轮重绘都重绑一遍，
+  // 容器没变时就是往同一批节点上重复 addEventListener（点一下触发多次，越用越卡）
+  const changed = t === 'checkin' ? renderCheckin() : t === 'courses' ? renderCourses() : renderMine()
   dirtyTabs[t] = false
-  needBind = true
+  if (changed) needBind = true
 }
 
 function render(): void {
@@ -4017,6 +4081,19 @@ async function boot(): Promise<void> {
   bindShell()
   bindKeyboardInset()
   engine.onEngineChange(() => scheduleRender())
+  // 日志只在设置页的诊断面板里显示：那里才局部刷新，不触发整页重绘
+  // （2026-12-10：以前每写一行日志就整页 innerHTML 重建 + 重绑事件，滑动时手感是断的）
+  let logRenderQueued = false
+  engine.onLogChange(() => {
+    if (!settingsOpen || logRenderQueued) return
+    logRenderQueued = true
+    window.requestAnimationFrame(() => {
+      logRenderQueued = false
+      if (!settingsOpen) return
+      renderSettingsPage()
+      bindPanels()
+    })
+  })
   // 构建信息后台读，不阻塞启动（版本水印用）
   void loadBuildMeta()
   // 先渲染启动进度，再后台启动引擎

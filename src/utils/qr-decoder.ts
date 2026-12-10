@@ -3,6 +3,7 @@ import * as crypto from 'crypto'
 import { logger } from './logger'
 import { QR_REGEX } from '../constants'
 import { decodeImage } from './image-decode'
+import { extractPayload } from './qr-payload'
 
 /**
  * 从图片 Buffer 中解析二维码，返回 enc 参数
@@ -115,28 +116,11 @@ async function decodeViaTencentOcr(
   }
 }
 
-/** 提取 jsQR 解码文本中的 aid + enc 参数（纯函数，可单元测试；移动端实时扫码直接复用） */
-export function extractPayload(text: string): { aid?: string; enc: string } | null {
-  const content = String(text || '').trim()
-  try {
-    const url = new URL(content)
-    const enc = url.searchParams.get('enc') || ''
-    const aid = url.searchParams.get('activeId') || url.searchParams.get('aid') || url.searchParams.get('id') || undefined
-    if (enc) return { aid: aid || undefined, enc }
-  } catch { /* 非 URL 内容，继续使用签到串解析 */ }
-
-  const signinMatch = content.match(/SIGNIN:.*?aid=(\d+).*?enc=([\dA-Fa-f]+)/i)
-  if (signinMatch) return { aid: signinMatch[1], enc: signinMatch[2] }
-
-  const urlMatch = content.match(/[?&](?:activeId|aid|id)=(\d+).*?[?&]enc=([\dA-Fa-f]+)/i)
-  if (urlMatch) return { aid: urlMatch[1], enc: urlMatch[2] }
-
-  const legacy = content.match(QR_REGEX)
-  if (legacy) return { aid: legacy[3] || undefined, enc: legacy[5] || legacy[1] }
-
-  const encOnly = content.match(/enc=([\dA-Fa-f]+)/i)
-  return encOnly ? { enc: encOnly[1] } : null
-}
+/**
+ * 提取 jsQR 解码文本中的 aid + enc 参数 —— 纯函数已拆到 ./qr-payload（2026-12-10），
+ * 这里只做 re-export：既有导入路径不变，但移动端首屏可以只引纯函数、不必解析图片解码那一坨。
+ */
+export { extractPayload } from './qr-payload'
 
 /**
  * 本地 jsQR 解码：默认纯 JS 图片解码（pngjs/jpeg-js/BMP 手动解析）+ jsqr，

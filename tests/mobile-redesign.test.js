@@ -23,9 +23,14 @@ function buildWebOnce() {
   })
   assert.equal(build.status, 0, `build-web 失败：${build.stderr || build.stdout}`)
   const rawJs = fs.readFileSync(path.join(mobileRoot, 'www', 'app.js'), 'utf-8')
-  const js = rawJs.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
-    String.fromCharCode(parseInt(h, 16)),
-  )
+  // 2026-12-10 起产物是 ESM 分包：断言要覆盖入口 + 全部 chunk
+  const js = fs
+    .readdirSync(path.join(mobileRoot, 'www'))
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => fs.readFileSync(path.join(mobileRoot, 'www', f), 'utf-8'))
+    .join('\n')
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+  void rawJs
   return {
     css: fs.readFileSync(path.join(mobileRoot, 'www', 'styles.css'), 'utf-8'),
     html: fs.readFileSync(path.join(mobileRoot, 'www', 'index.html'), 'utf-8'),
