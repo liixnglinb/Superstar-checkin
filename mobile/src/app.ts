@@ -19,7 +19,6 @@ import { Preferences } from '@capacitor/preferences'
 import {
   beginBoot,
   markRunning,
-  remainingHold,
   recordStuckDeath,
   heartbeat,
   BOOT_KEY,
@@ -4123,9 +4122,8 @@ async function boot(): Promise<void> {
     }
   }
   clearInterval(hbTimer)
-  // 核心状态最短保持 1500ms，防启动闪烁
-  const wait = remainingHold(bootStartedAt, Date.now())
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+  // 2026-12-10：去掉了「核心状态最短保持 1500ms」的硬等待——本地段跑完内容就已就绪，
+  // 再白等 1.5 秒只是把首屏推迟（骨架屏闪烁的顾虑在内容就绪后不存在）。
   render()
   // 首屏没有账号：直接把「添加账号」对话框弹在屏幕正中（这是唯一能做的事，不该让用户自己找入口）
   if (!fatalError && !demoVariant && engine.getStatus().booted && engine.getStatus().accounts === 0) {

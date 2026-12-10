@@ -18,7 +18,7 @@ import { Geolocation } from '@capacitor/geolocation'
 
 import { initMobileFs } from './mobile-fs'
 import { registerMobileCrypto } from './secure-store'
-import { writeFileSync } from './shims/fs'
+import { writeFileSync, readFileSync, existsSync, unlinkSync } from './shims/fs'
 import { APP_VERSION } from './version'
 
 import { logger } from '../../src/utils/logger'
@@ -349,6 +349,54 @@ export function getConfig(): AppConfig | null {
 
 export function getCourses(): CourseInfo[] {
   return courses
+}
+
+// —— 冷启动先出本地缓存（2026-12-10）——
+// 课程列表与班级群以前只存在内存里：冷启动要等网络段拉完（最长 20 秒）才有内容，
+// 期间课程页是空状态。现在每次拉成功都顺手落一份 JSON 快照，启动本地段读完就用它先渲染，
+// 网络段回来再覆盖。只新增两个缓存文件，不动 config.yaml / 签到记录等既有存储格式。
+const COURSES_CACHE_FILE = '/app-data/courses-cache.json'
+const GROUPS_CACHE_FILE = '/app-data/class-groups-cache.json'
+
+function readCache(file: string): any[] | null {
+  try {
+    if (!existsSync(file)) return null
+    const parsed = JSON.parse(readFileSync(file, 'utf-8') as string)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    // 缓存损坏 / 读不到：当没有缓存，等网络刷新
+    return null
+  }
+}
+
+function writeCache(file: string, list: unknown[]): void {
+  try {
+    writeFileSync(file, JSON.stringify(list))
+  } catch {
+    // 写不进去只影响下次冷启动的出图速度
+  }
+}
+
+/** 启动本地段读缓存：只在有账号时用（账号删光后不该再显示旧课程） */
+function loadLocalCaches(): void {
+  if (!config?.accounts?.length) return
+  const c = readCache(COURSES_CACHE_FILE)
+  if (c) courses = c as CourseInfo[]
+  const g = readCache(GROUPS_CACHE_FILE)
+  if (g) classGroups = g as ClassGroup[]
+}
+
+/** 账号删光时清掉缓存，免得下次启动显示已经不存在的账号的课程 */
+function clearLocalCaches(): void {
+  for (const f of [COURSES_CACHE_FILE, GROUPS_CACHE_FILE]) {
+    try {
+      if (existsSync(f)) unlinkSync(f)
+    } catch {
+      /* 删不掉不影响使用 */
+    }
+  }
+  courses = []
+  classGroups = []
 }
 
 export function getHistory(): CheckinResult[] {
@@ -917,7 +965,43 @@ if (typeof document !== 'undefined') {
  * 漫游消息用内置最小 Protobuf 解码器解析（im-groups.ts 的 decodeRoamingMessageLite），
  * 不再依赖 IM 长连接的 `conn.context.root` —— 长连接没连上时也能发现群里的签到。
  */
-export async function scanClassGroups(): Promise<ClassGroup[]> {
+export function scanClassGroups(): Promise<ClassGroup[]> {
+  // 并发控制：定时扫描（每分钟）+ 切回前台补扫 + 启动各一次，串行时一轮跑不完就叠在一起，
+  // 同一个群的历史被重复拉、签到活动被重复处理。正在跑就直接复用这一次的结果。
+  if (groupScanRunning) return groupScanRunning
+  const p = runScanClassGroups()
+  groupScanRunning = p
+  const done = (): void => {
+    if (groupScanRunning === p) groupScanRunning = null
+  }
+  void p.then(done, done)
+  return p
+}
+
+let groupScanRunning: Promise<ClassGroup[]> | null = null
+
+/** 拉各群漫游历史的并发上限：够快，又不至于把学习通 / 环信接口打成风控 */
+const GROUP_FETCH_CONCURRENCY = 4
+
+/** 限并发地跑一批异步任务，结果顺序与输入一致 */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i], i)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker))
+  return out
+}
+
+async function runScanClassGroups(): Promise<ClassGroup[]> {
   if (!accountManager) return []
   const accs = accountManager.getAccounts()
   if (!accs.length) return []
@@ -954,19 +1038,24 @@ export async function scanClassGroups(): Promise<ClassGroup[]> {
     pushLog(`[${meta.name}] 班级群：${groups.length} 个`)
 
     const list = mergeGroupsWithCourses(groups, courses)
-    for (let i = 0; i < list.length; i++) {
-      const g = list[i]
-      let activities: Awaited<ReturnType<typeof fetchGroupHistory>>['activities'] = []
+    // 各群的漫游历史并行拉（原来一个群等完才拉下一个：10 个群就是 10 次往返，
+    // 一分钟一轮经常跑不完）。签到提交仍在下面按群顺序串行，不并发提交。
+    const histories = await mapWithConcurrency(list, GROUP_FETCH_CONCURRENCY, async (g, i) => {
       try {
-        const hist = await fetchGroupHistory(meta.uid, accessToken, groups[i], { pbRoot })
-        activities = hist.activities
+        return (await fetchGroupHistory(meta.uid, accessToken, groups[i], { pbRoot })).activities
       } catch (e: any) {
         pushLog(`[${meta.name}] 群 ${g.name} 拉历史失败（${e.message}）`)
+        return [] as Awaited<ReturnType<typeof fetchGroupHistory>>['activities']
       }
+    })
+
+    const now = Date.now()
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i]
+      const activities = histories[i] || []
       const latest = pickLatestActivity(activities)
       if (latest) g.latestActivity = latest
 
-      const now = Date.now()
       for (const a of activities) {
         const ts = normalizeTimestamp(a.timestamp)
         // 时间戳拿不到、或早于 6 小时前的历史活动：只展示，不自动签（避免对已结束的活动
@@ -984,6 +1073,7 @@ export async function scanClassGroups(): Promise<ClassGroup[]> {
   }
 
   classGroups = merged
+  writeCache(GROUPS_CACHE_FILE, merged)
   emit()
   return classGroups
 }
@@ -1059,6 +1149,7 @@ export async function refreshCourses(): Promise<CourseInfo[]> {
   if (!accs.length) return []
   const meta = accountManager.getMeta(accs[0].username)
   courses = await getCourseList(meta.cookie)
+  writeCache(COURSES_CACHE_FILE, courses)
   pushLog(`课程列表已刷新：${courses.length} 门`)
   emit()
   return courses
@@ -1125,6 +1216,7 @@ export async function removeAccount(username: string): Promise<void> {
   accountManager = new AccountManager(config.accounts)
   handler = new CheckinHandler(config, accountManager)
   pushLog(`账号已删除：${username}`)
+  if (!config.accounts.length) clearLocalCaches()
   await setMode(mode)
   emit()
 }
@@ -1502,6 +1594,8 @@ export async function bootEngine(opts?: { autoStartListeners?: boolean }): Promi
   }
 
   // 本地段完成：首屏判定点。通知权限不等结果，不阻塞启动。
+  // 课程 / 班级群先用上次落盘的缓存渲染（冷启动不再等网络段），网络段回来再覆盖。
+  loadLocalCaches()
   LocalNotifications.requestPermissions()
     .then(() => {
       notifGranted = true

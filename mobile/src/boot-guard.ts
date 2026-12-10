@@ -9,7 +9,8 @@
  * - beta.4：加“卡住”检测——30 秒看门狗触发记一次 stuck 死亡；上条
  *   starting 记录超过 10 分钟没心跳也算一次死亡；启动中心跳定期刷新，
  *   慢但活着的启动不被误判。安全模式清理时旧快照改名备份、不删除。
- * - 核心状态最短保持 1500ms，防启动闪烁。
+ * - 2026-12-10：去掉「核心状态最短保持 1500ms」。本地段跑完就有内容可画，
+ *   硬等 1.5 秒只是把首屏白白推迟（原先是防骨架屏闪烁，现在内容已就绪，不存在闪烁）。
  *
  * 本模块是纯逻辑，不依赖 DOM / Capacitor，可在 Node 里直接测
  * （tests/boot-guard.test.js）。存储用注入的 Storage-like 接口，
@@ -19,8 +20,6 @@
 export const BOOT_KEY = 'bootguard'
 /** 连续死在 starting 几次后触发安全模式 */
 export const SAFE_MODE_AFTER_DEATHS = 2
-/** 核心状态（骨架屏 / 启动进度）最短保持时间，防闪烁 */
-export const MIN_HOLD_MS = 1500
 /**
  * “卡住”判定：上条记录还是 starting，且距今超过这么久，算一次死亡。
  * 场景：App 启动时被系统/用户杀掉、或卡死后一直没走到首屏——下次启动
@@ -126,12 +125,4 @@ export function heartbeat(store: StorageLike, now: number = Date.now()): void {
 /** 首屏成功渲染后调用：本次启动算活下来了，清零连续死亡计数。 */
 export function markRunning(store: StorageLike, now: number = Date.now()): void {
   writeRecord(store, { state: 'running', deaths: 0, at: now })
-}
-
-/**
- * 核心状态还需保持多久（毫秒），防闪烁。
- * startedAt=启动开始时间戳；不足 MIN_HOLD_MS 就补够，够了就返回 0。
- */
-export function remainingHold(startedAt: number, now: number = Date.now()): number {
-  return Math.max(0, MIN_HOLD_MS - (now - startedAt))
 }

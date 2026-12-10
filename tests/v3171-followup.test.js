@@ -189,6 +189,7 @@ test('mobile/src/engine.ts：账号别名与班级群接口已暴露', () => {
   assert.ok(source.includes('export async function setAccountAlias(username: string, alias: string): Promise<void>'))
   assert.ok(source.includes("if (v.length > 32) throw new Error('别名最多 32 个字')"))
   assert.ok(source.includes('export function getClassGroups(): ClassGroup[]'))
-  assert.ok(source.includes('export async function scanClassGroups()'))
+  // 2026-12-10：加了并发控制（正在扫就复用同一次），导出改成普通函数返回 Promise
+  assert.ok(source.includes('export function scanClassGroups(): Promise<ClassGroup[]>'))
 })
 

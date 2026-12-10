@@ -2,7 +2,7 @@
  * BootGuard（beta.3 打磨项 5）单元测试。
  *
  * 覆盖：首屏成功才标 running、连续两次死在 starting 后第三次进安全模式、
- * 安全模式后计数清零、损坏的记录不崩、核心状态最短保持 1500ms。
+ * 安全模式后计数清零、损坏的记录不崩、不再有 1.5 秒最短保持的硬等待。
  *
  * boot-guard.ts 是纯 TS 模块：先用 mobile 自带的 esbuild 打包成 CJS
  * 再 require，保证测的是仓库里真实的源码，不是复制粘贴的副本。
@@ -107,11 +107,12 @@ test('损坏的 boot 记录：不崩，当作首次启动', () => {
   assert.equal(bg.beginBoot(weird, 1000).safeMode, false)
 })
 
-test('核心状态最短保持 1500ms：刚启动要补够，超时了就返回 0', () => {
-  assert.equal(bg.remainingHold(1000, 1000), 1500)
-  assert.equal(bg.remainingHold(1000, 2000), 500)
-  assert.equal(bg.remainingHold(1000, 2500), 0)
-  assert.equal(bg.remainingHold(1000, 9000), 0)
-  assert.equal(bg.MIN_HOLD_MS, 1500)
+test('不再有「核心状态最短保持 1500ms」的硬等待：本地段跑完就该出首屏', () => {
+  // 2026-12-10 起去掉了 MIN_HOLD_MS / remainingHold：内容就绪后再白等 1.5 秒
+  // 只会把首屏推迟。启动流程里也不该再出现这个等待。
+  assert.equal(bg.MIN_HOLD_MS, undefined)
+  assert.equal(bg.remainingHold, undefined)
   assert.equal(bg.SAFE_MODE_AFTER_DEATHS, 2)
+  const src = fs.readFileSync(path.join(repoRoot, 'mobile', 'src', 'app.ts'), 'utf-8')
+  assert.ok(!src.includes('remainingHold('), 'app.ts 里还在等 remainingHold')
 })

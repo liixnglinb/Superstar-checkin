@@ -94,12 +94,12 @@ test('beta.3 打磨：空状态用 64px 线性 SVG，不再用 ✓/○ 字符', 
   assert.ok(!out.css.includes('.empty .big'), 'styles.css 还残留 .empty .big')
 })
 
-test('beta.3 打磨：BootGuard 接进启动流程（bootguard 记录 / 安全模式 / 最短保持）', () => {
+test('beta.3 打磨：BootGuard 接进启动流程（bootguard 记录 / 安全模式）', () => {
   // 压缩后函数名会被混淆：产物里只断言存储键与状态字符串，逻辑断言读源码
   for (const s of ['bootguard', 'starting', 'running']) {
     assert.ok(out.js.includes(s), `bundle 里找不到 BootGuard 相关：${s}`)
   }
-  for (const s of ['beginBoot', 'markRunning', 'remainingHold']) {
+  for (const s of ['beginBoot', 'markRunning']) {
     assert.ok(out.appSrc.includes(s), `app.ts 里找不到 BootGuard 接线：${s}`)
   }
   assert.ok(out.js.includes('安全模式'), 'bundle 里没有安全模式文案')
