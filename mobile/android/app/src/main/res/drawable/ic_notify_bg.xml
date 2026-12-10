@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 守护通知左侧图标的圆角底（与应用图标背景同色），配合 clipToOutline 把图标裁成圆角方块 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#1A4AE0" />
-    <corners android:radius="10dp" />
-</shape>

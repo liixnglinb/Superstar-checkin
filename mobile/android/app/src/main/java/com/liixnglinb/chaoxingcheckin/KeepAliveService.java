@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
-import android.widget.RemoteViews;
 
 import androidx.core.app.NotificationCompat;
 
@@ -77,7 +76,10 @@ public class KeepAliveService extends Service {
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         int flags = PendingIntentFlags.updateCurrent();
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+        // 回到系统模板：部分 ROM 会在通知卡片左侧固定画「应用图标」（按包名缓存、覆盖安装后不刷新），
+        // 再叠上自定义布局里的图标就成了两个图标并排（用户截图反馈）。自定义布局解决不了那个缓存，
+        // 所以不再自己画图标——卡片左侧只留系统那一个。
+        return new NotificationCompat.Builder(context, CHANNEL_ID)
             // 专用单色小图标（当前应用图标的书 + 对勾）；以前用 applicationInfo.icon，
             // 通知栏会显示成旧版彩色图标
             .setSmallIcon(R.drawable.ic_stat_notify)
@@ -90,20 +92,8 @@ public class KeepAliveService extends Service {
                 launch == null
                     ? null
                     : android.app.PendingIntent.getActivity(context, 0, launch, flags)
-            );
-
-        // 自定义布局：卡片左侧的图标由 App 自己给（当前应用图标）。
-        // 系统模板左侧放的是系统按包名缓存的应用图标，覆盖安装后那个缓存不刷新
-        // （换版本号、换通知 ID、换频道都试过），通知里就一直显示旧版图标。
-        try {
-            builder.setCustomContentView(
-                new RemoteViews(context.getPackageName(), R.layout.notification_guard));
-            builder.setCustomBigContentView(
-                new RemoteViews(context.getPackageName(), R.layout.notification_guard_big));
-        } catch (Exception e) {
-            // 布局资源异常时退回系统模板：保活服务不能因为通知样式起不来
-        }
-        return builder.build();
+            )
+            .build();
     }
 
     /** PendingIntent 的 FLAG 常量（兼容旧 SDK，避免直接引高版本常量） */

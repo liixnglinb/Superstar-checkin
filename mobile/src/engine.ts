@@ -271,6 +271,15 @@ const imListeners = new Map<string, ImListener>()
 const imStates = new Map<string, ImAccountState>()
 /** 每个账号最近一次拿到的 IM 口令（只在内存里，供班级群链路换环信 token 用；不落盘、不进日志） */
 const imPasswords = new Map<string, string>()
+/**
+ * 监听器代次：stopListeners / startIm 每次都会 +1。
+ *
+ * startIm 是异步的（要拉 IM 口令、等握手），期间再起一次（比如刚添加完账号）就会和上一轮重叠：
+ * 上一轮醒来后继续往 imListeners 里塞监听器，同一个账号出现两条长连接——环信互相挤下线，
+ * 诊断日志里表现为「token-ok 之后再也没 opened」和反复的 token 被拒（2026-12-10 实测）。
+ * 代次对不上的那一轮直接作废。
+ */
+let imGeneration = 0
 /** 最近一次班级群扫描结果（界面展示用） */
 let classGroups: ClassGroup[] = []
 let courses: CourseInfo[] = []
@@ -581,6 +590,8 @@ async function processActivity(
 }
 
 function stopListeners(): void {
+  // 代次 +1：还在跑的 startIm 立刻作废，不会再往 imListeners 里补监听器
+  imGeneration++
   stopGroupScanLoop()
   for (const l of imListeners.values()) {
     try {
@@ -615,6 +626,28 @@ function refreshImState(): void {
 }
 
 /**
+ * 补写头像：老账号的 config 里可能没有 avatar 字段（以前拉用户信息只为了拿 IM 口令），
+ * 界面就永远停在首字色块。这里在每次拉用户信息时顺手补一次，只在缺的时候写盘。
+ */
+function backfillAvatar(username: string, avatar?: string): void {
+  if (!avatar) return
+  let changed = false
+  const acc = config?.accounts.find((a) => String(a.username) === String(username))
+  if (acc && !(acc as any).avatar) {
+    ;(acc as any).avatar = avatar
+    changed = true
+  }
+  if (accountManager && !accountManager.getMeta(username).avatar) {
+    accountManager.setAvatar(username, avatar)
+    changed = true
+  }
+  if (changed) {
+    saveConfig()
+    emit()
+  }
+}
+
+/**
  * IM：环信直连，每个账号一条独立长连接（与桌面 src/index.ts 的接线一致）。
  *
  * 学习通 App 同一台设备只能登一个账号，但本应用要「一次登录多个账号都能签到」，
@@ -627,6 +660,9 @@ async function startIm(): Promise<void> {
     pushLog('IM 未启动：尚未添加账号')
     return
   }
+  const gen = ++imGeneration
+  /** 本轮是否已被新一轮 stopListeners / startIm 顶掉 */
+  const stale = () => gen !== imGeneration
   for (const acc of accs) {
     const username = acc.username
     const meta = accountManager.getMeta(username)
@@ -639,11 +675,20 @@ async function startIm(): Promise<void> {
     accs.map(async (acc) => {
       const username = acc.username
       const meta = accountManager!.getMeta(username)
-      const st = imStates.get(username)!
+      const st = imStates.get(username)
+      if (stale() || !st) return
       if (!meta.cookie) {
         st.state = 'failed'
         st.reason = '本地没有这个账号的登录态，请重新登录一次'
         pushLog(`[${st.name}] IM 未启动：本地没有登录态`)
+        return
+      }
+      if (!meta.uid) {
+        // 没有 UID 就去换 token，环信会当成新用户自动建号：连得上但收不到任何消息，
+        // 还可能把本应用挤下线。直接判失败并说明原因。
+        st.state = 'failed'
+        st.reason = '本地没有这个账号的 UID，请重新登录一次账号'
+        pushLog(`[${st.name}] IM 未启动：本地没有 UID`)
         return
       }
       let listener: ImListener
@@ -657,10 +702,12 @@ async function startIm(): Promise<void> {
         return
       }
       listener.onStatusChange = () => {
+        if (stale()) return
         refreshImState()
         pushLog(listener.isConnected() ? `[${st.name}] IM 已连接` : `[${st.name}] IM 已断开，签到推送暂停（重连中）`)
       }
       listener.onDiagnostic = (d) => {
+        if (stale()) return
         recordDiag(`im:${d.code}`, `${st.name} ${d.message}`)
         if (d.code !== 'opened' && d.code !== 'token-ok') {
           st.reason = d.message
@@ -669,6 +716,7 @@ async function startIm(): Promise<void> {
         }
       }
       listener.onMessage(async (message: ImMessage) => {
+        if (stale()) return
         try {
           const att: any = (message as any)?.ext?.attachment
           if (!att || att.attachmentType !== 15) return
@@ -693,13 +741,24 @@ async function startIm(): Promise<void> {
       })
       imListeners.set(username, listener)
 
+      /** 重新拉一次 IM 口令（学习通每次下发可能不同；token 被拒时监听器用它自愈） */
+      const refreshPassword = async (): Promise<string | null> => {
+        const info = await withTimeout(getUserInfo(meta.cookie), 10000, '重新拉取 IM 口令')
+        const pw = info.imEncryptedPassword || null
+        if (pw) imPasswords.set(username, pw)
+        backfillAvatar(username, (info as any).avatar)
+        return pw
+      }
+
       // IM 口令：登录态下从 userLogin4Uname.do 拉一次（内存保存，不落盘）；拿不到不致命
       let imPassword: string | null = null
       try {
-        const info = await withTimeout(getUserInfo(meta.cookie), 10000, '拉取 IM 加密口令')
-        imPassword = info.imEncryptedPassword || null
-        if (imPassword) imPasswords.set(username, imPassword)
-        else {
+        imPassword = await refreshPassword()
+        if (stale()) {
+          listener.dispose()
+          return
+        }
+        if (!imPassword) {
           st.state = 'failed'
           st.reason = '学习通没有下发 IM 口令，重新登录一次账号即可恢复'
           pushLog(`[${st.name}] 未从学习通取到 IM 加密口令，IM 实时通道暂不可用`)
@@ -711,10 +770,24 @@ async function startIm(): Promise<void> {
       }
 
       try {
-        await listener.connect(meta.cookie, meta.uid, () => imPassword)
+        // 口令用可变引用：监听器被拒后自己重新拉一次（refreshPassword）再试
+        await listener.connect(
+          meta.cookie,
+          meta.uid,
+          () => imPasswords.get(username) || imPassword,
+          refreshPassword,
+        )
+        if (stale()) {
+          listener.dispose()
+          return
+        }
         // connect() 只等到「已调用 conn.open」，真正连上要等 onOpened：
         // 这里再等一次握手，超时就把原因落到状态里（界面直接显示，不再只显示「IM 未连接」）
         const opened = await listener.waitUntilOpen(15000)
+        if (stale()) {
+          listener.dispose()
+          return
+        }
         if (opened) {
           st.state = 'connected'
           st.reason = null
@@ -733,6 +806,7 @@ async function startIm(): Promise<void> {
       emit()
     }),
   )
+  if (stale()) return
   refreshImState()
   // 班级群链路：枚举群 → 按群拉历史（后台跑，失败只记日志，不影响 IM 监听）
   void scanClassGroups().catch((e: any) => {
@@ -811,17 +885,23 @@ export async function scanClassGroups(): Promise<ClassGroup[]> {
     const username = acc.username
     const meta = accountManager.getMeta(username)
     const imPassword = imPasswords.get(username)
-    if (!meta.cookie || !meta.uid || !imPassword) continue
+    const listener = imListeners.get(username)
+    if (!meta.cookie || !meta.uid) continue
 
-    let accessToken = ''
-    try {
-      accessToken = (await fetchEasemobToken(meta.uid, imPassword)).accessToken
-    } catch (e: any) {
-      pushLog(`[${meta.name}] 班级群扫描：换环信 token 失败（${e.message}）`)
-      continue
+    // 优先复用长连接已经换到的 token：每分钟再换一次会让环信把旧会话挤下线
+    // （2026-12-10 实测：连上 30 秒后被 close，随后重连一直握手不上）
+    let accessToken = listener?.getAccessToken() || ''
+    if (!accessToken) {
+      if (!imPassword) continue
+      try {
+        accessToken = (await fetchEasemobToken(meta.uid, imPassword)).accessToken
+      } catch (e: any) {
+        pushLog(`[${meta.name}] 班级群扫描：换环信 token 失败（${e.message}）`)
+        continue
+      }
     }
 
-    const pbRoot = imListeners.get(username)?.getProtobufRoot() || null
+    const pbRoot = listener?.getProtobufRoot() || null
     let groups: ImGroup[] = []
     try {
       groups = await listJoinedGroups(meta.uid, accessToken)
@@ -937,9 +1017,21 @@ export async function addAccount(username: string, password: string): Promise<st
   if ((info as any).avatar) accountManager.setAvatar(username, (info as any).avatar)
   handler = new CheckinHandler(config, accountManager)
   pushLog(`账号已添加：${info.name}（${info.schoolname || '未知学校'}）`)
-  await refreshCourses()
-  await setMode(mode)
   emit()
+  // 课程同步与 IM 连接放到后台：登录（账号密码 + 用户信息）到这里已经完成，
+  // 以前把课程分页拉取和 IM 握手（最长 15 秒）也算进「登录中…」，弹窗要转很久。
+  void (async () => {
+    try {
+      await refreshCourses()
+    } catch (e: any) {
+      pushLog(`课程列表刷新失败：${e?.message || e}`)
+    }
+    try {
+      await setMode(mode)
+    } catch (e: any) {
+      pushLog(`启动监听失败：${e?.message || e}`)
+    }
+  })()
   return info.name
 }
 
@@ -1001,12 +1093,30 @@ function guessImageMime(url: string): string {
  * 2026-12-08 抓包实测：课程封面与班级群图（`imageUrl`）**无登录态打开返回 403**，
  * 不能当公开直链。WebView 里 fetch 既跨域又带不上 Cookie，所以走原生 CapacitorHttp。
  * 取不到就返回 null，界面落回首字色块（不露破图）。
+ *
+ * 2026-12-10 实测：超星头像（`msg.pic`）与部分封面是 **http://** 地址，而安卓默认拦明文流量
+ * （Cleartext HTTP traffic not permitted），直接请求会抛错——这就是头像和封面一直不显示的原因。
+ * 这里先把协议升到 https 再试；服务器不支持 https 时再退回原地址（配合 network_security_config 放行）。
  */
 export async function fetchImageDataUrl(url: string): Promise<string | null> {
   const key = String(url || '').trim()
   if (!/^https?:\/\//i.test(key)) return null
   const cached = imageDataUrlCache.get(key)
   if (cached) return cached
+  const httpsUrl = key.replace(/^http:\/\//i, 'https://')
+  const candidates = httpsUrl !== key ? [httpsUrl, key] : [key]
+  for (const candidate of candidates) {
+    const dataUrl = await requestImageAsDataUrl(candidate)
+    if (!dataUrl) continue
+    if (imageDataUrlCache.size > 100) imageDataUrlCache.clear()
+    imageDataUrlCache.set(key, dataUrl)
+    return dataUrl
+  }
+  return null
+}
+
+/** 单次请求：原生 HTTP 带 Cookie 拉图，状态 2xx 且 content-type 是 image/* 才算成功 */
+async function requestImageAsDataUrl(target: string): Promise<string | null> {
   const cap = (window as any).Capacitor?.Plugins?.CapacitorHttp
   if (!cap || typeof cap.request !== 'function') return null
   const meta = accountManager
@@ -1017,7 +1127,7 @@ export async function fetchImageDataUrl(url: string): Promise<string | null> {
   if (!cookie) return null
   try {
     const res = await cap.request({
-      url: key,
+      url: target,
       method: 'GET',
       headers: { Cookie: cookie },
       responseType: 'arraybuffer',
@@ -1030,12 +1140,9 @@ export async function fetchImageDataUrl(url: string): Promise<string | null> {
     const headers = (res as any)?.headers || {}
     const type = String(headers['content-type'] || headers['Content-Type'] || '')
       .split(';')[0]
-      .trim() || guessImageMime(key)
+      .trim() || guessImageMime(target)
     if (!type.startsWith('image/')) return null
-    const dataUrl = `data:${type};base64,${b64}`
-    if (imageDataUrlCache.size > 100) imageDataUrlCache.clear()
-    imageDataUrlCache.set(key, dataUrl)
-    return dataUrl
+    return `data:${type};base64,${b64}`
   } catch {
     return null
   }

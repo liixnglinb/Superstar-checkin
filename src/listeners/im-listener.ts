@@ -45,6 +45,14 @@ type MessageHandler = (message: ImMessage, cookie: string) => void
 const PLATFORM_DOWN_RETRY_MS = 6 * 60 * 60 * 1000
 
 /**
+ * 环信拒绝 token 后的重试间隔：5 分钟。
+ *
+ * 和「口令根本拿不到」（6 小时）不同：被拒多半是口令被学习通轮换过，重新拉一次口令就能恢复，
+ * 锁 6 小时会让用户「重新登录后还要等半天」。5 分钟一次也不会对接口造成压力。
+ */
+const TOKEN_REJECTED_RETRY_MS = 5 * 60 * 1000
+
+/**
  * 识别学习通返回的「系统维护中」页（纯函数，可单元测试）。
  *
  * 旧路径遗留：2026-09-19 之前，/webim/me 返回 HTTP 200 + 一张「信息提示 /
@@ -140,8 +148,15 @@ export class ImListener {
   private uid = 0
   /** 取本账号 IM 加密口令的回调（启动时从 userLogin4Uname.do 拉取，内存保存）。 */
   private getImPassword: (() => string | null | undefined) | null = null
+  /** 重新拉一次 IM 口令（口令被学习通轮换后用它恢复；拿不到返回 null）。 */
+  private refreshImPassword: (() => Promise<string | null>) | null = null
+  /** 最近一次换到的环信 access_token（班级群扫描复用，避免同一个账号反复换 token 被挤下线）。 */
+  private accessToken = ''
   private handler: MessageHandler | null = null
   private connected = false
+  /** 已 dispose：SDK 的异步回调仍会打进来（onClosed/onError），必须一律忽略，
+   *  否则会对着已经释放的连接无限重连（2026-12-10 诊断日志里「token-ok 之后再也没 opened」就是它）。 */
+  private disposed = false
   private reconnectTimer: NodeJS.Timeout | null = null
   private refreshTimer: NodeJS.Timeout | null = null
   /** 握手看门狗：conn.open() 之后等 onOpened，超时判失败并重连 */
@@ -241,7 +256,7 @@ export class ImListener {
         if (this.connected) {
           clearInterval(timer)
           resolve(true)
-        } else if (Date.now() - started >= timeoutMs) {
+        } else if (this.disposed || Date.now() - started >= timeoutMs) {
           clearInterval(timer)
           resolve(false)
         }
@@ -261,7 +276,7 @@ export class ImListener {
     this.clearHandshakeWatchdog()
     this.handshakeTimer = setTimeout(() => {
       this.handshakeTimer = null
-      if (this.connected) return
+      if (this.disposed || this.connected) return
       this.diag('handshake-timeout', `握手超时：${Math.round(HANDSHAKE_TIMEOUT_MS / 1000)} 秒内没有收到环信「连接成功」回调`)
       logger.warn('IM 握手超时，判定本次连接失败并重连')
       try {
@@ -315,6 +330,7 @@ export class ImListener {
 
     this.conn.listen({
       onOpened: () => {
+        if (this.disposed) return
         this.clearHandshakeWatchdog()
         this.connected = true
         this.reconnectAttempt = 0
@@ -325,6 +341,7 @@ export class ImListener {
         this.onStatusChange?.(true)
       },
       onClosed: () => {
+        if (this.disposed) return
         this.clearHandshakeWatchdog()
         this.connected = false
         logger.warn('IM 协议连接关闭，准备重连')
@@ -333,6 +350,7 @@ export class ImListener {
         this.scheduleReconnect()
       },
       onTextMessage: (message: ImMessage) => {
+        if (this.disposed) return
         logger.debug('IM 收到消息', JSON.stringify(message).substring(0, 200))
         this.handler?.(message, this.cookie)
       },
@@ -349,6 +367,7 @@ export class ImListener {
       onOnline: () => {},
       onOffline: () => logger.warn('IM 下线'),
       onError: async (message: any) => {
+        if (this.disposed) return
         logger.warn('IM 协议错误', message)
         this.clearHandshakeWatchdog()
         // 任何错误都先标记断开，保证看门狗状态一致
@@ -376,10 +395,16 @@ export class ImListener {
     })
   }
 
-  async connect(cookie: string, uid: number, getImPassword?: () => string | null | undefined): Promise<void> {
+  async connect(
+    cookie: string,
+    uid: number,
+    getImPassword?: () => string | null | undefined,
+    refreshImPassword?: () => Promise<string | null>,
+  ): Promise<void> {
     this.cookie = cookie
     this.uid = uid
     if (getImPassword) this.getImPassword = getImPassword
+    if (refreshImPassword) this.refreshImPassword = refreshImPassword
     try {
       await this.openWithFreshToken()
       this.startTokenRefresh()
@@ -387,7 +412,7 @@ export class ImListener {
       this.reconnectFailCount++
       if (e?.retryAfterMs) {
         // IM 暂不可用（口令未拿到 / token 被拒）：不是本机/账号问题，降为低频重试并且不当成错误刷屏
-        logger.warn(`IM 通道当前不可用：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 3600000)} 小时探测一次，签到检测由轮询承担`)
+        logger.warn(`IM 通道当前不可用：${e.message}；已降为每 ${Math.round(e.retryAfterMs / 60000)} 分钟探测一次`)
       } else {
         // 首次连接失败（Cookie 失效 / 网络抖动等）：记录日志并调度重连，不向调用方抛错
         logger.error(`IM 连接失败（hybrid/poll 模式由轮询兜底）: ${e.message}`)
@@ -396,9 +421,18 @@ export class ImListener {
     }
   }
 
+  /** 最近一次换到的环信 access_token（班级群扫描复用，避免同一账号反复换 token） */
+  getAccessToken(): string {
+    return this.accessToken
+  }
+
   /** 重新拉取 IM token 并打开连接 */
   private async openWithFreshToken(): Promise<void> {
+    if (this.disposed) return
     const token = await this.fetchToken()
+    if (this.disposed) return
+    // dispose 之后 conn 已被置空：不能再 open（否则抛 TypeError，且看门狗会一直重连）
+    if (!this.conn) throw new Error('连接实例已释放')
     this.diag('token-ok', '已换取环信 token，正在建立长连接')
     this.conn.open({
       apiUrl: EASEMOB.API_URL,
@@ -415,7 +449,7 @@ export class ImListener {
    *  避免对已失效接口高频发送无效请求刷屏日志。
    *  @param platformDownMs 平台侧明确不可用时的固定重试间隔（如「系统维护中」→ 6 小时） */
   private scheduleReconnect(delayMs = 5000, platformDownMs?: number) {
-    if (this.reconnectTimer) return
+    if (this.disposed || this.reconnectTimer) return
     this.reconnectFailCount++
 
     // 平台侧已确认未开放：无论从哪条路径进来（含环信握手失败触发的 onError）都统一低频探测，
@@ -427,6 +461,7 @@ export class ImListener {
       this.reconnectAttempt++
       this.reconnectTimer = setTimeout(async () => {
         this.reconnectTimer = null
+        if (this.disposed) return
         try {
           await this.openWithFreshToken()
           this.reconnectAttempt = 0
@@ -448,6 +483,7 @@ export class ImListener {
     this.reconnectAttempt++
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null
+      if (this.disposed) return
       try {
         logger.info(`IM 重连中（第 ${this.reconnectAttempt} 次）...`)
         await this.openWithFreshToken()
@@ -464,9 +500,9 @@ export class ImListener {
    *  仅刷新 token 缓存，不重复调用 conn.open（重复 open 会触发环信异常）。
    *  连接断开时交给重连逻辑处理，这里只维护缓存。 */
   private startTokenRefresh() {
-    if (this.refreshTimer) return
+    if (this.disposed || this.refreshTimer) return
     this.refreshTimer = setInterval(async () => {
-      if (!this.connected) return // 未连接时交给重连逻辑处理
+      if (this.disposed || !this.connected) return // 未连接时交给重连逻辑处理
       try {
         await this.fetchToken()
         logger.debug('IM token 已刷新')
@@ -476,6 +512,32 @@ export class ImListener {
     }, this.tokenRefreshMs)
   }
 
+  /** 重新拉一次 IM 口令（学习通每次下发可能不同）；拉不到返回 null，不抛错 */
+  private async refreshPassword(): Promise<string | null> {
+    if (!this.refreshImPassword) return null
+    try {
+      const fresh = (await this.refreshImPassword()) || null
+      if (fresh) this.getImPassword = () => fresh
+      return fresh
+    } catch {
+      return null
+    }
+  }
+
+  /** 用给定口令换一次 token（成功才更新缓存的 access_token） */
+  private async exchangeToken(imPassword: string): Promise<string> {
+    const { accessToken } = await fetchEasemobToken(this.uid, imPassword, undefined, (d) => {
+      // 只记形状类别、长度与口令来源：口令原文、密文、token 一律不进日志
+      const source = d.source === 'des' ? 'DES 解密' : '原文口令'
+      this.diag(
+        'password-format',
+        `IM 口令格式：${d.format.category}，长度 ${d.format.length} 字符，口令来源：${source}`,
+      )
+    })
+    this.accessToken = accessToken
+    return accessToken
+  }
+
   /**
    * 仅拉取 token，不触发 conn.open。
    *
@@ -483,9 +545,12 @@ export class ImListener {
    * userLogin4Uname.do 拿到的 DES 加密口令，向环信 token 接口直连换取
    * access_token（见 providers/im-token.ts）。口令拿不到时抛带 retryAfterMs
    * 的错误，走 6 小时低频探测（重登后口令会重新拉取，重试时自动恢复）。
+   *
+   * 2026-12-10：被拒时先重新拉一次口令再试——学习通每次 userLogin4Uname.do 下发的
+   * 口令可能不同（多账号 / 多次启动会互相顶掉旧口令），旧口令换 token 必然 400。
    */
   private async fetchToken(): Promise<string> {
-    const imPassword = this.getImPassword?.()
+    let imPassword = this.getImPassword?.() || (await this.refreshPassword())
     if (!imPassword) {
       this.platformDown = true
       if (this.platformDownSince === null) this.platformDownSince = Date.now()
@@ -495,31 +560,38 @@ export class ImListener {
       throw err
     }
     try {
-      const { accessToken } = await fetchEasemobToken(this.uid, imPassword, undefined, (d) => {
-        // 只记形状类别、长度与口令来源：口令原文、密文、token 一律不进日志
-        const source = d.source === 'des' ? 'DES 解密' : '原文口令'
-        this.diag(
-          'password-format',
-          `IM 口令格式：${d.format.category}，长度 ${d.format.length} 字符，口令来源：${source}`,
-        )
-      })
-      return accessToken
+      return await this.exchangeToken(imPassword)
     } catch (e: any) {
-      // token 被拒/接口异常：同样降为低频探测，避免对着死口令高频刷请求
-      if (e?.message?.includes('被拒') || e?.message?.includes('解密失败')) {
-        this.platformDown = true
-        if (this.platformDownSince === null) this.platformDownSince = Date.now()
-        this.diag('token-rejected', `环信拒绝了这个账号的 token：${e.message}`)
-        const err: any = new Error(e.message)
-        err.retryAfterMs = PLATFORM_DOWN_RETRY_MS
-        throw err
+      if (!e?.message?.includes('被拒')) {
+        this.diag('token-error', `换取环信 token 失败：${e?.message || '未知错误'}`)
+        throw e
       }
-      this.diag('token-error', `换取环信 token 失败：${e?.message || '未知错误'}`)
-      throw e
+      // 口令可能已被轮换：重新拉一次再试一次，还是被拒才判这个账号的 IM 不可用
+      const fresh = await this.refreshPassword()
+      if (fresh && fresh !== imPassword) {
+        try {
+          return await this.exchangeToken(fresh)
+        } catch (e2: any) {
+          e = e2
+          if (!e?.message?.includes('被拒')) {
+            this.diag('token-error', `换取环信 token 失败：${e?.message || '未知错误'}`)
+            throw e
+          }
+        }
+      }
+      this.platformDown = true
+      if (this.platformDownSince === null) this.platformDownSince = Date.now()
+      this.diag('token-rejected', `环信拒绝了这个账号的 token：${e.message}`)
+      const err: any = new Error(e.message)
+      err.retryAfterMs = TOKEN_REJECTED_RETRY_MS
+      throw err
     }
   }
 
   dispose() {
+    // 先置标记：SDK 的 onClosed / onError 是异步回调，dispose 之后仍会打进来，
+    // 不挡住的话它们会对已释放的连接继续 scheduleReconnect（无限重连、token 反复换）
+    this.disposed = true
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.refreshTimer) clearInterval(this.refreshTimer)
     this.clearHandshakeWatchdog()
@@ -532,5 +604,6 @@ export class ImListener {
     }
     this.conn = null
     this.connected = false
+    this.accessToken = ''
   }
 }

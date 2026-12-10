@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  超星的头像（msg.pic）与部分课程封面还是 http:// 地址，而安卓默认拦明文流量
+  （Cleartext HTTP traffic not permitted），直接请求会抛错——头像和封面就一直不显示。
+
+  fetchImageDataUrl 会先把协议升到 https 再试；只有服务器不支持 https 时才退回原地址，
+  所以这里只给超星域名放行明文流量，其它域名一律禁止。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">chaoxing.com</domain>
+    </domain-config>
+</network-security-config>

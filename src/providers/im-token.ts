@@ -144,6 +144,23 @@ export interface ImPasswordDiagnostic {
 
 export type TokenFetchFn = (url: string, body: Record<string, string>) => Promise<any>
 
+/**
+ * 从环信的错误响应体里挑出可读原因（纯函数，可单元测试）。
+ *
+ * 环信被拒时会把真实原因放在响应体里（`error` / `error_description`，例如口令错误、
+ * 用户不存在、被其它设备挤下线）。响应体不会回显口令，所以可以安全地进诊断日志；
+ * 只挑这几个已知键名，避免把整个响应体（可能含意外字段）写进日志。
+ */
+export function describeEasemobError(body: any): string {
+  if (!body) return ''
+  if (typeof body === 'string') return body.trim().slice(0, 120)
+  if (typeof body !== 'object') return ''
+  const parts = [body.error, body.error_description, body.message, body.msg]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim())
+  return parts.join(' / ').slice(0, 120)
+}
+
 /** 默认 token 请求：JSON 体（Easemob REST API 文档格式）。 */
 async function defaultTokenFetch(url: string, body: Record<string, string>): Promise<any> {
   const res = await axios.post(url, body, {
@@ -183,7 +200,11 @@ export async function fetchEasemobToken(
   } catch (e: any) {
     const status = e?.response?.status
     if (status === 400 || status === 401) {
-      throw new Error(`环信 token 换取被拒（HTTP ${status}）：IM 口令可能已失效，请重启软件重新登录一次`)
+      // 带上环信给的原因（不含凭据），否则界面只能显示一句「口令可能已失效」，没法定位
+      const reason = describeEasemobError(e?.response?.data)
+      throw new Error(
+        `环信 token 换取被拒（HTTP ${status}${reason ? `：${reason}` : ''}）：IM 口令可能已失效，请重启软件重新登录一次`,
+      )
     }
     throw new Error(`环信 token 接口请求失败: ${e.message}`)
   }

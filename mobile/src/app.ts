@@ -2124,7 +2124,6 @@ function miniScreenHtml(
   const attr = (k: string, v?: string): string => ` data-tt-${k}="${v || 'current'}"`
   return `
   <span class="tt-screen"${attr('mode', opts.mode)}${attr('black', opts.black)}${attr('nav', opts.nav)}${attr('anim', opts.anim)}${attr('glass', opts.glass)}>
-    <span class="tt-head"><i class="tt-title"></i><i class="tt-dot"></i></span>
     <span class="tt-card"><i class="tt-avatar"></i><i class="tt-lines"><b></b><b class="is-short"></b></i></span>
     <span class="tt-charts"><i class="tt-chart">${ICON_SPARK}</i><i class="tt-chart is-alt">${ICON_SPARK}</i></span>
     <span class="tt-nav"><i class="is-active"></i><i></i><i></i></span>
@@ -2876,6 +2875,8 @@ function renderSheet(): void {
     }
     layer.innerHTML = sheetState ? sheetHtml(sheetState) : ''
     bindSheet()
+    // 账号信息弹层里的头像也是 data-cover-src 占位：不给它补水就永远停在首字色块
+    void hydrateCovers()
   }
   const mKey = modalState
     ? `${modalState.title}|${modalState.msg}|${modalState.confirmLabel}|${modalState.confirmDisabled ? 1 : 0}`

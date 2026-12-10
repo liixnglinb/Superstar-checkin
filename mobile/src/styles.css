@@ -686,11 +686,19 @@ input::placeholder { color: var(--text-muted); }
 }
 
 /* —————————————————————————— 底部弹层 —————————————————————————— */
-.sheet-backdrop,
-.modal-backdrop {
+.sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 2000;
+  background: var(--scrim);
+  animation: fade-in var(--dur-medium) var(--ease-standard);
+}
+/* 确认弹窗必须盖在已经打开的弹层之上：弹层是 2001，弹窗以前也是 2000，
+   结果「账号信息」里点「删除账号」弹出的确认框被弹层整个挡住，看起来像点了没反应 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
   background: var(--scrim);
   animation: fade-in var(--dur-medium) var(--ease-standard);
 }
@@ -888,6 +896,12 @@ input::placeholder { color: var(--text-muted); }
 .empty .btn { margin-top: 12px; }
 
 /* —————————————————————————— 课程 —————————————————————————— */
+/* 课程卡片之间必须留间距：以前没有这条规则，卡片直接贴在一起（圆角 + 阴影叠起来像互相压住） */
+.courses-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .course-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -3141,14 +3155,7 @@ body.lp-open { overflow: hidden; }
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   overflow: hidden;
 }
-.tt-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-.tt-title { width: 17px; height: 4px; border-radius: 2px; background: var(--text-primary); opacity: 0.75; }
-.tt-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--emerald); }
+/* 缩略图只留「状态卡 + 两个折线卡 + 底栏」：标题条与绿点占地方又和内容抢位置，去掉 */
 .tt-card {
   display: flex;
   align-items: center;
