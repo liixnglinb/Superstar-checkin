@@ -114,6 +114,24 @@ test('字阶：统一 rem，--ts 全局等比缩放；底栏高度与底部留�
   assert.ok(css.includes('font-variant-numeric: tabular-nums'), '缺少等宽数字规则')
 })
 
+test('底栏长按拖动排序 + 签到详情 + 触感收敛 + 玻璃预览同源', () => {
+  const css = out.css
+  // 底栏：长按拖动排序（被「拿起来」的玻璃胶囊 + 顺序持久化）
+  assert.ok(out.appSrc.includes('bindNavReorder'), 'app.ts 没有底栏拖动排序')
+  assert.ok(out.appSrc.includes('voyra-nav-order'), '拖动后的顺序没有持久化')
+  assert.ok(css.includes('.nav-ghost'), '缺少被「拿起来」的胶囊样式')
+  assert.ok(/\.bottom-nav\s*\{[^}]*touch-action:\s*none/.test(css), '底栏没有关掉浏览器横滑（拖动会被打断）')
+  // 最近签到：点任意一行（成功 / 失败）看详情
+  assert.ok(out.appSrc.includes('data-history-idx'), '签到记录行没有详情入口')
+  assert.ok(out.appSrc.includes('historyDetail'), '没有签到详情弹层')
+  // 触感：不再用 NotificationType 的长波形，成功 / 报错改成短促的 click
+  assert.ok(!out.navSrc.includes('Haptics.notification('), '还在用 NotificationType 的长波形')
+  assert.ok(out.navSrc.includes('ImpactStyle.Medium'), '成功 / 报错没有改成短促的 click')
+  // 玻璃：大预览 / 缩略图的底栏和真机读同一组变量，不再各写一套 is-glass-* 规则
+  assert.ok(css.includes('--glass-alpha'), '缺少玻璃透明度变量 --glass-alpha')
+  assert.ok(!css.includes('.is-glass-'), '预览还在用各写一套的 is-glass-* 规则')
+})
+
 test('顶栏与内容连成一体（无分割线）；更新弹窗内容再长也不超出屏幕', () => {
   const css = out.css
   // 顶栏：底色跟画布走、不带高光与阴影 —— 标题栏和下面内容之间没有分割线，也没有色带

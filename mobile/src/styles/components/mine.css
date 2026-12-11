@@ -47,7 +47,7 @@
 .acct-dot.is-online { background: var(--emerald); }
 .acct-dot.is-connecting { background: var(--amber); }
 
-/* 签到记录行：头像 + 课程 + 结果 + 姓名 + 手机号 */
+/* 签到记录行：头像 + 课程 + 结果 + 姓名 + 手机号；点整行打开签到详情 */
 .history-row {
   display: flex;
   flex-direction: row;
@@ -55,6 +55,9 @@
   gap: 12px;
   padding: 12px 16px;
 }
+.history-row.is-tappable { cursor: pointer; }
+.history-row.is-tappable:active { background: var(--bg-surface-alt); }
+.history-row .chev { margin-left: auto; }
 .history-row .mine-avatar { width: 40px; height: 40px; font-size: 1rem; flex: none; }
 .history-main { flex: 1; min-width: 0; }
 .history-main .t,

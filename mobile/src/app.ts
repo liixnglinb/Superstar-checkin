@@ -826,13 +826,44 @@ function fmtBuildMeta(): string {
 
 // —— Tab 切换（与 ui-navigation 的类名口径一致，程序内跳转用） ——
 const TAB_TITLE: Record<Tab, string> = { checkin: '签到助手', courses: '课程', mine: '我的' }
-/** Tab 顺序：决定切换方向（向右切 / 向左切）与底部指示器位置 */
-const TAB_ORDER: Record<Tab, number> = { checkin: 0, courses: 1, mine: 2 }
 const TAB_LIST: Tab[] = ['checkin', 'courses', 'mine']
+/**
+ * 底栏从左到右的 Tab 顺序：决定切换方向（向右切 / 向左切）与底部指示器位置。
+ * 用户在底栏上长按拖动排序后存进 localStorage（见 bindNavReorder）。
+ */
+const NAV_ORDER_KEY = 'voyra-nav-order'
+let navOrder: Tab[] = readNavOrder()
 let prevTabIdx = 0
 
+function readNavOrder(): Tab[] {
+  try {
+    const raw = JSON.parse(readStr(NAV_ORDER_KEY) || 'null')
+    if (Array.isArray(raw)) {
+      const list = raw.filter((t: any): t is Tab => TAB_LIST.includes(t as Tab))
+      if (list.length === TAB_LIST.length && new Set(list).size === TAB_LIST.length) return list
+    }
+  } catch {
+    /* 坏数据回落默认顺序 */
+  }
+  return [...TAB_LIST]
+}
+function navSlot(t: Tab): number {
+  return Math.max(0, navOrder.indexOf(t))
+}
+function writeNavOrder(): void {
+  writeStr(NAV_ORDER_KEY, JSON.stringify(navOrder))
+}
+/** 把顺序写到 DOM：grid 里用 order 排位，指示器回到当前 Tab 所在的格子 */
+function applyNavOrder(): void {
+  document.querySelectorAll<HTMLElement>('.bottom-nav .nav-item').forEach((n) => {
+    n.style.order = String(navSlot((n.dataset['target'] || 'checkin') as Tab))
+  })
+  const nav = document.querySelector<HTMLElement>('.bottom-nav')
+  if (nav) nav.style.setProperty('--nav-idx', String(navSlot(tab)))
+}
+
 function applyTabClasses(next: Tab): void {
-  const nextIdx = TAB_ORDER[next] ?? 0
+  const nextIdx = navSlot(next)
   const dir = nextIdx > prevTabIdx ? 1 : nextIdx < prevTabIdx ? -1 : 0
   // 选项卡动画：滑动（按方向滑入）/ 淡入（不带位移）
   const dirClass =
@@ -905,6 +936,147 @@ function switchTab(next: Tab): void {
       renderTab(next)
       if (needBind) bindPanels()
     }),
+  )
+}
+
+/**
+ * 底栏长按拖动排序（像 FlClash 那样把图标「拿起来」左右拖）。
+ *
+ * 长按 380ms 抬起：克隆出一个放大的玻璃胶囊跟着手指走，原位留一个淡掉的占位；
+ * 拖过相邻图标的中心线就换位（其余图标用 FLIP 滑过去），松手后胶囊落回新位置并记住顺序。
+ * 手指在抬起前先动了（> 8px）就当普通滑动取消；拖动结束后那一下 click 不算切页。
+ */
+function bindNavReorder(): void {
+  const nav = document.querySelector<HTMLElement>('.bottom-nav')
+  if (!nav) return
+  const items = (): HTMLElement[] => Array.from(nav.querySelectorAll<HTMLElement>('.nav-item'))
+  const tabOf = (n: HTMLElement): Tab => (n.dataset['target'] || 'checkin') as Tab
+  let pressTimer = 0
+  let pressed: { el: HTMLElement; x: number; y: number } | null = null
+  let drag: { el: HTMLElement; tab: Tab; ghost: HTMLElement; x0: number; y0: number; slot: number; left0: number; top0: number } | null = null
+  let swallowClick = false
+
+  const clearPress = (): void => {
+    window.clearTimeout(pressTimer)
+    pressTimer = 0
+    pressed = null
+  }
+  const lift = (el: HTMLElement, x: number, y: number): void => {
+    const r = el.getBoundingClientRect()
+    const ghost = el.cloneNode(true) as HTMLElement
+    ghost.classList.add('nav-ghost')
+    ghost.classList.remove('is-pressed')
+    ghost.style.width = `${r.width}px`
+    ghost.style.height = `${r.height}px`
+    ghost.style.left = `${r.left}px`
+    ghost.style.top = `${r.top}px`
+    ghost.style.transform = 'translate(0px, 0px) scale(1.16)'
+    document.body.appendChild(ghost)
+    el.classList.add('is-lifted')
+    nav.classList.add('is-reordering')
+    drag = { el, tab: tabOf(el), ghost, x0: x, y0: y, slot: navSlot(tabOf(el)), left0: r.left, top0: r.top }
+    swallowClick = true
+    window.setTimeout(() => (swallowClick = false), 600)
+    hapticLight()
+  }
+  const moveTo = (slot: number): void => {
+    if (!drag || slot === drag.slot) return
+    // FLIP：先记下其余图标的位置，换位后再从旧位置滑到新位置
+    const others = items().filter((n) => n !== drag!.el)
+    const before = new Map<HTMLElement, number>(others.map((n) => [n, n.getBoundingClientRect().left]))
+    const from = drag.slot
+    navOrder.splice(from, 1)
+    navOrder.splice(slot, 0, drag.tab)
+    drag.slot = slot
+    applyNavOrder()
+    others.forEach((n) => {
+      const dx = (before.get(n) || 0) - n.getBoundingClientRect().left
+      if (!dx) return
+      n.style.transition = 'none'
+      n.style.transform = `translateX(${dx}px)`
+      void n.offsetWidth
+      n.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1)'
+      n.style.transform = ''
+    })
+    hapticLight()
+  }
+  const drop = (): void => {
+    if (!drag) return
+    const d = drag
+    drag = null
+    const r = d.el.getBoundingClientRect()
+    d.ghost.style.transform = `translate(${r.left - d.left0}px, ${r.top - d.top0}px) scale(1)`
+    d.ghost.classList.add('is-dropping')
+    window.setTimeout(() => {
+      d.ghost.remove()
+      d.el.classList.remove('is-lifted')
+      nav.classList.remove('is-reordering')
+      items().forEach((n) => {
+        n.style.transition = ''
+        n.style.transform = ''
+      })
+    }, 240)
+    writeNavOrder()
+    applyNavOrder()
+  }
+
+  nav.addEventListener('pointerdown', (ev) => {
+    if (drag || ev.button > 0) return
+    const el = (ev.target as HTMLElement).closest<HTMLElement>('.nav-item')
+    if (!el) return
+    clearPress()
+    pressed = { el, x: ev.clientX, y: ev.clientY }
+    pressTimer = window.setTimeout(() => {
+      pressTimer = 0
+      const p = pressed
+      pressed = null
+      if (p) lift(p.el, p.x, p.y)
+    }, 380)
+  })
+  window.addEventListener(
+    'pointermove',
+    (ev) => {
+      if (drag) {
+        ev.preventDefault()
+        const dx = ev.clientX - drag.x0
+        const dy = Math.max(-28, Math.min(28, (ev.clientY - drag.y0) * 0.5))
+        drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(1.16)`
+        const cur = drag.slot
+        const others = items().filter((n) => n !== drag!.el)
+        if (cur > 0) {
+          const prev = others.find((n) => navSlot(tabOf(n)) === cur - 1)
+          const pr = prev?.getBoundingClientRect()
+          if (pr && ev.clientX < pr.left + pr.width / 2) return moveTo(cur - 1)
+        }
+        if (cur < TAB_LIST.length - 1) {
+          const next = others.find((n) => navSlot(tabOf(n)) === cur + 1)
+          const nr = next?.getBoundingClientRect()
+          if (nr && ev.clientX > nr.left + nr.width / 2) return moveTo(cur + 1)
+        }
+        return
+      }
+      if (pressed && (Math.abs(ev.clientX - pressed.x) > 8 || Math.abs(ev.clientY - pressed.y) > 8)) clearPress()
+    },
+    { passive: false },
+  )
+  const onEnd = (): void => {
+    clearPress()
+    drop()
+  }
+  window.addEventListener('pointerup', onEnd)
+  window.addEventListener('pointercancel', onEnd)
+  // 长按按钮会弹上下文菜单：底栏上不要
+  nav.addEventListener('contextmenu', (ev) => ev.preventDefault())
+  // 拖动结束后的那一下 click 不算切页（捕获阶段先于按钮自己的监听）
+  nav.addEventListener(
+    'click',
+    (ev) => {
+      if (!swallowClick) return
+      swallowClick = false
+      ev.stopPropagation()
+      ev.preventDefault()
+    },
+    true,
   )
 }
 
@@ -1085,21 +1257,23 @@ function bindBootLayer(): void {
 /**
  * 签到记录行：学习通头像 + 课程 + 结果 + 账号姓名 + 手机号。
  * 「折叠签到信息」只收起时间与结果说明，账号身份（头像 / 姓名 / 手机号）始终显示。
+ * 点整行打开签到详情（idx = 这条记录在 getHistory() 里的位置）。
  */
-function historyRowHtml(r: any, collapse: boolean): string {
+function historyRowHtml(r: any, collapse: boolean, idx: number): string {
   const cfgAccounts: any[] = data.getConfig()?.accounts || []
   const acc = cfgAccounts.find((a: any) => String(a.username) === String(r.account))
   const name = String(r.accountName || acc?.name || r.account || '')
   const phone = String(r.account || acc?.username || '')
   const detail = [r.message ? esc(String(r.message)) : '', r.timestamp ? fmtTime(r.timestamp) : ''].filter(Boolean).join(' · ')
   return `
-  <div class="list-item history-row">
+  <div class="list-item history-row is-tappable" data-history-idx="${idx}">
     ${avatarHtml({ avatar: acc?.avatar, name, username: phone })}
     <div class="history-main">
       <div class="t">${esc(r.courseName || '签到')} <span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></div>
       <div class="s">${esc(name)}${phone && phone !== name ? ` · ${esc(phone)}` : ''}</div>
       ${collapse || !detail ? '' : `<div class="s">${detail}</div>`}
     </div>
+    <span class="chev">${ICON_CHEV_16}</span>
   </div>`
 }
 
@@ -1110,7 +1284,7 @@ function activityHtml(): string {
     return `<div class="empty-state"><p>${st.accounts > 0 ? '还没有签到记录' : '添加账号后开始监听'}</p></div>`
   }
   const collapse = !!data.getConfig()?.ui?.collapseSigninDetails
-  return history.map((r: any) => historyRowHtml(r, collapse)).join('')
+  return history.map((r: any, i: number) => historyRowHtml(r, collapse, i)).join('')
 }
 
 /**
@@ -2482,7 +2656,6 @@ function bindAbout(): void {
   body.querySelector('#btn-check-update')?.addEventListener('click', () => void runUpdateCheck(true))
   body.querySelector('#btn-about-project')?.addEventListener('click', () => window.open(REPO_URL, '_blank'))
   body.querySelector('#btn-about-disclaimer')?.addEventListener('click', () => {
-    hapticLight()
     openDisclaimer()
   })
   body.querySelectorAll<HTMLElement>('[data-update-channel]').forEach((b) =>
@@ -2559,7 +2732,6 @@ function bindSwatches(body: HTMLElement): void {
         accentLongPressed = false
         return
       }
-      hapticLight()
       withThemeTransition(() => {
         writeStr(ACCENT_SYSTEM_KEY, '')
         writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
@@ -2570,7 +2742,6 @@ function bindSwatches(body: HTMLElement): void {
   })
   // 第一格「跟随系统」：主色取系统强调色（Android 12+ 才有；拿不到就回落默认色）
   body.querySelector<HTMLElement>('[data-accent-system]')?.addEventListener('click', () => {
-    hapticLight()
     withThemeTransition(() => {
       writeStr(ACCENT_SYSTEM_KEY, '1')
       applyAppearance()
@@ -2595,7 +2766,7 @@ function bindSwatches(body: HTMLElement): void {
         const hex = b.getAttribute('data-accent-owned') || ''
         if (!hex) return
         accentLongPressed = true
-        hapticError()
+        hapticLight()
         openAccentMenu(hex, b)
       }, 480)
     })
@@ -2606,7 +2777,6 @@ function bindSwatches(body: HTMLElement): void {
   })
   // 「＋」自定义颜色：展开页内面板
   body.querySelector<HTMLElement>('[data-accent-custom]')?.addEventListener('click', () => {
-    hapticLight()
     if (!openCustomPanelFn) return
     const panel = body.querySelector<HTMLElement>('#custom-color')
     if (panel && !panel.hidden) {
@@ -2647,10 +2817,13 @@ function renderThemePage(): void {
   body.innerHTML = `
   <div class="theme-preview">
     <div class="tp-phone">
+      <div class="tp-statusbar"><i class="tp-time"></i><i class="tp-dots"><b></b><b></b><b></b></i></div>
       <div class="tp-head"><span class="tp-title">签到助手</span><span class="tp-pill"><i class="tp-dot"></i>监听中</span></div>
-      <div class="tp-card"><span class="tp-icon"></span><span class="tp-lines"><i></i><i class="is-short"></i></span></div>
-      <div class="tp-tiles"><span class="tp-tile"></span><span class="tp-tile is-primary"></span></div>
-      <div class="tp-rows"><i></i><i></i><i></i></div>
+      <div class="tp-card"><span class="tp-icon">${ICON_CHECK_20}</span><span class="tp-lines"><i></i><i class="is-short"></i></span><span class="tp-chip"></span></div>
+      <div class="tp-tiles"><span class="tp-tile">${ICON_PIN}</span><span class="tp-tile is-primary">${ICON_SCAN}</span></div>
+      <div class="tp-seg"><i></i><i class="is-active"></i><i></i></div>
+      <div class="tp-switch"><i></i><b></b></div>
+      <div class="tp-rows"><i></i><i></i></div>
       <div class="tp-nav"><i class="is-active"></i><i></i><i></i></div>
     </div>
   </div>
@@ -2771,15 +2944,17 @@ function syncThemePageState(): void {
     const a = pick('anim', anim)
     const g = pick('glass', glass)
     el.className = `tt-screen is-${m}${b === 'pure' && m !== 'light' ? ' is-pure' : ''}`
+    // 玻璃档位不挂类名：只写 data-tt-glass，由 CSS 在缩略图作用域里覆盖玻璃变量（见 theme-page.css）
+    el.setAttribute('data-tt-glass', g)
     const navEl = el.querySelector<HTMLElement>('.tt-nav')
-    if (navEl) navEl.className = `tt-nav is-${n} is-${a} is-glass-${g}`
+    if (navEl) navEl.className = `tt-nav is-${n} is-${a}`
   })
 
-  // 2) 顶部大预览
+  // 2) 顶部大预览（底栏直接读真机那组玻璃变量，切档立刻变）
   const phone = body.querySelector<HTMLElement>('.tp-phone')
   if (phone) phone.classList.toggle('is-pure', black === 'pure' && resolved === 'dark')
   const tpNav = body.querySelector<HTMLElement>('.tp-nav')
-  if (tpNav) tpNav.className = `tp-nav is-${nav} is-glass-${glass}`
+  if (tpNav) tpNav.className = `tp-nav is-${nav}`
 
   // 3) 选中态：aria + 对勾
   const current: Record<string, string> = { mode, black, nav, anim, glass }
@@ -2866,7 +3041,6 @@ function bindTheme(): void {
   body.querySelectorAll<HTMLElement>('[data-theme-pick]').forEach((b) => {
     b.addEventListener('click', () => {
       const [kind, value] = (b.getAttribute('data-theme-pick') || '').split(':')
-      hapticLight()
       if (kind === 'mode') {
         // 切主题走过渡动画；主题页里不重建底层页面
         switchThemeSmooth(value as ThemeMode)
@@ -2999,7 +3173,6 @@ function bindTheme(): void {
   // 文本缩放：跟随系统 / 自定义
   body.querySelectorAll<HTMLElement>('[data-scale-mode]').forEach((b) => {
     b.addEventListener('click', () => {
-      hapticLight()
       withThemeTransition(() => {
         writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
         applyAppearance()
@@ -3125,6 +3298,7 @@ type SheetState =
   | { kind: 'account'; username: string }
   | { kind: 'locations' }
   | { kind: 'history' }
+  | { kind: 'historyDetail'; index: number }
 type ModalState = {
   title: string
   msg: string
@@ -3160,11 +3334,15 @@ function sheetKey(s: SheetState | null): string {
   if (!s) return ''
   if (s.kind === 'course') return `course:${s.courseId}:${s.edit ? 'edit' : 'view'}`
   if (s.kind === 'account') return `account:${s.username}`
+  if (s.kind === 'historyDetail') return `historyDetail:${s.index}`
   return s.kind
 }
+/** 从「全部签到记录」点进详情时记住来路，详情里可以返回列表 */
+let sheetReturn: SheetState | null = null
 function openSheet(s: SheetState): void {
   closePopupMenu()
   closePicker()
+  sheetReturn = sheetState?.kind === 'history' && s.kind === 'historyDetail' ? sheetState : null
   sheetState = s
   if (s.kind === 'history') historyShown = HISTORY_PAGE
   // openSheet 是显式的「打开 / 刷新」动作，必须重绘：
@@ -3337,6 +3515,16 @@ function renderSheet(): void {
   }
 }
 
+/** 签到记录行：点开看详情（成功、失败都能看） */
+function bindHistoryRows(scope: ParentNode): void {
+  scope.querySelectorAll<HTMLElement>('[data-history-idx]').forEach((row) =>
+    row.addEventListener('click', () => {
+      const idx = Number(row.getAttribute('data-history-idx'))
+      if (Number.isInteger(idx)) openSheet({ kind: 'historyDetail', index: idx })
+    }),
+  )
+}
+
 function sheetHtml(s: SheetState): string {
   if (s.kind === 'addAccount') {
     // 添加账号用居中对话框（不是底部弹层）：首屏就是它，视觉重心在屏幕正中
@@ -3418,10 +3606,45 @@ function sheetHtml(s: SheetState): string {
       <div class="sheet-title">全部签到记录<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
       <div class="note-card" id="history-note" style="margin-top:12px">共 ${total.length} 条${rest > 0 ? `，已显示最新 ${shown} 条` : ''}</div>
       <div class="subpanel" id="history-list" style="margin-top:12px">
-        ${all.map((r: any) => historyRowHtml(r, collapse)).join('') || '<div class="empty-state"><p>暂无签到记录</p></div>'}
+        ${all.map((r: any, i: number) => historyRowHtml(r, collapse, i)).join('') || '<div class="empty-state"><p>暂无签到记录</p></div>'}
       </div>
       ${rest > 0 ? `<button class="btn btn-soft btn-block" id="btn-history-more" style="margin-top:12px">加载更多（还有 ${rest} 条）</button>` : ''}
       <div class="sheet-foot"><button class="btn btn-soft btn-block" id="btn-copy-history">复制为文本</button></div>
+    </div>`
+  }
+  if (s.kind === 'historyDetail') {
+    // 签到详情：最近签到 / 全部记录里点任意一条（成功、失败都行）打开，把那一行的信息展开看全
+    const r = data.getHistory()[s.index]
+    if (!r) return ''
+    const cfgAccounts: any[] = data.getConfig()?.accounts || []
+    const acc = cfgAccounts.find((a: any) => String(a.username) === String(r.account))
+    const name = String(r.accountName || acc?.name || r.account || '')
+    const phone = String(r.account || acc?.username || '')
+    const typeLabel = r.type === 'qr' ? '二维码签到' : r.type === 'location' ? '位置签到' : '普通签到'
+    const t = r.timestamp ? new Date(r.timestamp) : null
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    const timeText = t ? `${t.getFullYear()}/${t.getMonth() + 1}/${t.getDate()} ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}` : '—'
+    return `
+    <div class="sheet-backdrop" data-sheet-backdrop></div>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">签到详情<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
+      <div class="acc-info">
+        ${avatarHtml({ avatar: acc?.avatar, name, username: phone }, 'mine-avatar acc-info-avatar')}
+        <div class="acc-info-name">${esc(name || '未知账号')}</div>
+        <div class="acc-info-phone">${esc(phone)}</div>
+      </div>
+      <div class="kv"><span>课程</span><span>${esc(r.courseName || '签到')}</span></div>
+      <div class="kv"><span>结果</span><span><span class="pill ${r.success ? 'pill-ok' : 'pill-bad'}">${r.success ? '成功' : '失败'}</span></span></div>
+      <div class="kv"><span>时间</span><span>${timeText}</span></div>
+      <div class="kv"><span>方式</span><span>${typeLabel}</span></div>
+      <div class="kv"><span>说明</span><span>${esc(r.message || '—')}</span></div>
+      ${r.aid ? `<div class="kv"><span>活动编号</span><span>${esc(String(r.aid))}</span></div>` : ''}
+      ${r.duration ? `<div class="kv"><span>耗时</span><span>${(Number(r.duration) / 1000).toFixed(1)} 秒</span></div>` : ''}
+      <div class="sheet-foot">
+        ${sheetReturn ? '<button class="btn btn-soft btn-block" id="btn-history-back" type="button">返回全部记录</button>' : ''}
+        <button class="btn btn-soft btn-block" data-sheet-close type="button">关闭</button>
+      </div>
     </div>`
   }
   // 课程详情
@@ -3543,6 +3766,13 @@ function bindSheet(): void {
   closePicker()
   const sheetEl = root.querySelector<HTMLElement>('.sheet')
   if (sheetEl) bindSheetDrag(sheetEl, root.querySelector<HTMLElement>('.sheet-backdrop'))
+  // 全部签到记录里的行：点开看详情；详情里可以返回列表
+  bindHistoryRows(root)
+  $('#btn-history-back')?.addEventListener('click', () => {
+    const back = sheetReturn
+    sheetReturn = null
+    if (back) openSheet(back)
+  })
   // 位置预设：打开全屏选点器（课程预设编辑 / 常用位置表单），完成后写回经纬度与地址
   const PICK_FIELDS = {
     preset: { lat: 'preset-lat', lon: 'preset-lon', addr: 'preset-addr', coords: 'preset-coords' },
@@ -3884,9 +4114,10 @@ function bindSheet(): void {
       'beforeend',
       total
         .slice(from, to)
-        .map((r: any) => historyRowHtml(r, collapse))
+        .map((r: any, i: number) => historyRowHtml(r, collapse, from + i))
         .join(''),
     )
+    bindHistoryRows(list)
     historyShown = to
     const rest = total.length - to
     const note = byId('history-note')
@@ -4061,6 +4292,10 @@ function bindPanels(): void {
   const sectionFoot = byId('sectionFoot')
   const scope = [coursesBox, mineBox, settingsBox, sectionBox, sectionFoot, popupRoot, byId('pendingList')].filter(Boolean) as HTMLElement[]
   const q = (sel: string) => scope.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(sel)))
+
+  // 签到页「最近签到」的每一行：点开看详情（成功、失败都能看）
+  const activityBox = byId('checkinActivityList')
+  if (activityBox) bindHistoryRows(activityBox)
 
   // 待处理签到：二维码 → 打开扫码页；位置（无预设）→ 地图选位置后立刻签
   q('[data-pending-qr]').forEach((b) => b.addEventListener('click', () => void openScan()))
@@ -4300,6 +4535,8 @@ function bindPressFeedback(): void {
 /** 壳层静态按钮：只绑一次（index.html 里的按钮不会被重绘替换） */
 function bindShell(): void {
   bindPressFeedback()
+  applyNavOrder()
+  bindNavReorder()
   bindMobileShellNavigation((next) => {
     // 底栏切页：只切类 + 脏了才在动画开始后重建当前 Tab（不再全量 render）
     switchTab(next)
@@ -4313,27 +4550,21 @@ function bindShell(): void {
     window.open('https://mooc1.chaoxing.com/mycourse', '_blank')
   })
   byId('btnOpenSettings')?.addEventListener('click', () => {
-    hapticLight()
     openSettings()
   })
   byId('btnSettingsBack')?.addEventListener('click', () => {
-    hapticLight()
     closeSettings()
   })
   byId('btnDisclaimerBack')?.addEventListener('click', () => {
-    hapticLight()
     closeDisclaimer()
   })
   byId('btnAboutBack')?.addEventListener('click', () => {
-    hapticLight()
     closeAbout()
   })
   byId('btnSectionBack')?.addEventListener('click', () => {
-    hapticLight()
     closeSection()
   })
   byId('btnThemeBack')?.addEventListener('click', () => {
-    hapticLight()
     closeTheme()
   })
   // 开关拨动的触感反馈（事件委托：设置页整页重绘后不用重新绑定）
@@ -4365,11 +4596,11 @@ function bindShell(): void {
         const dx = ev.changedTouches[0].clientX - sx
         const dy = ev.changedTouches[0].clientY - sy
         if (Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.6) return
-        const idx = TAB_ORDER[tab] ?? 0
+        const idx = navSlot(tab)
         const nextIdx = dx < 0 ? Math.min(TAB_LIST.length - 1, idx + 1) : Math.max(0, idx - 1)
         if (nextIdx !== idx) {
           hapticLight()
-          switchTab(TAB_LIST[nextIdx])
+          switchTab(navOrder[nextIdx])
         }
       },
       { passive: true },

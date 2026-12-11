@@ -12,18 +12,22 @@
 
 :root,
 [data-glass="standard"] {
-  --glass-bg: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  --glass-alpha: 78%;
+  --glass-bg: color-mix(in srgb, var(--bg-surface) var(--glass-alpha), transparent);
   /* 顶栏的玻璃底色跟画布走（不是卡片色）：静止时顶栏和下面的内容是同一个颜色，连成一体、没有色带 */
   --glass-bar-bg: color-mix(in srgb, var(--bg-canvas) 78%, transparent);
+  /* 长按拖动排序时「拿起来」的那个胶囊：更实一点、更深的投影 */
+  --glass-ghost-bg: color-mix(in srgb, var(--bg-surface) 88%, transparent);
   --glass-blur: 14px;
   --glass-saturate: 150%;
   --glass-border: var(--border-strong);
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.14 * var(--glass-k))), rgba(255, 255, 255, calc(0.03 * var(--glass-k))) 60%, rgba(255, 255, 255, 0));
   --glass-rim: rgba(255, 255, 255, calc(0.55 * var(--glass-k)));
   --glass-shadow:
-    0 12px 32px -8px rgba(15, 23, 42, 0.14),
-    0 2px 8px rgba(15, 23, 42, 0.05),
-    inset 0 1px 0 var(--glass-rim);
+    0 14px 36px -10px rgba(15, 23, 42, 0.18),
+    0 2px 8px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 color-mix(in srgb, var(--text-primary) 5%, transparent);
   --glass-bar-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.18), inset 0 -1px 0 var(--glass-border);
   --glass-toast-bg: rgba(31, 41, 55, 0.9);
   --glass-cam-dark: rgba(0, 0, 0, 0.38);
@@ -32,8 +36,10 @@
   --glass-map-bg: rgba(22, 27, 36, 0.88);
 }
 [data-glass="none"] {
+  --glass-alpha: 100%;
   --glass-bg: var(--bg-surface);
   --glass-bar-bg: var(--bg-canvas);
+  --glass-ghost-bg: var(--bg-surface);
   --glass-blur: 0px;
   --glass-saturate: 100%;
   --glass-border: var(--border-subtle);
@@ -48,8 +54,10 @@
   --glass-map-bg: #161B24;
 }
 [data-glass="ultra"] {
-  --glass-bg: color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  --glass-alpha: 52%;
+  --glass-bg: color-mix(in srgb, var(--bg-surface) var(--glass-alpha), transparent);
   --glass-bar-bg: color-mix(in srgb, var(--bg-canvas) 52%, transparent);
+  --glass-ghost-bg: color-mix(in srgb, var(--bg-surface) 78%, transparent);
   --glass-blur: 24px;
   --glass-saturate: 180%;
   /* 描边跟着文字色走：浅色下是深色发丝线（白描边在白玻璃上看不见），深色下是亮边 */

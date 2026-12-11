@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.6) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.6-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.6-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.7) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.7-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.7-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,20 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.7（2026-12-11，底栏长按拖动排序 + 签到详情 + 触感收敛）
+
+当前最新正式版，发布页：[v3.21.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.7)。
+
+- **底栏可以长按拖动排序**：在底栏图标上长按约 0.4 秒，图标会被「拿起来」变成一个放大的玻璃胶囊，
+  左右拖动换位，松手落回；顺序会记住，下次打开还是这个顺序。
+- **玻璃质感**：底栏、拖起来的胶囊、主题页大预览与缩略图读同一组玻璃变量，
+  三档（无 / 标准 / 极致）的预览和真机一致。
+- **主题页大预览重做**：预览里画成完整小屏（状态栏、状态卡、双入口、分段控件、开关行、列表、底栏），尺寸和排版不变。
+- **最近签到可以点开看**：签到页「最近签到」和「全部签到记录」里的每一行（成功、失败都行）点一下弹出详情：
+  账号、课程、结果、时间、方式、说明。
+- **震动更克制**：日常交互（切 Tab、拨开关、拖动排序）只给一记极轻的 tick；签到成功一记 click，报错连敲两下；
+  不再用 200ms+100ms+200ms 的长波形，返回键、色板、选项行这些普通按钮不震。
 
 ### v3.21.6（2026-12-11，顶栏与内容连成一体 + 更新弹窗不再超出屏幕）
 

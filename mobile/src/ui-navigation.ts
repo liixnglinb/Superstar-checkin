@@ -5,11 +5,15 @@
  * 导航项只负责「报告点了哪个 Tab」：激活态、面板切换、方向性入场动画与指示器
  * 滑动统一由 app.ts 的 applyTabClasses() 处理（它才知道上一个 Tab 是谁）。
  *
- * 触感反馈也收在这里（只在原生平台生效，Web 预览与桌面浏览器不震）：
- *   底栏 Tab 切换 → 轻触；开关拨动 → 选择；签到成功 → 成功通知；长按 / 报错 → 错误通知。
+ * 触感反馈也收在这里（只在原生平台生效，Web 预览与桌面浏览器不震）。
+ * 2026-12-11 用户反馈「震动不舒服」后改成「短、脆、少」：
+ *   日常交互（Tab 切换 / 开关拨动 / 拖动排序）→ 一记极轻的 tick；
+ *   签到成功 → 一记清脆的 click；报错 → 连敲两下 click。
+ *   不再用 NotificationType 那种 200ms+100ms+200ms 的长波形（最难受的就是它），
+ *   普通按钮（返回、色板、选项行）一律不震。
  */
 import { Capacitor } from '@capacitor/core'
-import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
+import { Haptics, ImpactStyle } from '@capacitor/haptics'
 
 export type MainTab = 'checkin' | 'courses' | 'mine'
 
@@ -21,28 +25,32 @@ function native(): boolean {
   }
 }
 
-/** 轻触：底栏 Tab 切换、设置页返回、点色板这类普通点击 */
+/** 极轻的一下（tick）：底栏 Tab 切换、左右滑动切页、拖动排序时拿起 / 换位 */
 export function hapticLight(): void {
   if (!native()) return
   void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {})
 }
 
-/** 选择：开关拨动 */
+/** 选择：开关拨动（与 tick 同一档，手感一致） */
 export function hapticSelection(): void {
   if (!native()) return
   void Haptics.selectionChanged().catch(() => {})
 }
 
-/** 成功：签到成功 */
+/** 成功：签到成功，一记清脆的 click（不用长波形） */
 export function hapticSuccess(): void {
   if (!native()) return
-  void Haptics.notification({ type: NotificationType.Success }).catch(() => {})
+  void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
 }
 
-/** 报错 / 长按：签到失败、操作失败、长按自定义色 */
+/** 报错：连敲两下 click（短促，和成功区分得开） */
 export function hapticError(): void {
   if (!native()) return
-  void Haptics.notification({ type: NotificationType.Error }).catch(() => {})
+  void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
+  window.setTimeout(() => {
+    if (!native()) return
+    void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
+  }, 130)
 }
 
 export function bindMobileShellNavigation(onTabChange?: (tab: MainTab) => void): void {
