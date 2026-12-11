@@ -94,6 +94,7 @@ export function openScanner(opts: ScannerOptions): void {
   layer.className = 'scan-layer'
   layer.innerHTML = `
     <video class="scan-video" playsinline muted autoplay></video>
+    <div class="scan-sweep" aria-hidden="true"></div>
     <div class="scan-top">
       <button type="button" class="scan-icon-btn" id="scan-close" aria-label="返回">${ICON_BACK}</button>
       <div class="scan-title">扫码签到</div>
@@ -171,11 +172,21 @@ export function openScanner(opts: ScannerOptions): void {
     if (hint) hint.textContent = text
   }
 
+  /** 第一帧到了才把视频显示出来：WebView 会给「没出画面」的视频画一个播放按钮 + 圆环（见 scan.css） */
+  const markLive = (): void => {
+    if (video.classList.contains('is-live')) return
+    video.classList.add('is-live')
+    setHint('把签到码对准屏幕任意位置')
+  }
+  video.addEventListener('loadeddata', markLive)
+  video.addEventListener('playing', markLive)
+
   // —— 识别成功后：底部滑出确认卡 ——
   const showConfirm = (p: QrPreview, text: string): void => {
     preview = p
     lastText = text
     stopCamera()
+    layer.classList.add('is-idle')
     buzz()
     const confirm = document.createElement('div')
     confirm.className = 'scan-confirm'
@@ -303,6 +314,7 @@ export function openScanner(opts: ScannerOptions): void {
     lastTry = now
     if (busy) return // 背压：上一帧没解完，这帧直接跳过
     if (video.readyState < 2 || !video.videoWidth) return
+    markLive()
     const scale = Math.min(1, DECODE_MAX / Math.max(video.videoWidth, video.videoHeight))
     const w = Math.max(1, Math.round(video.videoWidth * scale))
     const h = Math.max(1, Math.round(video.videoHeight * scale))
@@ -385,6 +397,7 @@ export function openScanner(opts: ScannerOptions): void {
 
   /** 相机没打开 / 没出画面时的提示块（带重试），不让用户对着黑屏猜 */
   const showCameraTrouble = (message: string): void => {
+    layer.classList.add('is-idle')
     frame.style.display = 'none'
     center.querySelectorAll('.scan-perm').forEach((el) => el.remove())
     const perm = document.createElement('div')
@@ -405,7 +418,10 @@ export function openScanner(opts: ScannerOptions): void {
     session++
     busy = false
     scanning = true
-    setHint('把签到码对准屏幕任意位置')
+    // 每次开相机都先把视频收起来（新画面到了再淡入），扫描线重新开始
+    layer.classList.remove('is-idle')
+    video.classList.remove('is-live')
+    setHint('正在打开相机…')
     try {
       const s = await openStream()
       if (closed) {

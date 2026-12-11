@@ -9,7 +9,8 @@
   color: #FFFFFF;
   display: flex;
   flex-direction: column;
-  animation: fade-in var(--dur-medium) var(--ease-standard);
+  /* 不做淡入：淡入的那 260ms 会透出底下的首页，看着像闪了一下 */
+  animation: none;
 }
 
 .scan-video {
@@ -19,12 +20,39 @@
   height: 100%;
   object-fit: cover;
   background: #000000;
+  /* 第一帧到了才显示（scanner.ts 的 markLive 加 is-live）。WebView 会给「没出画面」的视频画一个
+     播放按钮 + 圆环（被拉伸成椭圆），用伪元素隐藏在新版 WebView 上不灵，直接把视频先藏起来最稳 */
+  opacity: 0;
+  transition: opacity 200ms ease;
 }
-/* WebView 会给「没出画面」的视频画一个播放按钮 + 圆环（被拉伸成椭圆），扫码页不要它 */
+.scan-video.is-live { opacity: 1; }
+/* 旧写法留着兜底：个别 WebView 会在第一帧之前就把控件画出来 */
 .scan-video::-webkit-media-controls,
 .scan-video::-webkit-media-controls-overlay-play-button,
 .scan-video::-webkit-media-controls-start-playback-button,
 .scan-video::-webkit-media-controls-panel { display: none !important; }
+
+/* 绿色扫描线（微信扫一扫那种）：一条亮绿横线带着向上的渐变拖尾，在取景里上下扫 */
+.scan-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 1;
+  height: 22%;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(7, 193, 96, 0) 0%, rgba(7, 193, 96, 0.26) 100%);
+  border-bottom: 2px solid #07C160;
+  box-shadow: 0 2px 18px rgba(7, 193, 96, 0.55);
+  transform: translateY(-100%);
+  animation: scan-sweep 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  will-change: transform;
+}
+@keyframes scan-sweep {
+  to { transform: translateY(100vh); }
+}
+/* 识别成功（弹出确认卡）/ 相机打不开时收起扫描线 */
+.scan-layer.is-idle .scan-sweep { display: none; }
 
 .scan-top {
   position: relative;
