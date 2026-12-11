@@ -50,8 +50,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.14) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.14-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.14-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.15) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.15-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.15-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -430,6 +430,14 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.15（2026-12-11，通用设置重整：去掉空开关，补上触感反馈与签到通知）
+
+当前最新正式版，发布页：[v3.21.15](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.15)。
+
+- fix: 去掉「收到签到响铃」（Android 8+ 上通知声音由通知渠道决定，该开关无效）
+- feat: 新增「触感反馈」总开关，关掉后全站不再震动
+- feat: 新增「签到通知」总开关，关掉后签到结果与新签到任务都不再发系统通知
 
 ### v3.21.14（2026-12-11，位置只支持地图选点，选点器默认落当前位置并全屏化）
 
