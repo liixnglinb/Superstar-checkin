@@ -140,7 +140,7 @@ test('受保护的响应不可缓存，非 ASCII 错误令牌返回 401', async 
   assert.equal((await denied.json()).ok, false)
 })
 
-test('钉钉 AppSecret：落盘 DPAPI 加密、留空保持、不回显', async () => {
+test('钉钉 AppSecret：落盘 DPAPI 加密、留空保持、不回显', { skip: process.platform !== 'win32' && 'DPAPI 仅 Windows 可用' }, async () => {
   const save1 = await call('POST', '/api/dingtalk/stream', { appKey: 'k1', appSecret: 'super-secret-1', enabled: true })
   assert.equal(save1.status, 200)
   const raw1 = fs.readFileSync(cfgFile, 'utf8')
