@@ -65,6 +65,19 @@ export function renderReleaseNotes(version, from, body) {
   return `${text}\n\n**Full Changelog**: https://github.com/${REPO}/compare/v${from}...v${version}\n`
 }
 
+/** README：只改顶部的下载表（历史小节里的旧版本号不能动），并在上一版小节前面插入新小节 */
+export function updateReadme(text, from, version, section) {
+  const headEnd = text.indexOf('\n### v')
+  const head = headEnd < 0 ? text : text.slice(0, headEnd)
+  const rest = headEnd < 0 ? '' : text.slice(headEnd)
+  const bumpedHead = bumpText(head, from, version)
+  if (rest.includes(`### v${version}（`)) return bumpedHead + rest
+  const anchor = `### v${from}（`
+  const at = rest.indexOf(anchor)
+  if (at < 0) throw new Error(`README 里找不到 v${from} 的小节`)
+  return `${bumpedHead}${rest.slice(0, at)}${section}\n${rest.slice(at)}`
+}
+
 export function parseArgs(argv) {
   const out = { version: '', notes: '', publish: false, yes: false, ghUser: '' }
   for (let i = 0; i < argv.length; i++) {
@@ -171,16 +184,8 @@ async function main() {
   const wf = bumpText(read(prevWorkflow), from, version)
   write(nextWorkflow, wf)
   changed.push(nextWorkflow)
-  // 3) README：下载链接 + 新增更新日志小节
-  edit('README.md', (t) => {
-    const bumped = bumpText(t, from, version)
-    const marker = `### v${version}（`
-    if (bumped.includes(marker)) return bumped
-    const anchor = `### v${from}（`
-    const at = bumped.indexOf(anchor)
-    if (at < 0) throw new Error(`README 里找不到 v${from} 的小节`)
-    return `${bumped.slice(0, at)}${renderReadmeSection(version, today, summary, bullets)}\n${bumped.slice(at)}`
-  })
+  // 3) README：下载链接 + 新增更新日志小节（历史小节里的旧版本号不动）
+  edit('README.md', (t) => updateReadme(t, from, version, renderReadmeSection(version, today, summary, bullets)))
 
   say(`版本 ${from} → ${version}，改动文件：`)
   for (const f of changed) say(`  ${f}`)

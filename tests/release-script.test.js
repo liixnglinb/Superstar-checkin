@@ -53,6 +53,34 @@ test('renderReleaseNotes：没有 Full Changelog 就补上，有了就不重复'
   assert.equal((kept.match(/Full Changelog/g) || []).length, 1)
 })
 
+test('updateReadme：只改顶部下载表，历史小节原样保留，新小节插在上一版前面', async () => {
+  const { updateReadme, renderReadmeSection } = await load()
+  const readme = [
+    '| 安卓 | SuperstarCheckin-3.21.7-stable-android.apk | [v3.21.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.7) |',
+    '',
+    '### v3.21.7（2026-12-11，底栏排序）',
+    '',
+    '当前最新正式版，发布页：[v3.21.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.7)。',
+    '',
+    '### v3.21.6（2026-12-11，顶栏）',
+    '',
+    '发布页：[v3.21.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.6)。',
+    '',
+  ].join('\n')
+  const section = renderReadmeSection('3.21.8', '2026-12-11', '修复重复绑定', ['- fix: 开关不再点一下弹回'])
+  const out = updateReadme(readme, '3.21.7', '3.21.8', section)
+  // 顶部下载表换成了新版本
+  assert.ok(out.startsWith('| 安卓 | SuperstarCheckin-3.21.8-stable-android.apk | [v3.21.8]'))
+  // 历史小节里的 3.21.7 / 3.21.6 一个都没被改
+  assert.ok(out.includes('### v3.21.7（2026-12-11，底栏排序）'))
+  assert.ok(out.includes('发布页：[v3.21.7](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.7)。'))
+  assert.ok(out.includes('### v3.21.6（2026-12-11，顶栏）'))
+  // 新小节在 v3.21.7 前面
+  assert.ok(out.indexOf('### v3.21.8（') < out.indexOf('### v3.21.7（'))
+  // 重复执行不插两遍
+  assert.equal(updateReadme(out, '3.21.7', '3.21.8', section).match(/### v3\.21\.8（/g).length, 1)
+})
+
 test('parseArgs：版本号、说明文件、开关', async () => {
   const { parseArgs } = await load()
   assert.deepEqual(parseArgs(['3.21.8', '--notes', 'n.md', '--publish', '--yes', '--gh-user', 'liixnglinb']), {
