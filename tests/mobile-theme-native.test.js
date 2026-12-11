@@ -114,6 +114,23 @@ test('字阶：统一 rem，--ts 全局等比缩放；底栏高度与底部留�
   assert.ok(css.includes('font-variant-numeric: tabular-nums'), '缺少等宽数字规则')
 })
 
+test('顶栏与内容连成一体（无分割线）；更新弹窗内容再长也不超出屏幕', () => {
+  const css = out.css
+  // 顶栏：底色跟画布走、不带高光与阴影 —— 标题栏和下面内容之间没有分割线，也没有色带
+  assert.ok(/\.app-header\s*\{[^}]*background:\s*var\(--glass-bar-bg\)/.test(css), '顶栏底色没有跟画布走')
+  assert.ok(/\.app-header\s*\{[^}]*box-shadow:\s*none/.test(css), '顶栏还带着分割线 / 阴影')
+  assert.ok(css.includes('--glass-bar-bg:'), '缺少顶栏玻璃底色变量 --glass-bar-bg')
+  // 弹窗：整卡限高；富文本（更新内容）正文自己滚，标题与按钮固定在上下两端
+  assert.ok(
+    /\.dialog,\s*\.modal-card\s*\{[^}]*max-height:\s*calc\(100dvh/.test(css),
+    '弹窗没有限高（内容一长按钮就被挤出屏幕）',
+  )
+  assert.ok(
+    /\.modal-card\.is-rich\s*\{[^}]*flex-direction:\s*column/.test(css),
+    '富文本弹窗不是纵向 flex（正文不会自己滚）',
+  )
+})
+
 test('样式架构：源码已拆成模块，产物仍是单份 styles.css', () => {
   const stylesDir = path.join(mobileRoot, 'src', 'styles')
   assert.ok(fs.existsSync(path.join(stylesDir, 'index.css')), '缺少 src/styles/index.css')

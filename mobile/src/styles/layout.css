@@ -51,7 +51,8 @@ button { cursor: pointer; }
 .app-shell.is-theme-out { opacity: 0; }
 
 /* —————————————————————————— 顶栏 —————————————————————————— */
-/* 顶栏绝对定位盖在滚动内容上面：玻璃质感的前提是底下得有内容可透 */
+/* 顶栏绝对定位盖在滚动内容上面：玻璃质感的前提是底下得有内容可透。
+   底色跟画布走、不带高光与阴影：标题栏和下面的内容连成一体，中间没有分割线也没有色带（2026-12-11 用户要求） */
 .app-header {
   position: absolute;
   top: 0;
@@ -63,10 +64,10 @@ button { cursor: pointer; }
   justify-content: space-between;
   gap: 12px;
   padding: calc(14px + max(var(--safe-top), 6px)) calc(16px + var(--safe-right)) 10px calc(20px + var(--safe-left));
-  background: var(--glass-sheen), var(--glass-bg);
+  background: var(--glass-bar-bg);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  box-shadow: var(--glass-bar-shadow);
+  box-shadow: none;
   z-index: 20;
   transition: opacity 200ms var(--ease-standard), transform 200ms var(--ease-standard);
 }

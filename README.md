@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.5) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.5-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.5-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.6) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.6-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.6-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,15 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.6（2026-12-11，顶栏与内容连成一体 + 更新弹窗不再超出屏幕）
+
+当前最新正式版，发布页：[v3.21.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.6)。
+
+- **顶栏和下面的内容连成一体**：签到 / 课程 / 我的三个页面的标题栏不再有分割线和色带，
+  底色直接跟页面画布一致（滚动时玻璃质感照旧）。
+- **更新弹窗内容再长也不会超出屏幕**：弹窗整体限高，更新内容在正文里自己滚动，
+  「取消 / 立即更新」始终留在屏幕内、点得到。
 
 ### v3.21.5（2026-12-11，主题色全界面贯通 + 原生交互与字阶重做）
 

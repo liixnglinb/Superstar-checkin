@@ -13,6 +13,8 @@
 :root,
 [data-glass="standard"] {
   --glass-bg: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  /* 顶栏的玻璃底色跟画布走（不是卡片色）：静止时顶栏和下面的内容是同一个颜色，连成一体、没有色带 */
+  --glass-bar-bg: color-mix(in srgb, var(--bg-canvas) 78%, transparent);
   --glass-blur: 14px;
   --glass-saturate: 150%;
   --glass-border: var(--border-strong);
@@ -31,6 +33,7 @@
 }
 [data-glass="none"] {
   --glass-bg: var(--bg-surface);
+  --glass-bar-bg: var(--bg-canvas);
   --glass-blur: 0px;
   --glass-saturate: 100%;
   --glass-border: var(--border-subtle);
@@ -46,6 +49,7 @@
 }
 [data-glass="ultra"] {
   --glass-bg: color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  --glass-bar-bg: color-mix(in srgb, var(--bg-canvas) 52%, transparent);
   --glass-blur: 24px;
   --glass-saturate: 180%;
   /* 描边跟着文字色走：浅色下是深色发丝线（白描边在白玻璃上看不见），深色下是亮边 */
@@ -85,9 +89,14 @@
  * app.ts 用捕获阶段的 document scroll 监听挂 / 卸 html.is-scrolling（设置子页的 .settings-body 也算）。
  */
 html.is-scrolling .bottom-nav,
-html.is-scrolling .app-header,
 html.is-scrolling .settings-top {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: var(--glass-sheen), color-mix(in srgb, var(--bg-surface) 94%, transparent);
+}
+/* 顶栏跟画布走：滚动时也用画布色盖住下面的内容，不带高光，边缘不出现色带 */
+html.is-scrolling .app-header {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--bg-canvas) 94%, transparent);
 }

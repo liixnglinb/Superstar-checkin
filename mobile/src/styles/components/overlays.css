@@ -131,12 +131,16 @@
   box-shadow: var(--glass-shadow);
   animation: dialog-in 280ms cubic-bezier(0.05, 0.7, 0.1, 1);
 }
-.dialog {
-  max-height: calc(100dvh - 48px);
+/* 弹窗永远不超出屏幕（内容再长按钮也点得到）：
+   普通文案整卡可滚；富文本（更新内容）走下面的 flex：正文自己滚，标题与按钮固定在上下两端 */
+.dialog,
+.modal-card {
+  max-height: calc(100dvh - 48px - var(--kb-inset, 0px));
   overflow-y: auto;
   scrollbar-width: none;
 }
-.dialog::-webkit-scrollbar { display: none; }
+.dialog::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar { display: none; }
 @keyframes dialog-in {
   from { opacity: 0; transform: translateY(16px) scale(0.96); }
   to { opacity: 1; transform: none; }
@@ -153,7 +157,13 @@
 .modal-card .row .btn { flex: 1; }
 /* 更新弹窗的两个按钮：文案长的（「查看完整更新内容」）不换行 */
 .modal-card .row .btn { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
-.modal-card.is-rich { width: min(420px, calc(100% - 32px)); }
+.modal-card.is-rich {
+  width: min(420px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-card.is-rich .modal-body { flex: 0 1 auto; min-height: 0; }
 
 /* 弹层里的输入框与弹层拉开层次：浅色纯白 / 深色更深 / 纯黑纯黑 */
 .sheet input, .sheet select, .sheet textarea,
