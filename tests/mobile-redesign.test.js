@@ -171,7 +171,7 @@ test('重设计：Tab 与页眉（签到/课程/我的，3 栏 + 监听状态胶
   assert.ok(out.js.includes('.bottom-nav .nav-item'), 'bundle 里没有底部导航绑定（选择器）')
   assert.ok(out.navSrc.includes('bindMobileShellNavigation'), 'ui-navigation.ts 里没有 bindMobileShellNavigation')
   // 版本与 D1–D5 启动修复原样保留
-  assert.ok(out.js.includes('3.21.10'), 'APP_VERSION 不是 3.21.10')
+  assert.ok(out.js.includes('3.21.11'), 'APP_VERSION 不是 3.21.11')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
   // 安全模式跳转落点、表单行内报错、长课程名不撑破布局
   // 2026-12-08：诊断搬进右上角三个杠的设置页（折叠分组），不再是页内锚点
