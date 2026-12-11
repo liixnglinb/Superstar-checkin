@@ -106,5 +106,5 @@ test('beta.3 打磨：BootGuard 接进启动流程（bootguard 记录 / 安全�
   assert.ok(out.js.includes('安全模式'), 'bundle 里没有安全模式文案')
   assert.ok(out.js.includes('autoStartListeners'), '启动没有接 autoStartListeners（安全模式不自动起监听）')
   // 版本号跟随当前版本走（见 tests/mobile-beta4-boot.test.js 的版本断言）
-  assert.ok(out.js.includes('3.21.11'), 'APP_VERSION 不是 3.21.11')
+  assert.ok(out.js.includes('3.21.12'), 'APP_VERSION 不是 3.21.12')
 })
