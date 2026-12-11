@@ -23,7 +23,7 @@
 
     // —— 外观开关（与 app.ts 的 read* 完全同口径） ——
     root.setAttribute('data-nav', get('voyra-nav-style', 'floating') === 'docked' ? 'docked' : 'floating');
-    root.setAttribute('data-tab-anim', get('voyra-tab-anim', 'slide') === 'fade' ? 'fade' : 'slide');
+    root.setAttribute('data-tab-anim', get('voyra-tab-anim', 'fade') === 'slide' ? 'slide' : 'fade');
     root.setAttribute('data-black', get('voyra-black-mode', 'standard') === 'pure' ? 'pure' : 'standard');
     var glass = get('voyra-glass', 'standard');
     root.setAttribute('data-glass', glass === 'none' || glass === 'ultra' ? glass : 'standard');

@@ -94,7 +94,19 @@ export interface PendingQr {
   createdAt: number
 }
 
+// ===================== 等用户选位置的签到（2026-12-11） =====================
+// 以前只在引擎内存里存，重启就丢（aid 还在已处理集合里，不会再被发现）。
+// 现在跟 pendingQr 一样落盘，界面能一直显示到用户选完位置。
+
+export interface PendingLocation {
+  courseId: number
+  classId: number
+  courseName: string
+  createdAt: number
+}
+
 const pendingQr = new Map<string, PendingQr>()
+const pendingLocation = new Map<string, PendingLocation>()
 
 let stateFile = ''
 let statePersistTimer: NodeJS.Timeout | null = null
@@ -108,6 +120,12 @@ export function initSignState(dataDir: string): void {
       for (const aid of saved.processedAids || []) processedAids.add(String(aid))
       for (const [aid, count] of Object.entries(saved.failCounts || {})) failCounts.set(String(aid), Number(count))
       for (const [aid, info] of Object.entries(saved.pendingQr || {})) pendingQr.set(String(aid), info as PendingQr)
+      for (const [aid, info] of Object.entries(saved.pendingLocation || {})) {
+        const it = info as PendingLocation
+        if (it && typeof it.courseId === 'number' && typeof it.classId === 'number') {
+          pendingLocation.set(String(aid), it)
+        }
+      }
     }
   } catch {
     // 状态文件损坏时继续运行，签到仍可用
@@ -132,6 +150,7 @@ function persistState(): void {
     processedAids: Array.from(processedAids),
     failCounts: Object.fromEntries(failCounts),
     pendingQr: Object.fromEntries(pendingQr),
+    pendingLocation: Object.fromEntries(pendingLocation),
   }
   writeFileAtomic(stateFile, JSON.stringify(payload, null, 2))
 }
@@ -182,6 +201,16 @@ export function peekPendingQr(aid: string): PendingQr | null {
   return pendingQr.get(id) || null
 }
 
+/**
+ * 列出全部待处理的二维码签到（界面展示用，先清过期项）。
+ * 2026-12-11：以前只有 hasPendingQr()，界面只能说「有签到」，多个签到也只显示一个，
+ * 签完还一直挂着（确认签到成功时没清掉这里的登记）。
+ */
+export function listPendingQr(): Array<{ aid: string; info: PendingQr }> {
+  sweepPending(pendingQr)
+  return Array.from(pendingQr.entries()).map(([aid, info]) => ({ aid, info }))
+}
+
 /** 取出并移除最近登记的一个待处理二维码（JS Map 保留插入顺序，最后一个即最近） */
 export function takeLatestPendingQr(): { aid: string; info: PendingQr } | null {
   sweepPending(pendingQr)
@@ -203,6 +232,32 @@ export function resolvePendingQr(aid?: string): { aid: string; info: PendingQr }
   pendingQr.delete(id)
   scheduleStatePersist()
   return { aid: id, info }
+}
+
+// ===================== 等用户选位置的签到 =====================
+
+/** 登记一个「等用户选位置」的签到（落盘，重启不丢） */
+export function setPendingLocation(aid: string, info: Omit<PendingLocation, 'createdAt'>): void {
+  sweepPending(pendingLocation)
+  pendingLocation.set(String(aid), { ...info, createdAt: Date.now() })
+  scheduleStatePersist()
+}
+
+/** 列出全部「等选位置」的签到（界面展示用，先清过期项） */
+export function listPendingLocation(): Array<{ aid: string; info: PendingLocation }> {
+  sweepPending(pendingLocation)
+  return Array.from(pendingLocation.entries()).map(([aid, info]) => ({ aid, info }))
+}
+
+/** 移除一个「等选位置」的签到（用户选完位置 / 已处理），返回被移除的记录 */
+export function removePendingLocation(aid: string): PendingLocation | null {
+  const id = String(aid)
+  const info = pendingLocation.get(id) || null
+  if (info) {
+    pendingLocation.delete(id)
+    scheduleStatePersist()
+  }
+  return info
 }
 
 

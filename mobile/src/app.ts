@@ -384,9 +384,10 @@ function writeNavStyle(v: NavStyle): void {
 }
 function readTabAnim(): TabAnim {
   try {
-    return localStorage.getItem(TAB_ANIM_KEY) === 'fade' ? 'fade' : 'slide'
+    // 2026-12-11：默认改成淡入淡出（用户要求）；显式存过 'slide' 的仍按存的值走
+    return localStorage.getItem(TAB_ANIM_KEY) === 'slide' ? 'slide' : 'fade'
   } catch {
-    return 'slide'
+    return 'fade'
   }
 }
 function writeTabAnim(v: TabAnim): void {
@@ -448,35 +449,50 @@ function coverAttrs(rawUrl: string): string {
   const hit = coverResolved.get(url)
   return hit ? ` style="background-image:url('${hit}')"` : ` data-cover-src="${esc(url)}"`
 }
+/** 把一张已取到的图贴到所有还挂着这个地址的占位上 */
+function applyCover(url: string): void {
+  const hit = coverResolved.get(url)
+  if (!hit) return
+  document.querySelectorAll('[data-cover-src]').forEach((el) => {
+    const target = el as HTMLElement
+    if (target.getAttribute('data-cover-src') !== url) return
+    target.style.backgroundImage = `url('${hit}')`
+    target.removeAttribute('data-cover-src')
+  })
+}
 async function hydrateCovers(): Promise<void> {
-  const nodes = Array.from(document.querySelectorAll('[data-cover-src]')) as HTMLElement[]
-  for (const node of nodes) {
-    const url = node.getAttribute('data-cover-src') || ''
-    if (!url) continue
-    const cached = coverResolved.get(url)
-    if (cached) {
-      node.style.backgroundImage = `url('${cached}')`
-      node.removeAttribute('data-cover-src')
-      continue
+  const urls = Array.from(
+    new Set(
+      Array.from(document.querySelectorAll('[data-cover-src]'))
+        .map((el) => el.getAttribute('data-cover-src') || '')
+        .filter(Boolean),
+    ),
+  )
+  // 6 张并发：串行时 27 门课要 5 秒左右才一张张出齐，并发后 1 秒内基本出齐
+  const queue = urls.slice()
+  const worker = async (): Promise<void> => {
+    while (queue.length) {
+      const url = queue.shift()
+      if (!url) return
+      if (coverResolved.has(url)) {
+        applyCover(url)
+        continue
+      }
+      if (coverPending.has(url)) continue
+      coverPending.add(url)
+      let dataUrl: string | null = null
+      try {
+        dataUrl = (await (engine as any).fetchImageDataUrl?.(url)) || null
+      } catch {
+        dataUrl = null
+      }
+      coverPending.delete(url)
+      if (!dataUrl) continue
+      coverResolved.set(url, dataUrl)
+      applyCover(url)
     }
-    if (coverPending.has(url)) continue
-    coverPending.add(url)
-    let dataUrl: string | null = null
-    try {
-      dataUrl = (await (engine as any).fetchImageDataUrl?.(url)) || null
-    } catch {
-      dataUrl = null
-    }
-    coverPending.delete(url)
-    if (!dataUrl) continue
-    coverResolved.set(url, dataUrl)
-    document.querySelectorAll('[data-cover-src]').forEach((el) => {
-      const target = el as HTMLElement
-      if (target.getAttribute('data-cover-src') !== url) return
-      target.style.backgroundImage = `url('${dataUrl}')`
-      target.removeAttribute('data-cover-src')
-    })
   }
+  await Promise.all(Array.from({ length: 6 }, () => worker()))
 }
 
 /**
@@ -901,11 +917,17 @@ function renderStatus(): void {
     body = '添加学习通账号后，自动开始监听签到'
     pillText = '未添加账号'
     action = 'add'
-  } else if (st.hasPendingQr) {
+  } else if (st.hasPendingQr || pendingList().length > 0) {
+    // 有待处理签到：说清是哪个课、几种（多个签到以前只显示一个，签完还一直挂着）
+    const pending = pendingList()
+    const count = pending.length || 1
+    const first = pending[0]
     tone = 'warn'
     iconSvg = ICON_STATUS_QR
-    head = '有二维码签到待处理'
-    body = '点「扫码签到」，对准老师发的码'
+    head = count > 1 ? `有 ${count} 个签到待处理` : '有签到待处理'
+    body = first
+      ? `${first.courseName || '签到'}：${first.kind === 'qr' ? '需要扫码' : '需要先选位置'}（在下方「待处理签到」里处理）`
+      : '在下方「待处理签到」里处理'
     pillText = st.imConnected ? '监听中' : '有待处理签到'
   } else if (st.imConnected) {
     const failed = (st.imAccounts || []).filter((a: any) => a.state === 'failed').length
@@ -1036,6 +1058,87 @@ function activityHtml(): string {
   return history.map((r: any) => historyRowHtml(r, collapse)).join('')
 }
 
+/** 待处理签到（二维码 / 等选位置的位置签到）；演示引擎没有这个接口时返回空 */
+function pendingList(): any[] {
+  const getter = (data as any).getPendingActivities || (engine as any).getPendingActivities
+  if (typeof getter !== 'function') return []
+  try {
+    const list = getter.call((data as any).getPendingActivities ? data : engine)
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 「待处理签到」列表：哪个课发了哪种签到、多个签到全部列出。
+ * 二维码 → 去扫码；位置签到没有预设位置 → 选位置后立刻签（并存成该课预设）。
+ */
+function pendingHtml(): string {
+  const list = pendingList()
+  if (!list.length) return ''
+  const rows = list
+    .map((p: any) => {
+      const isQr = p.kind === 'qr'
+      return `
+    <div class="grow pending-row">
+      <div class="grow-main">
+        <div class="grow-t">${esc(p.courseName || '签到')} <span class="pill ${isQr ? 'pill-warn' : 'pill-bad'}">${isQr ? '二维码' : '位置'}</span></div>
+        <div class="grow-s">${isQr ? '老师发了二维码签到，点「去扫码」识别' : '没有预设位置，点「选择位置」后自动签到'}</div>
+      </div>
+      ${
+        isQr
+          ? `<button class="btn btn-soft" data-pending-qr="${esc(p.aid)}" type="button">去扫码</button>`
+          : `<button class="btn btn-soft" data-pending-loc="${esc(p.aid)}" type="button">选择位置</button>`
+      }
+    </div>`
+    })
+    .join('')
+  return `
+  <div class="group-title">待处理签到（${list.length}）</div>
+  <div class="group">${rows}</div>`
+}
+
+/** 给「等选位置」的签到选位置：选完立刻签（不等 10~60 秒随机延迟），并存成这门课的预设位置 */
+async function pickLocationForPending(aid: string): Promise<void> {
+  if (!aid) return
+  closePicker()
+  const { openLocationPicker } = await import('./location-picker')
+  const dev = cachedDevicePos ? wgs84ToGcj02(cachedDevicePos.lat, cachedDevicePos.lon) : null
+  activePicker = openLocationPicker({
+    initial: dev,
+    device: cachedDevicePos,
+    requestDevice: () => engine.getDevicePosition(),
+    onDone: (r) => {
+      activePicker = null
+      const sign = (data as any).signPendingLocation || (engine as any).signPendingLocation
+      if (typeof sign !== 'function') {
+        toast('当前版本不支持在软件里选位置签到')
+        return
+      }
+      toast('正在签到…')
+      void sign
+        .call((data as any).signPendingLocation ? data : engine, aid, {
+          lat: r.lat,
+          lon: r.lon,
+          address: r.name || r.address,
+        })
+        .then((results: any[]) => {
+          const ok = (results || []).filter((x: any) => x.success).length
+          toast(ok ? `签到成功（${ok} 个账号），位置已存为该课预设` : '签到未成功，详情见设置 → 诊断')
+          render()
+        })
+        .catch((e: any) => {
+          toast(`签到失败：${e?.message || e}`)
+          render()
+        })
+    },
+    onCancel: () => {
+      activePicker = null
+    },
+  })
+}
+
 function renderCheckin(): boolean {
   let changed = false
   const notice = byId('checkinNotice')
@@ -1062,6 +1165,11 @@ function renderCheckin(): boolean {
   if (listChanged) {
     changed = true
     void hydrateCovers()
+  }
+  // 待处理签到（哪个课发了哪种签到；多个全部列出）
+  const pendingBox = byId('pendingList')
+  if (pendingBox && setHtmlIfChanged(pendingBox, 'pendingList', pendingHtml())) {
+    changed = true
   }
   // 今日签到统计（签到页专门负责签到与预设位置，统计也放这里）
   const stats = byId('signinStats')
@@ -2453,24 +2561,22 @@ function syncThemePageState(): void {
 }
 
 /**
- * 外观变化统一走过渡：优先原生 View Transition（整屏交叉淡入），
- * 不支持时给「壳层 + 当前打开的设置页」一起加一次短淡入。
+ * 外观变化统一走过渡：给「壳层 + 当前打开的设置页」一起加一次短淡入，然后立刻应用。
  * 主题模式、纯黑、主题色、配色风格、底栏、动画、玻璃、字体都走这里——以前只有切主题模式有过渡，
  * 其余都是硬跳。
+ *
+ * 2026-12-11：不再用原生 View Transition。它要先给整页截图再交叉淡入，磨砂表面越多越慢，
+ * 实测（模拟器）点一下外观选项要 0.4–4 秒才生效——用户看到的就是「点了没反应」。
+ * 现在点击立刻生效，淡入只是 200ms 的观感过渡。
  */
 function withThemeTransition(apply: () => void): void {
-  const doc = document as any
-  if (typeof doc.startViewTransition === 'function') {
-    doc.startViewTransition(apply)
-    return
-  }
   const targets = [
     document.querySelector<HTMLElement>('.app-shell'),
     ...Array.from(document.querySelectorAll<HTMLElement>('.settings-page.is-open')),
   ].filter(Boolean) as HTMLElement[]
   targets.forEach((el) => el.classList.add('is-theme-fade'))
   apply()
-  window.setTimeout(() => targets.forEach((el) => el.classList.remove('is-theme-fade')), 240)
+  window.setTimeout(() => targets.forEach((el) => el.classList.remove('is-theme-fade')), 220)
 }
 
 /**
@@ -2505,6 +2611,12 @@ function bindTheme(): void {
           writeTabAnim(value as TabAnim)
         } else if (kind === 'black') {
           writeStr(BLACK_KEY, value)
+          // 纯黑只在深色档生效：当前是浅色 / 自动（浅色）时直接切到深色，
+          // 否则点了「纯黑」屏幕上什么都不会变（2026-12-11 用户反馈「纯黑和标准没区别」）
+          if (value === 'pure' && resolveTheme(readThemeMode()) !== 'dark') {
+            applyTheme('dark')
+            toast('纯黑模式只在深色下生效，已切到深色')
+          }
         } else if (kind === 'glass') {
           writeStr(GLASS_KEY, value)
         }
@@ -2512,6 +2624,15 @@ function bindTheme(): void {
         // 纯黑要连系统状态栏 / 导航栏一起刷成 #000000
         if (kind === 'black') syncSystemBars()
         syncThemePageState()
+        // 选项卡动画：在大预览上重放一次，滑动 / 淡入的差别直接看得见
+        if (kind === 'anim') {
+          const phone = body.querySelector<HTMLElement>('.tp-phone')
+          if (phone) {
+            phone.classList.remove('is-anim-slide', 'is-anim-fade')
+            void phone.offsetWidth
+            phone.classList.add(value === 'fade' ? 'is-anim-fade' : 'is-anim-slide')
+          }
+        }
       })
     })
   })
@@ -3594,8 +3715,14 @@ function bindPanels(): void {
   const sectionBox = byId('sectionBody')
   // 分组页底部的主按钮栏（#sectionFoot）在滚动区外面，也要纳入绑定范围
   const sectionFoot = byId('sectionFoot')
-  const scope = [coursesBox, mineBox, settingsBox, sectionBox, sectionFoot, popupRoot].filter(Boolean) as HTMLElement[]
+  const scope = [coursesBox, mineBox, settingsBox, sectionBox, sectionFoot, popupRoot, byId('pendingList')].filter(Boolean) as HTMLElement[]
   const q = (sel: string) => scope.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(sel)))
+
+  // 待处理签到：二维码 → 打开扫码页；位置（无预设）→ 地图选位置后立刻签
+  q('[data-pending-qr]').forEach((b) => b.addEventListener('click', () => void openScan()))
+  q('[data-pending-loc]').forEach((b) =>
+    b.addEventListener('click', () => void pickLocationForPending(b.getAttribute('data-pending-loc') || '')),
+  )
 
   q('.js-goto').forEach((b) => {
     b.addEventListener('click', () => {

@@ -43,6 +43,11 @@ import {
   setPendingQr,
   hasPendingQr,
   peekPendingQr,
+  listPendingQr,
+  resolvePendingQr,
+  setPendingLocation,
+  listPendingLocation,
+  removePendingLocation,
 } from '../../src/providers/sign-state'
 import {
   initTimetable,
@@ -488,12 +493,11 @@ function allowRetryOnFailure(aid: string): void {
   }
 }
 
-/** 等用户选位置的签到：用户保存位置后由 retryPendingLocationSignins 重放 */
-const pendingLocation = new Map<string, { courseId: number; classId: number; courseName: string }>()
+/** 等用户选位置的签到：落盘在 sign-state（重启不丢），用户保存位置后由 retryPendingLocationSignins 重放 */
 const needLocationNotified = new Set<string>()
 
 async function queueNeedLocation(aid: string, courseId: number, classId: number, courseName: string): Promise<void> {
-  pendingLocation.set(aid, { courseId, classId, courseName })
+  setPendingLocation(aid, { courseId, classId, courseName })
   pushLog(`${courseName} 需要位置签到但没有可用位置：请在地图上选择签到位置`)
   if (needLocationNotified.has(aid)) return
   needLocationNotified.add(aid)
@@ -507,15 +511,63 @@ async function queueNeedLocation(aid: string, courseId: number, classId: number,
 
 /** 用户刚保存了位置：把「等选位置」的签到重放一遍 */
 export async function retryPendingLocationSignins(): Promise<void> {
-  if (!pendingLocation.size) return
-  const items = [...pendingLocation.entries()]
-  pendingLocation.clear()
-  for (const [aid, it] of items) {
+  const items = listPendingLocation()
+  if (!items.length) return
+  for (const { aid } of items) removePendingLocation(aid)
+  for (const { aid, info } of items) {
     unmarkProcessed(aid)
-    await processActivity(aid, it.courseId, it.classId, it.courseName, 'poll').catch(() => {
+    await processActivity(aid, info.courseId, info.classId, info.courseName, 'poll').catch(() => {
       /* 失败已记日志 */
     })
   }
+}
+
+/** 待处理签到（界面展示用）：二维码签到 + 等用户选位置的位置签到 */
+export interface PendingActivity {
+  aid: string
+  kind: 'qr' | 'location'
+  courseName: string
+  courseId?: number
+  classId?: number
+  createdAt?: number
+}
+
+export function getPendingActivities(): PendingActivity[] {
+  const out: PendingActivity[] = []
+  for (const { aid, info } of listPendingQr()) {
+    out.push({ aid, kind: 'qr', courseName: info.courseName || '二维码签到', createdAt: info.createdAt })
+  }
+  for (const { aid, info } of listPendingLocation()) {
+    out.push({
+      aid,
+      kind: 'location',
+      courseName: info.courseName,
+      courseId: info.courseId,
+      classId: info.classId,
+      createdAt: info.createdAt,
+    })
+  }
+  return out
+}
+
+/**
+ * 用户在软件里给「等选位置」的签到选好了位置：存成这门课的预设位置并立刻签到
+ * （不等 10~60 秒的随机延迟 —— 用户已经手动操作了，再让人干等没有意义）。
+ */
+export async function signPendingLocation(
+  aid: string,
+  loc: { lat: number; lon: number; address?: string },
+): Promise<CheckinResult[]> {
+  const info = removePendingLocation(aid)
+  if (!info) throw new Error('这个签到已经处理过或已过期')
+  const saved = setCourseLocation(info.courseId, {
+    lat: loc.lat,
+    lon: loc.lon,
+    address: loc.address || '',
+  })
+  if (!saved.ok) throw new Error(saved.message)
+  unmarkProcessed(aid)
+  return processActivity(aid, info.courseId, info.classId, info.courseName, 'manual', { immediate: true })
 }
 
 /** 统一处理一次签到事件（与桌面 processCheckin 同语义） */
@@ -525,6 +577,7 @@ async function processActivity(
   classId: number,
   courseName: string,
   via: Exclude<EngineStatus['lastFoundVia'], null> = 'poll',
+  opts?: { immediate?: boolean },
 ): Promise<CheckinResult[]> {
   if (!handler || !accountManager) return []
   // 跨监听器去重：markProcessed 返回 true = 已处理过，跳过
@@ -641,7 +694,11 @@ async function processActivity(
       return results
     }
 
-    // 收到签到不要立刻签：第 10 秒 ~ 第 1 分钟之间随机时刻再签
+    // 收到签到不要立刻签：第 10 秒 ~ 第 1 分钟之间随机时刻再签。
+    // immediate = 用户在软件里手动选了位置，别再让人干等。
+    if (opts?.immediate) {
+      return runSign()
+    }
     const delayMs = 10_000 + Math.floor(Math.random() * 50_000)
     pushLog(`${courseName} 位置签到已排队：${Math.round(delayMs / 1000)} 秒后自动签到`)
     emit()
@@ -1281,15 +1338,21 @@ function guessImageMime(url: string): string {
 }
 
 /**
- * 带登录态把超星图片取成 data URL。
+ * 把超星图片（课程封面 / 班级群图 / 账号头像）取成 data URL。
  *
- * 2026-12-08 抓包实测：课程封面与班级群图（`imageUrl`）**无登录态打开返回 403**，
- * 不能当公开直链。WebView 里 fetch 既跨域又带不上 Cookie，所以走原生 CapacitorHttp。
+ * 2026-12-08 抓包实测：封面与群图（`imageUrl`）无登录态打开返回 403，不能直接当外链用，
+ * 所以走原生 CapacitorHttp（WebView 里 fetch 既跨域又带不上 Cookie）。
  * 取不到就返回 null，界面落回首字色块（不露破图）。
  *
  * 2026-12-10 实测：超星头像（`msg.pic`）与部分封面是 **http://** 地址，而安卓默认拦明文流量
- * （Cleartext HTTP traffic not permitted），直接请求会抛错——这就是头像和封面一直不显示的原因。
+ * （Cleartext HTTP traffic not permitted），直接请求会抛错。
  * 这里先把协议升到 https 再试；服务器不支持 https 时再退回原地址（配合 network_security_config 放行）。
+ *
+ * 2026-12-11 定位到「头像和课程图标一直不显示」的真正原因：**CDN 只放行带浏览器 UA 的请求**。
+ * 登录后实测（封面 + 头像各试一遍）：
+ *   无 UA / 空 UA / okhttp / curl / Java / PowerShell 的 UA → 403
+ *   Dalvik、桌面 Chrome、安卓 WebView 的 UA → 200，且**不需要 Cookie**
+ * 原生 CapacitorHttp 在调用方没给 UA 时会塞一个 null 进去（等于不发 UA），所以这里必须显式给。
  */
 export async function fetchImageDataUrl(url: string): Promise<string | null> {
   const key = String(url || '').trim()
@@ -1308,35 +1371,71 @@ export async function fetchImageDataUrl(url: string): Promise<string | null> {
   return null
 }
 
-/** 单次请求：原生 HTTP 带 Cookie 拉图，状态 2xx 且 content-type 是 image/* 才算成功 */
+/** 图片请求的 UA：直接用 WebView 自己的（与官方 App 里网页取图完全一致），拿不到再退回固定值 */
+function imageUserAgent(): string {
+  const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : ''
+  return ua.length > 20
+    ? ua
+    : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36'
+}
+
+/** 图片取失败时记一条诊断（只记前 3 条，别把 50 条的启动诊断环形日志挤掉） */
+let imageDiagCount = 0
+function noteImageFailure(target: string, why: string): void {
+  if (imageDiagCount >= 3) return
+  imageDiagCount++
+  let host = ''
+  try {
+    host = new URL(target).host
+  } catch {
+    host = ''
+  }
+  recordDiag('image', `${host || '?'} ${why}`)
+}
+
+/** 单次请求：原生 HTTP 拉图，状态 2xx 且 content-type 是 image/* 才算成功 */
 async function requestImageAsDataUrl(target: string): Promise<string | null> {
   const cap = (window as any).Capacitor?.Plugins?.CapacitorHttp
-  if (!cap || typeof cap.request !== 'function') return null
+  if (!cap || typeof cap.request !== 'function') {
+    noteImageFailure(target, 'no-native-http')
+    return null
+  }
   const meta = accountManager
     ?.getAccounts()
     .map((a) => accountManager!.getMeta(a.username))
     .find((m) => !!m?.cookie)
+  // Cookie 有就带上（封面 / 群图个别情况下要登录态），没有也照发——实测带 UA 就够
+  const headers: Record<string, string> = { 'User-Agent': imageUserAgent() }
   const cookie = meta?.cookie || ''
-  if (!cookie) return null
+  if (cookie) headers.Cookie = cookie
   try {
     const res = await cap.request({
       url: target,
       method: 'GET',
-      headers: { Cookie: cookie },
+      headers,
       responseType: 'arraybuffer',
       connectTimeout: 15000,
       readTimeout: 15000,
     })
     const status = Number((res as any)?.status || 0)
-    const b64 = typeof (res as any)?.data === 'string' ? (res as any).data : ''
-    if (status < 200 || status >= 300 || !b64) return null
-    const headers = (res as any)?.headers || {}
-    const type = String(headers['content-type'] || headers['Content-Type'] || '')
+    // 安卓侧 Base64.DEFAULT 每 76 个字符插一个换行；data URL 里带换行会让
+    // style="background-image:url('…')" 整条声明被 CSS 解析器丢掉——图就永远贴不上（2026-12-11 定位）
+    const b64 = (typeof (res as any)?.data === 'string' ? (res as any).data : '').replace(/\s+/g, '')
+    if (status < 200 || status >= 300 || !b64) {
+      noteImageFailure(target, `status=${status}`)
+      return null
+    }
+    const headers2 = (res as any)?.headers || {}
+    const type = String(headers2['content-type'] || headers2['Content-Type'] || '')
       .split(';')[0]
       .trim() || guessImageMime(target)
-    if (!type.startsWith('image/')) return null
+    if (!type.startsWith('image/')) {
+      noteImageFailure(target, `content-type=${type}`)
+      return null
+    }
     return `data:${type};base64,${b64}`
-  } catch {
+  } catch (e: any) {
+    noteImageFailure(target, `error=${String(e?.message || e).slice(0, 80)}`)
     return null
   }
 }
@@ -1385,7 +1484,12 @@ export async function confirmQrSign(token: string, usernames: string[]): Promise
   const courseName = peekPendingQr(p.aid)?.courseName || '二维码签到'
   const results = await handler.handleQrForAccounts(p.aid, p.enc, usernames, courseName)
   const ok = results.length > 0 && results.every((r) => r.success)
-  if (ok) pendingQr.remove(token)
+  if (ok) {
+    pendingQr.remove(token)
+    // 签成功就把「待处理二维码」的登记一起清掉：以前只清扫码会话，登记还在，
+    // 界面会一直显示「有签到」（要等 30 分钟过期才消失）。
+    resolvePendingQr(p.aid)
+  }
   for (const r of results) pushLog(`${courseName} 二维码 ${r.accountName}: ${r.success ? '签到成功' : '失败'} ${r.message}`)
   if (ok) {
     await notify(

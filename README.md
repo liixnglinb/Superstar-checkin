@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.2) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.2-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.3) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.3-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,23 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.3（2026-12-11，头像 / 课程封面修复 + 外观质感重做）
+
+当前最新正式版，发布页：[v3.21.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.3)。
+
+- **账号头像与课程封面终于显示出来了**：图片是走原生请求带登录态拉回来的，但安卓把 base64 每 76 个字符插一个换行，
+  拼进 `background-image:url('data:…')` 后整条 CSS 声明被解析器丢掉——图永远贴不上。现在取回后先去掉空白再拼；
+  同时给图片请求显式带上浏览器 UA（实测超星图片 CDN 对无 UA / okhttp / curl 一律 403）。封面改成 6 张并发拉取，约 1 秒出齐。
+- **纯黑模式与标准深色真正分开了**：纯黑把画布和卡片都压到 #000、只靠描边区分；标准深色仍是深蓝灰卡片。
+- **液态玻璃三档质感重做**：无 / 标准 / 极致除了透明度与模糊，各带高光、亮边与投影，静态页面上也能一眼分出三档；
+  底栏、顶栏、设置页顶栏、圆形按钮、下拉菜单、弹层、轻提示、扫码页与地图浮层全部跟着档位变。
+- **选项卡动画**：滑动按方向滑入、淡入只做淡入，主题页缩略图与大预览都能直接看出差别；默认改成淡入。
+- **文本缩放**：选「跟随系统」时不再显示那条拖不动的进度条，只有「自定义」才出现。
+- **点外观选项立刻生效**：原来走原生 View Transition（要先给整页截图），实测点一下要 0.4–4 秒才生效；
+  改成点击立即应用 + 200ms 淡入。
+- 上一轮一并发出：待处理签到列表（哪个课发了哪种签到、多个全部列出、位置签到可选位置后直接签）、
+  按钮不再震动、页面切换渐入渐出、三个 Tab 左上角标题对齐。
 
 ### v3.21.2（2026-12-10，安装包瘦身 + 渲染开销优化）
 

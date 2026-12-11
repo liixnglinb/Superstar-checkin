@@ -7,13 +7,12 @@
  */
 export type MainTab = 'checkin' | 'courses' | 'mine'
 
-/** 轻触震动（原生 Haptics 插件；Web 预览或插件缺失时静默跳过） */
+/**
+ * 轻触震动 —— 2026-12-11 起按用户要求停用：点击软件里的按钮一律不震。
+ * 函数保留（十几处调用点不动），实现改成空操作。
+ */
 export function hapticLight(): void {
-  try {
-    ;(window as any).Capacitor?.Plugins?.Haptics?.impact?.({ style: 'LIGHT' })
-  } catch {
-    /* 无 Haptics 插件：忽略 */
-  }
+  /* 不震动 */
 }
 
 export function bindMobileShellNavigation(onTabChange?: (tab: MainTab) => void): void {
