@@ -122,6 +122,8 @@ const ICON_PHONE_24 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>'
 const ICON_GLOBE_24 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14.5 14.5 0 0 1 0 18 14.5 14.5 0 0 1 0-18z"/></svg>'
+const ICON_STAR_24 =
+  '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z"/></svg>'
 
 // —— 外观扩展项（主题页）：纯黑 / 主题色 / 配色风格 / 液态玻璃 / 字体 / 文本缩放 ——
 type BlackMode = 'standard' | 'pure'
@@ -1788,7 +1790,7 @@ let updateDownloading = false
  */
 /** 弹窗判重键：内容 / 按钮变了才整卡重绘 */
 function modalKey(m: NonNullable<ModalState>): string {
-  return `${m.title}|${m.msg}|${m.html ? `${m.html.length}:${m.html.slice(0, 48)}` : ''}|${m.bodyClass || ''}|${m.confirmLabel}|${m.cancelLabel || ''}|${m.confirmDisabled ? 1 : 0}`
+  return `${m.title}|${m.msg}|${m.html ? `${m.html.length}:${m.html.slice(0, 48)}` : ''}|${m.bodyClass || ''}|${m.cardClass || ''}|${m.confirmLabel}|${m.cancelLabel || ''}|${m.confirmDisabled ? 1 : 0}`
 }
 
 function syncModalDom(): void {
@@ -3258,6 +3260,8 @@ type ModalState = {
   html?: string
   /** 正文额外类名（分享弹窗要放开 .modal-body 默认的 420px 限高） */
   bodyClass?: string
+  /** 整张卡片额外类名（分享弹窗在窄屏上要按普通对话框的宽度铺满） */
+  cardClass?: string
   /** 取消按钮文案（缺省「取消」） */
   cancelLabel?: string
   /** 点取消 / 点遮罩关闭后追加的动作（「查看完整更新内容」这类） */
@@ -3330,7 +3334,7 @@ const SHARE_TEXT = `学习通签到助手｜自动监听课程签到（普通 / 
 const SHARE_LINKS = [
   {
     name: 'Windows 桌面版',
-    sub: '安装包 · Windows 10 / 11',
+    sub: '安装包 · 电脑端',
     url: `${REPO_URL}/releases/latest/download/SuperstarCheckin-Setup.exe`,
     icon: ICON_MONITOR_24,
   },
@@ -3364,10 +3368,15 @@ function openShare(): void {
       <span class="share-badge" aria-hidden="true">${ICON_SHARE_24}</span>
       <h3 class="share-title">分享给朋友</h3>
       <p class="share-text">如果觉得这个软件好用，<br>就把它分享给你的朋友吧。</p>
-      <p class="share-hint">任选一个链接发给他们，对方点开就能下载</p>
+      <p class="share-hint">任选一个链接发给他们，点开就能下载</p>
       <div class="share-links">${rows}</div>
+      <div class="share-star">
+        <p class="share-star-text"><span class="share-star-ico" aria-hidden="true">${ICON_STAR_24}</span>对你有帮助的话，请去 GitHub 上点个星，这对我的意义重大</p>
+        <button class="btn btn-tonal btn-block" type="button" data-rel-url="${REPO_URL}">${ICON_STAR_24}去 GitHub 点星</button>
+      </div>
     </div>`,
     bodyClass: 'share-body',
+    cardClass: 'share-card',
     confirmLabel: '复制分享文案',
     cancelLabel: '关闭',
     danger: false,
@@ -3513,7 +3522,7 @@ function renderSheet(): void {
     layer.innerHTML = modalState
       ? `
       <div class="modal-backdrop" data-modal-backdrop>
-        <div class="modal-card${modalState.html !== undefined ? ' is-rich' : ''}">
+        <div class="modal-card${modalState.html !== undefined ? ' is-rich' : ''}${modalState.cardClass ? ` ${modalState.cardClass}` : ''}">
           <h3>${esc(modalState.title)}</h3>
           ${
             modalState.html !== undefined

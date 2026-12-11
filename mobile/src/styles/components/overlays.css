@@ -270,6 +270,8 @@
 .modal-card h3:empty { display: none; }
 /* .modal-body 默认限高 420px（更新内容按条列出来时够用），分享弹窗的内容更高：放开到「卡片限高 - 内边距 - 按钮行」 */
 .modal-body.share-body { max-height: calc(100dvh - 144px - var(--kb-inset, 0px)); }
+/* 分享弹窗在窄屏上按普通对话框的宽度铺满（富文本弹窗默认还会再收 32px，链接行的副标题会被截断） */
+.modal-card.share-card { width: min(360px, 100%); }
 .share {
   display: flex;
   flex-direction: column;
@@ -290,7 +292,7 @@
 .share .share-title { margin: 0 0 8px; font-size: 1.1875rem; font-weight: 600; }
 .share .share-text { margin: 0 0 6px; font-size: 0.9375rem; line-height: 1.6; color: var(--text-secondary); white-space: normal; }
 .share .share-hint { margin: 0 0 18px; font-size: 0.8125rem; color: var(--text-muted); white-space: normal; }
-.share-links { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-bottom: 18px; }
+.share-links { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-bottom: 14px; }
 .share-link {
   display: flex;
   align-items: center;
@@ -320,3 +322,32 @@
 .share-meta small { font-size: 0.78125rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .share-arrow { display: grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; color: var(--text-muted); }
 .share-arrow svg { width: 16px; height: 16px; }
+/* 点星请求：链接行下面的面板，一句话 + 一个去 GitHub 的按钮（文字左对齐，和上面居中的介绍拉开层次） */
+.share-star {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  /* 比链接行多一点点主色：一眼看出这是另一件事（请求点星），不是第四个下载链接 */
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-surface));
+  text-align: left;
+}
+.share .share-star-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: normal;
+  /* 两行尽量等长，别把「点个星」拆在两行里 */
+  text-wrap: balance;
+}
+.share-star-ico { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; margin-top: 2px; color: var(--accent-ink); }
+.share-star-ico svg { width: 18px; height: 18px; }
+.share-star .btn svg { width: 18px; height: 18px; }
