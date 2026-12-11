@@ -759,17 +759,65 @@ function toast(msg: string, tone: 'info' | 'error' = 'info'): void {
   }, 2600)
 }
 
+/** 当前键盘高度（CSS px）：0 = 没弹起 */
+let kbInset = 0
+
 /**
- * 软键盘弹起时把高度差写进 --kb-inset：底部弹层整体上移、居中对话框在剩余空间里重新居中。
- * Android 上 Capacitor 的 Keyboard 插件是 Native resize（WebView 本身变矮），这条基本为 0；
- * iOS / 个别 ROM 不 resize WebView，靠它把输入框顶上来。
+ * 输入法盖在页面上时，把聚焦的输入框滚到键盘上方。
+ * WebView 不再因为键盘变矮（见 capacitor.config.ts 的 resizeOnFullScreen），浏览器不知道键盘挡了哪里，
+ * 不会自己滚，得手动滚最近的可滚动祖先；弹层 / 对话框本身已经靠 --kb-inset 整体上移，这里不会动它们。
+ */
+function revealFocused(): void {
+  const el = document.activeElement as HTMLElement | null
+  if (!el || kbInset <= 0 || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return
+  let scroller: HTMLElement | null = el.parentElement
+  while (scroller && scroller !== document.body) {
+    const oy = getComputedStyle(scroller).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && scroller.scrollHeight > scroller.clientHeight + 1) break
+    scroller = scroller.parentElement
+  }
+  if (!scroller) return
+  const sr = scroller.getBoundingClientRect()
+  const top = Math.max(sr.top, 12)
+  const bottom = Math.min(sr.bottom, window.innerHeight - kbInset - 12)
+  const r = el.getBoundingClientRect()
+  if (r.bottom > bottom) scroller.scrollTop += r.bottom - bottom
+  else if (r.top < top) scroller.scrollTop -= top - r.top
+}
+
+/**
+ * 软键盘弹起时把键盘高度写进 --kb-inset：底部弹层整体上移、居中对话框在剩余空间里重新居中。
+ *
+ * 输入法直接盖在页面上（WebView 不 resize，壳层不重排 —— 键盘弹起不再让整个界面跳一下），
+ * 高度取 Keyboard 插件的 keyboardWillShow / keyboardWillHide（读的是系统输入法自己的高度，最准）。
+ * 浏览器预览里没有插件，退回 visualViewport 的高度差；收不到键盘动画事件的老系统同理。
  */
 function bindKeyboardInset(): void {
+  const root = document.documentElement
+  let fromPlugin = false
+  const set = (px: number): void => {
+    kbInset = Math.max(0, Math.round(px))
+    root.style.setProperty('--kb-inset', `${kbInset}px`)
+  }
+  const kb = (window as any).Capacitor?.Plugins?.Keyboard
+  if (kb && typeof kb.addListener === 'function') {
+    void kb.addListener('keyboardWillShow', (e: any) => {
+      fromPlugin = true
+      set(Number(e?.keyboardHeight) || 0)
+      window.requestAnimationFrame(revealFocused)
+    })
+    void kb.addListener('keyboardWillHide', () => {
+      fromPlugin = true
+      set(0)
+    })
+    // 键盘已经弹着时换到另一个输入框：同样要保证它没被挡住
+    document.addEventListener('focusin', () => window.requestAnimationFrame(revealFocused))
+  }
   const vv = (window as any).visualViewport
   if (!vv) return
   const apply = (): void => {
-    const inset = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0))
-    document.documentElement.style.setProperty('--kb-inset', `${Math.round(inset)}px`)
+    if (fromPlugin) return
+    set(window.innerHeight - vv.height - (vv.offsetTop || 0))
   }
   vv.addEventListener('resize', apply)
   vv.addEventListener('scroll', apply)
@@ -827,56 +875,12 @@ function fmtBuildMeta(): string {
 
 // —— Tab 切换（与 ui-navigation 的类名口径一致，程序内跳转用） ——
 const TAB_TITLE: Record<Tab, string> = { checkin: '签到助手', courses: '课程', mine: '我的' }
+/** 底栏从左到右的 Tab 顺序：决定切换方向（向右切 / 向左切）与蓝色指示器停在哪一格 */
 const TAB_LIST: Tab[] = ['checkin', 'courses', 'mine']
-/**
- * 底栏从左到右的 Tab 顺序：决定切换方向（向右切 / 向左切）与底部指示器位置。
- * 用户在底栏上长按拖动排序后存进 localStorage（见 bindNavReorder）。
- */
-const NAV_ORDER_KEY = 'voyra-nav-order'
-let navOrder: Tab[] = readNavOrder()
 let prevTabIdx = 0
 
-function readNavOrder(): Tab[] {
-  try {
-    const raw = JSON.parse(readStr(NAV_ORDER_KEY) || 'null')
-    if (Array.isArray(raw)) {
-      const list = raw.filter((t: any): t is Tab => TAB_LIST.includes(t as Tab))
-      if (list.length === TAB_LIST.length && new Set(list).size === TAB_LIST.length) return list
-    }
-  } catch {
-    /* 坏数据回落默认顺序 */
-  }
-  return [...TAB_LIST]
-}
 function navSlot(t: Tab): number {
-  return Math.max(0, navOrder.indexOf(t))
-}
-/** 给读屏播报一句话（底栏排序这类没有明显视觉变化的操作） */
-function announce(text: string): void {
-  let el = byId('sr-live')
-  if (!el) {
-    el = document.createElement('div')
-    el.id = 'sr-live'
-    el.className = 'sr-only'
-    el.setAttribute('role', 'status')
-    el.setAttribute('aria-live', 'polite')
-    document.body.appendChild(el)
-  }
-  el.textContent = ''
-  window.setTimeout(() => {
-    if (el) el.textContent = text
-  }, 30)
-}
-function writeNavOrder(): void {
-  writeStr(NAV_ORDER_KEY, JSON.stringify(navOrder))
-}
-/** 把顺序写到 DOM：grid 里用 order 排位，指示器回到当前 Tab 所在的格子 */
-function applyNavOrder(): void {
-  document.querySelectorAll<HTMLElement>('.bottom-nav .nav-item').forEach((n) => {
-    n.style.order = String(navSlot((n.dataset['target'] || 'checkin') as Tab))
-  })
-  const nav = document.querySelector<HTMLElement>('.bottom-nav')
-  if (nav) nav.style.setProperty('--nav-idx', String(navSlot(tab)))
+  return Math.max(0, TAB_LIST.indexOf(t))
 }
 
 function applyTabClasses(next: Tab): void {
@@ -957,151 +961,103 @@ function switchTab(next: Tab): void {
 }
 
 /**
- * 底栏长按拖动排序（像 FlClash 那样把图标「拿起来」左右拖）。
+ * 底栏长按拖动：蓝色指示器跟着手指左右走，松手后跳到手指所在的那一格。
  *
- * 长按 380ms 抬起：克隆出一个放大的玻璃胶囊跟着手指走，原位留一个淡掉的占位；
- * 拖过相邻图标的中心线就换位（其余图标用 FLIP 滑过去），松手后胶囊落回新位置并记住顺序。
+ * 长按 380ms 抬起后进入拖动：指示器关掉过渡直接跟手（--nav-idx 写成小数），
+ * 手指落在哪一格，那一格的图标就先亮起来；松手吸附到最近的一格并切到对应界面。
  * 手指在抬起前先动了（> 8px）就当普通滑动取消；拖动结束后那一下 click 不算切页。
  */
-function bindNavReorder(): void {
+function bindNavScrub(): void {
   const nav = document.querySelector<HTMLElement>('.bottom-nav')
   if (!nav) return
+  const indicator = nav.querySelector<HTMLElement>('.nav-indicator')
   const items = (): HTMLElement[] => Array.from(nav.querySelectorAll<HTMLElement>('.nav-item'))
-  const tabOf = (n: HTMLElement): Tab => (n.dataset['target'] || 'checkin') as Tab
+  const last = TAB_LIST.length - 1
   let pressTimer = 0
-  let pressed: { el: HTMLElement; x: number; y: number } | null = null
-  let drag: { el: HTMLElement; tab: Tab; ghost: HTMLElement; x0: number; y0: number; slot: number; left0: number; top0: number } | null = null
+  let swallowTimer = 0
+  let pressed: { x: number; y: number } | null = null
+  let scrubbing = false
   let swallowClick = false
 
+  /** 手指 x → 指示器的格位（0 ~ 2 的小数）：指示器中心跟着手指走 */
+  const idxAt = (clientX: number): number => {
+    const r = nav.getBoundingClientRect()
+    const cs = getComputedStyle(nav)
+    const pad = parseFloat(cs.paddingLeft) || 0
+    const gap = parseFloat(cs.columnGap) || 0
+    const w = indicator?.offsetWidth || 0
+    if (!w) return navSlot(tab)
+    return Math.max(0, Math.min(last, (clientX - r.left - pad - w / 2) / (w + gap)))
+  }
+  /** 拖动途中：手指所在的那一格先亮起来 */
+  const markTarget = (idx: number): void => {
+    const target = TAB_LIST[Math.round(idx)]
+    items().forEach((n) => n.classList.toggle('is-scrub-target', (n.dataset['target'] || 'checkin') === target))
+  }
   const clearPress = (): void => {
     window.clearTimeout(pressTimer)
     pressTimer = 0
     pressed = null
   }
-  const lift = (el: HTMLElement, x: number, y: number): void => {
-    const r = el.getBoundingClientRect()
-    const ghost = el.cloneNode(true) as HTMLElement
-    ghost.classList.add('nav-ghost')
-    ghost.classList.remove('is-pressed')
-    ghost.style.width = `${r.width}px`
-    ghost.style.height = `${r.height}px`
-    ghost.style.left = `${r.left}px`
-    ghost.style.top = `${r.top}px`
-    ghost.style.transform = 'translate(0px, 0px) scale(1.16)'
-    document.body.appendChild(ghost)
-    el.classList.add('is-lifted')
-    nav.classList.add('is-reordering')
-    drag = { el, tab: tabOf(el), ghost, x0: x, y0: y, slot: navSlot(tabOf(el)), left0: r.left, top0: r.top }
+  const endScrub = (): void => {
+    scrubbing = false
+    nav.classList.remove('is-scrubbing')
+    items().forEach((n) => n.classList.remove('is-scrub-target'))
+    // 只拦松手后的这一下 click（新一次按下会立刻清掉，不会误吞后面的正常点按）
     swallowClick = true
-    window.setTimeout(() => (swallowClick = false), 600)
-    hapticLight()
-  }
-  const moveTo = (slot: number): void => {
-    if (!drag || slot === drag.slot) return
-    // FLIP：先记下其余图标的位置，换位后再从旧位置滑到新位置
-    const others = items().filter((n) => n !== drag!.el)
-    const before = new Map<HTMLElement, number>(others.map((n) => [n, n.getBoundingClientRect().left]))
-    const from = drag.slot
-    navOrder.splice(from, 1)
-    navOrder.splice(slot, 0, drag.tab)
-    drag.slot = slot
-    applyNavOrder()
-    others.forEach((n) => {
-      const dx = (before.get(n) || 0) - n.getBoundingClientRect().left
-      if (!dx) return
-      n.style.transition = 'none'
-      n.style.transform = `translateX(${dx}px)`
-      void n.offsetWidth
-      n.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1)'
-      n.style.transform = ''
-    })
-    hapticLight()
-  }
-  const drop = (): void => {
-    if (!drag) return
-    const d = drag
-    drag = null
-    const r = d.el.getBoundingClientRect()
-    d.ghost.style.transform = `translate(${r.left - d.left0}px, ${r.top - d.top0}px) scale(1)`
-    d.ghost.classList.add('is-dropping')
-    window.setTimeout(() => {
-      d.ghost.remove()
-      d.el.classList.remove('is-lifted')
-      nav.classList.remove('is-reordering')
-      items().forEach((n) => {
-        n.style.transition = ''
-        n.style.transform = ''
-      })
-    }, 240)
-    writeNavOrder()
-    applyNavOrder()
+    window.clearTimeout(swallowTimer)
+    swallowTimer = window.setTimeout(() => (swallowClick = false), 500)
   }
 
   nav.addEventListener('pointerdown', (ev) => {
-    if (drag || ev.button > 0) return
-    const el = (ev.target as HTMLElement).closest<HTMLElement>('.nav-item')
-    if (!el) return
+    swallowClick = false
+    if (scrubbing || ev.button > 0) return
     clearPress()
-    pressed = { el, x: ev.clientX, y: ev.clientY }
+    pressed = { x: ev.clientX, y: ev.clientY }
     pressTimer = window.setTimeout(() => {
       pressTimer = 0
       const p = pressed
       pressed = null
-      if (p) lift(p.el, p.x, p.y)
+      if (!p) return
+      scrubbing = true
+      nav.classList.add('is-scrubbing')
+      const idx = idxAt(p.x)
+      nav.style.setProperty('--nav-idx', String(idx))
+      markTarget(idx)
+      hapticLight()
     }, 380)
   })
-  window.addEventListener(
-    'pointermove',
-    (ev) => {
-      if (drag) {
-        ev.preventDefault()
-        const dx = ev.clientX - drag.x0
-        const dy = Math.max(-28, Math.min(28, (ev.clientY - drag.y0) * 0.5))
-        drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(1.16)`
-        const cur = drag.slot
-        const others = items().filter((n) => n !== drag!.el)
-        if (cur > 0) {
-          const prev = others.find((n) => navSlot(tabOf(n)) === cur - 1)
-          const pr = prev?.getBoundingClientRect()
-          if (pr && ev.clientX < pr.left + pr.width / 2) return moveTo(cur - 1)
-        }
-        if (cur < TAB_LIST.length - 1) {
-          const next = others.find((n) => navSlot(tabOf(n)) === cur + 1)
-          const nr = next?.getBoundingClientRect()
-          if (nr && ev.clientX > nr.left + nr.width / 2) return moveTo(cur + 1)
-        }
-        return
-      }
-      if (pressed && (Math.abs(ev.clientX - pressed.x) > 8 || Math.abs(ev.clientY - pressed.y) > 8)) clearPress()
-    },
-    { passive: false },
-  )
-  const onEnd = (): void => {
+  window.addEventListener('pointermove', (ev) => {
+    if (scrubbing) {
+      const idx = idxAt(ev.clientX)
+      nav.style.setProperty('--nav-idx', String(idx))
+      markTarget(idx)
+      return
+    }
+    if (pressed && (Math.abs(ev.clientX - pressed.x) > 8 || Math.abs(ev.clientY - pressed.y) > 8)) clearPress()
+  })
+  window.addEventListener('pointerup', (ev) => {
+    const wasScrubbing = scrubbing
     clearPress()
-    drop()
-  }
-  window.addEventListener('pointerup', onEnd)
-  window.addEventListener('pointercancel', onEnd)
+    if (!wasScrubbing) return
+    const target = TAB_LIST[Math.round(idxAt(ev.clientX))]
+    endScrub()
+    if (target !== tab) {
+      hapticLight()
+      switchTab(target)
+    } else {
+      nav.style.setProperty('--nav-idx', String(navSlot(tab)))
+    }
+  })
+  window.addEventListener('pointercancel', () => {
+    clearPress()
+    if (!scrubbing) return
+    endScrub()
+    nav.style.setProperty('--nav-idx', String(navSlot(tab)))
+  })
   // 长按按钮会弹上下文菜单：底栏上不要
   nav.addEventListener('contextmenu', (ev) => ev.preventDefault())
-  // 键盘途径：焦点在底栏图标上时，Alt + ←/→ 把图标往左 / 往右挪一格（拖动排序的等价操作）
-  nav.addEventListener('keydown', (ev) => {
-    if (!ev.altKey || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return
-    const el = (ev.target as HTMLElement).closest<HTMLElement>('.nav-item')
-    if (!el) return
-    ev.preventDefault()
-    const tab = tabOf(el)
-    const from = navSlot(tab)
-    const to = ev.key === 'ArrowLeft' ? from - 1 : from + 1
-    if (to < 0 || to >= TAB_LIST.length) return
-    navOrder.splice(from, 1)
-    navOrder.splice(to, 0, tab)
-    applyNavOrder()
-    writeNavOrder()
-    hapticLight()
-    announce(`${TAB_TITLE[tab]}已移到第 ${to + 1} 位，共 ${TAB_LIST.length} 个`)
-  })
-  // 拖动结束后的那一下 click 不算切页（捕获阶段先于按钮自己的监听）
+  // 捕获阶段先于按钮自己的监听：拖动后的那一下 click 吞掉
   nav.addEventListener(
     'click',
     (ev) => {
@@ -3385,7 +3341,13 @@ function openSheet(s: SheetState): void {
   lastSheetKey = ''
   renderSheet()
 }
+/** 关浮层前先让里面的输入框失焦：输入框被直接移除时输入法会慢半拍才收 */
+function blurOverlayInput(): void {
+  const el = document.activeElement as HTMLElement | null
+  if (el && el !== document.body && el.closest('.sheet, .dialog, .modal-card')) el.blur()
+}
 function closeSheet(): void {
+  blurOverlayInput()
   closePicker()
   sheetState = null
   presetEdit = null
@@ -3396,6 +3358,7 @@ function openConfirm(m: NonNullable<ModalState>): void {
   renderSheet()
 }
 function closeModal(): void {
+  blurOverlayInput()
   modalState = null
   renderSheet()
 }
@@ -4591,8 +4554,7 @@ function bindPressFeedback(): void {
 /** 壳层静态按钮：只绑一次（index.html 里的按钮不会被重绘替换） */
 function bindShell(): void {
   bindPressFeedback()
-  applyNavOrder()
-  bindNavReorder()
+  bindNavScrub()
   bindMobileShellNavigation((next) => {
     // 底栏切页：只切类 + 脏了才在动画开始后重建当前 Tab（不再全量 render）
     switchTab(next)
@@ -4656,7 +4618,7 @@ function bindShell(): void {
         const nextIdx = dx < 0 ? Math.min(TAB_LIST.length - 1, idx + 1) : Math.max(0, idx - 1)
         if (nextIdx !== idx) {
           hapticLight()
-          switchTab(navOrder[nextIdx])
+          switchTab(TAB_LIST[nextIdx])
         }
       },
       { passive: true },

@@ -275,38 +275,17 @@ button { cursor: pointer; }
   box-shadow: var(--glass-shadow);
   contain: layout style;
   z-index: 20;
-  /* 底栏自己不需要滚动：长按拖动排序时别让浏览器把手势当成横滑 */
+  /* 底栏自己不需要滚动：长按拖动指示器时别让浏览器把手势当成横滑 */
   touch-action: none;
+  /* 长按时不要选中图标下的文字 */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-/* —— 长按拖动排序（见 app.ts 的 bindNavReorder）—— */
-.nav-item.is-lifted { opacity: 0.28; }
-/* 被「拿起来」的图标：克隆出来的固定定位胶囊，跟着手指走，放大 1.16 倍，玻璃更实、投影更深。
-   选择器要带 .nav-item（克隆体同时有这两个类）：后面的 .nav-item { position: relative } 会盖掉同优先级的 .nav-ghost */
-.nav-item.nav-ghost {
-  position: fixed;
-  z-index: 60;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  pointer-events: none;
-  will-change: transform;
-  transform-origin: center center;
-}
-.nav-ghost .nav-pill {
-  height: 100%;
-  background: var(--glass-ghost-bg);
-  border: 1px solid var(--glass-border);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
-  backdrop-filter: blur(22px) saturate(170%);
-  box-shadow: var(--glass-shadow), 0 20px 44px -14px rgba(15, 23, 42, 0.42);
-  color: var(--accent-ink);
-}
-.nav-item.nav-ghost.is-dropping {
-  transition: transform 180ms var(--ease-emphasized), opacity 180ms var(--ease-standard);
-  opacity: 0;
-}
+/* —— 长按拖动指示器（见 app.ts 的 bindNavScrub）——
+   拖动中关掉过渡：指示器直接跟手，不拖泥带水；松手后过渡回来，吸附到最近的一格 */
+.bottom-nav.is-scrubbing .nav-indicator { transition: none; }
+.bottom-nav.is-scrubbing .nav-item:active { transform: none; }
 
 .nav-indicator {
   position: absolute;
@@ -333,6 +312,8 @@ button { cursor: pointer; }
 }
 .nav-item:active { transform: scale(0.93); }
 .nav-item.is-active { color: var(--accent-ink); }
+/* 长按拖动途中：手指所在的那一格先亮起来（松手就跳过去，见 app.ts 的 bindNavScrub） */
+.nav-item.is-scrub-target { color: var(--accent-ink); }
 
 .nav-pill {
   display: flex;
@@ -356,6 +337,8 @@ button { cursor: pointer; }
 }
 .nav-item.is-active .nav-ico { transform: scale(1.08); }
 .nav-item.is-active .nav-ico .ico-fill { fill: color-mix(in srgb, var(--accent) 20%, transparent); }
+.nav-item.is-scrub-target .nav-ico { transform: scale(1.08); }
+.nav-item.is-scrub-target .nav-ico .ico-fill { fill: color-mix(in srgb, var(--accent) 20%, transparent); }
 
 .nav-label {
   font-size: 0.71875rem;
@@ -468,7 +451,7 @@ button { cursor: pointer; }
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: calc(var(--settings-top-h) + 6px) calc(16px + var(--safe-right)) calc(28px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  padding: calc(var(--settings-top-h) + 6px) calc(16px + var(--safe-right)) calc(28px + var(--safe-bottom) + var(--kb-inset, 0px)) calc(16px + var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: 14px;

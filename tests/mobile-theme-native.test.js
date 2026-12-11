@@ -114,12 +114,13 @@ test('字阶：统一 rem，--ts 全局等比缩放；底栏高度与底部留�
   assert.ok(css.includes('font-variant-numeric: tabular-nums'), '缺少等宽数字规则')
 })
 
-test('底栏长按拖动排序 + 签到详情 + 触感收敛 + 玻璃预览同源', () => {
+test('底栏长按拖动指示器 + 签到详情 + 触感收敛 + 玻璃预览同源', () => {
   const css = out.css
-  // 底栏：长按拖动排序（被「拿起来」的玻璃胶囊 + 顺序持久化）
-  assert.ok(out.appSrc.includes('bindNavReorder'), 'app.ts 没有底栏拖动排序')
-  assert.ok(out.appSrc.includes('voyra-nav-order'), '拖动后的顺序没有持久化')
-  assert.ok(css.includes('.nav-ghost'), '缺少被「拿起来」的胶囊样式')
+  // 底栏：长按后蓝色指示器跟着手指走，松手跳到手指所在的那一格（不是排序）
+  assert.ok(out.appSrc.includes('bindNavScrub'), 'app.ts 没有底栏长按拖动指示器')
+  assert.ok(!out.appSrc.includes('voyra-nav-order'), '还在持久化底栏排序')
+  assert.ok(css.includes('.bottom-nav.is-scrubbing .nav-indicator'), '拖动时指示器没有关掉过渡')
+  assert.ok(css.includes('.nav-item.is-scrub-target'), '缺少手指所在格的点亮样式')
   assert.ok(/\.bottom-nav\s*\{[^}]*touch-action:\s*none/.test(css), '底栏没有关掉浏览器横滑（拖动会被打断）')
   // 最近签到：点任意一行（成功 / 失败）看详情
   assert.ok(out.appSrc.includes('data-history-idx'), '签到记录行没有详情入口')

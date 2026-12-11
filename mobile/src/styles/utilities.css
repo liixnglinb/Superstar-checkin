@@ -103,19 +103,6 @@ button,
   to { transform: translateX(100%); }
 }
 
-/* 只给读屏看的一行（底栏排序等操作的播报） */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 /* —— 小屏 / 折叠屏 —— */
 @media (max-height: 640px) {
   .action-tile { min-height: 92px; padding: 14px; }

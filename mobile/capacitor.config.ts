@@ -30,7 +30,11 @@ const config: CapacitorConfig = {
     },
     Keyboard: {
       resize: KeyboardResize.Native,
-      resizeOnFullScreen: true,
+      // 键盘弹起时不要让插件去改 WebView 的高度：WebView 一变矮，100dvh 跟着变，
+      // 整个壳层重排（底栏跳到键盘上方、标题和卡片一起挤上去）——用户看到的就是「界面抖一下」，
+      // 登录成功时输入框被移除而输入法还没收起，视口还会卡在键盘高度（重启才恢复）。
+      // 改成输入法直接盖在页面上，弹层 / 对话框靠 --kb-inset 自己上移（见 app.ts 的 bindKeyboardInset）。
+      resizeOnFullScreen: false,
     },
     LocalNotifications: {
       // 收到签到等通知的小图标：用 App 自己的单色图标（书 + 对勾），

@@ -28,8 +28,8 @@
   transform: translateX(-50%);
   z-index: 2001;
   width: min(720px, 100%);
-  max-height: calc(100dvh - 48px - var(--safe-top));
-  /* 键盘弹起时（不 resize WebView 的 ROM）整层跟着上移 */
+  /* 键盘弹起时整层跟着上移，高度也要扣掉键盘：不然长弹层的标题会被顶出屏幕顶部 */
+  max-height: calc(100dvh - 48px - var(--safe-top) - var(--kb-inset, 0px));
   margin-bottom: var(--kb-inset, 0px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
