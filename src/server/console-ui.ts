@@ -2042,7 +2042,7 @@ ${VOYRA_UI_CSS}
       else if(/^(优化|提速|perf)/i.test(line))tag='优化'
       if(!line)return
       /* 发版提交（chore(release): v3.21.2）剥掉前缀后只剩一个版本号，对用户没意义 */
-      if(/^v?\d+\.\d+\.\d+$/i.test(line))return
+      if(/^v?\\d+\\.\\d+\\.\\d+$/i.test(line))return
       out.push({tag:tag,text:line})
     })
     return out
