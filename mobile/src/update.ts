@@ -8,6 +8,8 @@
 import { APP_VERSION } from './version'
 
 const REPO = 'liixnglinb/Superstar-checkin'
+/** 发版时额外上传的固定名安卓包（与带版本号的包内容相同） */
+const FIXED_APK_NAME = 'SuperstarCheckin-stable-android.apk'
 const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`
 export const REPO_URL = `https://github.com/${REPO}`
 
@@ -103,40 +105,15 @@ export function compareVersion(a: string, b: string): number {
 }
 
 // —— 更新内容条目（按条展示，每条带一个标签）——
+// 解析规则与桌面端共用同一份：src/utils/release-notes.ts（那边把函数源码嵌进页面脚本）
+import { parseNoteItems, type NoteItem, type NoteTag } from '../../src/utils/release-notes'
+export { parseNoteItems }
+export type { NoteItem, NoteTag }
 
-export type NoteTag = '新增' | '修复' | '优化' | '其它'
-export interface NoteItem {
-  tag: NoteTag
-  text: string
-}
 export interface ReleaseNote {
   version: string
   url: string
   items: NoteItem[]
-}
-
-/** 说明行 / 提交标题 → 带标签的条目（conventional commit 前缀翻成中文标签） */
-export function parseNoteItems(text: string): NoteItem[] {
-  const out: NoteItem[] = []
-  for (const raw of String(text || '').split('\n')) {
-    let line = raw.trim().replace(/^[·•\-*+]\s*/, '').trim()
-    if (!line) continue
-    if (/^full changelog/i.test(line)) continue
-    let tag: NoteTag = '其它'
-    const m = /^(feat|fix|perf|refactor|docs|chore|build|ci|style|revert)(\([^)]*\))?\s*[:：]\s*(.+)$/i.exec(line)
-    if (m) {
-      const kind = m[1].toLowerCase()
-      tag = kind === 'feat' ? '新增' : kind === 'fix' ? '修复' : kind === 'perf' ? '优化' : '其它'
-      line = m[3].trim()
-    } else if (/^(修复|修正|修好|fix)/i.test(line)) tag = '修复'
-    else if (/^(新增|添加|支持|feat)/i.test(line)) tag = '新增'
-    else if (/^(优化|提速|perf)/i.test(line)) tag = '优化'
-    if (!line) continue
-    // 发版提交（chore(release): v3.21.2）剥掉前缀后只剩一个版本号，对用户没意义
-    if (/^v?\d+\.\d+\.\d+$/i.test(line)) continue
-    out.push({ tag, text: line })
-  }
-  return out
 }
 
 // 更新内容按版本缓存：更新弹窗里拉过一次，装完新版再进来直接用，不再联网
@@ -239,7 +216,9 @@ export async function checkForUpdate(current: string = APP_VERSION): Promise<Upd
     const latest = String(data?.tag_name || '').replace(/^v/i, '')
     if (!latest) return { status: 'failed', message: '未获取到最新版本号' }
     const assets: any[] = Array.isArray(data?.assets) ? data.assets : []
-    const apk = assets.find((a) => typeof a?.name === 'string' && a.name.endsWith('.apk'))
+    const apks = assets.filter((a) => typeof a?.name === 'string' && a.name.endsWith('.apk'))
+    // 固定名优先：发版时带版本号的包与固定名包内容相同，固定名的下载地址不随版本变
+    const apk = apks.find((a) => a.name === FIXED_APK_NAME) || apks[0]
     const releaseUrl = typeof data?.html_url === 'string' ? data.html_url : REPO_URL
     const body = typeof data?.body === 'string' ? data.body : ''
     if (compareVersion(latest, current) > 0) {

@@ -50,6 +50,7 @@ import { applySystemBars } from './system-bars'
 import { fetchSystemAccent } from './system-accent'
 import type { LocationPickerHandle } from './location-picker'
 import { bindMobileShellNavigation, hapticLight, hapticSelection, hapticSuccess, hapticError, type MainTab } from './ui-navigation'
+import { bindOnce } from './bind-once'
 import {
   startKeepAlive,
   isIgnoringBatteryOptimizations,
@@ -850,6 +851,22 @@ function readNavOrder(): Tab[] {
 function navSlot(t: Tab): number {
   return Math.max(0, navOrder.indexOf(t))
 }
+/** 给读屏播报一句话（底栏排序这类没有明显视觉变化的操作） */
+function announce(text: string): void {
+  let el = byId('sr-live')
+  if (!el) {
+    el = document.createElement('div')
+    el.id = 'sr-live'
+    el.className = 'sr-only'
+    el.setAttribute('role', 'status')
+    el.setAttribute('aria-live', 'polite')
+    document.body.appendChild(el)
+  }
+  el.textContent = ''
+  window.setTimeout(() => {
+    if (el) el.textContent = text
+  }, 30)
+}
 function writeNavOrder(): void {
   writeStr(NAV_ORDER_KEY, JSON.stringify(navOrder))
 }
@@ -1067,6 +1084,23 @@ function bindNavReorder(): void {
   window.addEventListener('pointercancel', onEnd)
   // 长按按钮会弹上下文菜单：底栏上不要
   nav.addEventListener('contextmenu', (ev) => ev.preventDefault())
+  // 键盘途径：焦点在底栏图标上时，Alt + ←/→ 把图标往左 / 往右挪一格（拖动排序的等价操作）
+  nav.addEventListener('keydown', (ev) => {
+    if (!ev.altKey || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return
+    const el = (ev.target as HTMLElement).closest<HTMLElement>('.nav-item')
+    if (!el) return
+    ev.preventDefault()
+    const tab = tabOf(el)
+    const from = navSlot(tab)
+    const to = ev.key === 'ArrowLeft' ? from - 1 : from + 1
+    if (to < 0 || to >= TAB_LIST.length) return
+    navOrder.splice(from, 1)
+    navOrder.splice(to, 0, tab)
+    applyNavOrder()
+    writeNavOrder()
+    hapticLight()
+    announce(`${TAB_TITLE[tab]}已移到第 ${to + 1} 位，共 ${TAB_LIST.length} 个`)
+  })
   // 拖动结束后的那一下 click 不算切页（捕获阶段先于按钮自己的监听）
   nav.addEventListener(
     'click',
@@ -3515,10 +3549,10 @@ function renderSheet(): void {
   }
 }
 
-/** 签到记录行：点开看详情（成功、失败都能看） */
+/** 签到记录行：点开看详情（成功、失败都能看）。bindOnce：列表没重建时不会再绑一遍 */
 function bindHistoryRows(scope: ParentNode): void {
   scope.querySelectorAll<HTMLElement>('[data-history-idx]').forEach((row) =>
-    row.addEventListener('click', () => {
+    bindOnce(row, 'history-row', 'click', () => {
       const idx = Number(row.getAttribute('data-history-idx'))
       if (Number.isInteger(idx)) openSheet({ kind: 'historyDetail', index: idx })
     }),
@@ -4280,6 +4314,26 @@ function scheduleRender(): void {
   })
 }
 
+/**
+ * q() 取到的节点，同一类事件 + 同一个选择器只绑一次（见 bind-once.ts）。
+ * bindPanels 会被反复调用（打开设置、引擎事件、返回分组页），而容器是「内容变了才重建」的：
+ * 不加这道闸，同一批节点上就会越挂越多 —— 开关点一下翻两次、重新连接跑好几遍、去扫码多次申请相机。
+ *
+ * bindSel 必须是模块级：守卫装在节点上之后会一直用它的闭包，声明在 bindPanels 里的话
+ * 第二次调用时守卫读到的还是第一次调用留下的选择器，同一个选择器就认不出来了。
+ */
+let bindSel = ''
+function guardBind(el: HTMLElement): HTMLElement {
+  const anyEl = el as any
+  if (anyEl.__bindGuarded) return el
+  anyEl.__bindGuarded = true
+  const orig = el.addEventListener.bind(el)
+  anyEl.addEventListener = (type: string, fn: (ev: any) => void): void => {
+    bindOnce(el, bindSel, type, fn, { addEventListener: orig })
+  }
+  return el
+}
+
 /** 面板内动态内容的绑定（每次重绘后重新绑；旧节点随 innerHTML 一起消失，不会重复） */
 function bindPanels(): void {
   const coursesBox = byId('coursesContainer')
@@ -4291,7 +4345,11 @@ function bindPanels(): void {
   // 分组页底部的主按钮栏（#sectionFoot）在滚动区外面，也要纳入绑定范围
   const sectionFoot = byId('sectionFoot')
   const scope = [coursesBox, mineBox, settingsBox, sectionBox, sectionFoot, popupRoot, byId('pendingList')].filter(Boolean) as HTMLElement[]
-  const q = (sel: string) => scope.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(sel)))
+  // q() 取到的节点会过一道守卫：同一类事件 + 同一个选择器只绑一次（见文件上方的 guardBind）
+  const q = (sel: string): HTMLElement[] => {
+    bindSel = sel
+    return scope.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(sel))).map(guardBind)
+  }
 
   // 签到页「最近签到」的每一行：点开看详情（成功、失败都能看）
   const activityBox = byId('checkinActivityList')
@@ -4360,14 +4418,12 @@ function bindPanels(): void {
   })
 
   // 签到页：安全模式提示条 → 先回到「我的」再打开设置页的诊断分组
-  byId('checkinNotice')
-    ?.querySelector('#btn-safe-diag')
-    ?.addEventListener('click', () => {
-      switchTab('mine')
-      openSettings()
-      // 诊断现在是独立整页：打开设置后直接进诊断页
-      openSection('diag')
-    })
+  bindOnce(byId('checkinNotice')?.querySelector<HTMLElement>('#btn-safe-diag') || null, '#btn-safe-diag', 'click', () => {
+    switchTab('mine')
+    openSettings()
+    // 诊断现在是独立整页：打开设置后直接进诊断页
+    openSection('diag')
+  })
 
   // 我的 / 设置页：账号
   q('#btn-open-add-account, #btn-set-add-account').forEach((b) =>

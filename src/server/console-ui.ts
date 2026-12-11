@@ -45,6 +45,7 @@
  */
 
 import { VOYRA_UI_CSS, VOYRA_UI_JS } from './voyra-ui'
+import { parseNoteItems } from '../utils/release-notes'
 import {
   ICONS,
   esc,
@@ -2024,29 +2025,10 @@ ${VOYRA_UI_CSS}
   var updInstallIntent=false
   function fmtSize(b){if(!b||b<0)return '';if(b<1048576)return Math.round(b/1024)+'KB';return (b/1048576).toFixed(b<10485760?1:0)+'MB'}
   /* ===== 更新内容按条展示（每条一个标签 + 一句话） =====
-   * 说明行 / 提交标题 → 带标签的条目；conventional commit 前缀翻成中文标签。 */
-  function parseNoteItems(text){
-    var out=[]
-    String(text||'').split('\\n').forEach(function(raw){
-      var line=String(raw||'').trim().replace(/^[·•\\-*+]\\s*/,'').trim()
-      if(!line)return
-      if(/^full changelog/i.test(line))return
-      var tag='其它'
-      var m=/^(feat|fix|perf|refactor|docs|chore|build|ci|style|revert)(\\([^)]*\\))?\\s*[:：]\\s*(.+)$/i.exec(line)
-      if(m){
-        var kind=m[1].toLowerCase()
-        tag=kind==='feat'?'新增':kind==='fix'?'修复':kind==='perf'?'优化':'其它'
-        line=m[3].trim()
-      }else if(/^(修复|修正|修好|fix)/i.test(line))tag='修复'
-      else if(/^(新增|添加|支持|feat)/i.test(line))tag='新增'
-      else if(/^(优化|提速|perf)/i.test(line))tag='优化'
-      if(!line)return
-      /* 发版提交（chore(release): v3.21.2）剥掉前缀后只剩一个版本号，对用户没意义 */
-      if(/^v?\\d+\\.\\d+\\.\\d+$/i.test(line))return
-      out.push({tag:tag,text:line})
-    })
-    return out
-  }
+   * 解析规则与安卓端共用同一份：src/utils/release-notes.ts。
+   * 这里把函数源码原样嵌进页面脚本 —— 那边改了规则，桌面端自动跟着变
+   * （tests/release-notes-shared.test.js 核对两端行为一致）。 */
+  ${parseNoteItems.toString()}
   function noteTagClass(tag){return tag==='新增'?'is-add':tag==='修复'?'is-fix':tag==='优化'?'is-perf':'is-other'}
   function noteListHtml(items){
     if(!items||!items.length)return '<div class="note-empty">这次更新没有附带说明</div>'

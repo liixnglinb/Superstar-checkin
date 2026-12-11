@@ -96,14 +96,14 @@
  * 停手 160ms 后恢复玻璃质感。这里不用「只关模糊」——那样内容会不经模糊直接透出来，很脏。
  * app.ts 用捕获阶段的 document scroll 监听挂 / 卸 html.is-scrolling（设置子页的 .settings-body 也算）。
  */
-html.is-scrolling .bottom-nav,
-html.is-scrolling .settings-top {
+html.is-scrolling .bottom-nav {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: var(--glass-sheen), color-mix(in srgb, var(--bg-surface) 94%, transparent);
 }
 /* 顶栏跟画布走：滚动时也用画布色盖住下面的内容，不带高光，边缘不出现色带 */
-html.is-scrolling .app-header {
+html.is-scrolling .app-header,
+html.is-scrolling .settings-top {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: color-mix(in srgb, var(--bg-canvas) 94%, transparent);

@@ -14,6 +14,8 @@ const { test } = require('node:test')
 const repoRoot = path.resolve(__dirname, '..')
 const updateSrc = fs.readFileSync(path.join(repoRoot, 'mobile', 'src', 'update.ts'), 'utf8')
 const appSrc = fs.readFileSync(path.join(repoRoot, 'mobile', 'src', 'app.ts'), 'utf8')
+// 更新说明的解析规则与桌面端共用（2026-12-11 起从 update.ts 挪到 src/utils/release-notes.ts）
+const notesSrc = fs.readFileSync(path.join(repoRoot, 'src', 'utils', 'release-notes.ts'), 'utf8')
 
 test('更新：候选线路 = GitHub 直连 + 国内镜像', () => {
   assert.ok(updateSrc.includes('GitHub 直连'), '缺少 GitHub 直连线路')
@@ -80,7 +82,8 @@ test('更新：测速完显示最新 / 当前版本 + 按条列出的更新内�
   assert.ok(appSrc.includes('fetchReleaseNotesSince('), '没有拉取各版本的更新内容')
   assert.ok(updateSrc.includes('export async function fetchUpdateNotes'), '缺少 fetchUpdateNotes')
   assert.ok(updateSrc.includes('export function releaseNotesToText'), '缺少 releaseNotesToText')
-  assert.ok(updateSrc.includes('export function parseNoteItems'), '缺少 parseNoteItems')
+  assert.ok(notesSrc.includes('export function parseNoteItems'), '缺少 parseNoteItems（应在 src/utils/release-notes.ts，桌面端与安卓端共用）')
+  assert.ok(updateSrc.includes("from '../../src/utils/release-notes'"), 'update.ts 没有引用共用的更新说明解析模块')
   // Release 说明里只有 Changelog 链接时要退到提交标题
   assert.ok(updateSrc.includes('/compare/v'), '没有用 compare 接口取提交标题')
   // 2026-12-11：测速数值不再给用户看（走哪条线路后台自己定，写出来只是噪音）

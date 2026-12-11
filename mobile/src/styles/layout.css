@@ -447,10 +447,11 @@ button { cursor: pointer; }
   max-width: 720px;
   margin: 0 auto;
   padding: calc(12px + max(var(--safe-top), 6px)) calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));
-  background: var(--glass-sheen), var(--glass-bg);
+  /* 和主页面顶栏同一套：底色跟画布走、不带高光与阴影 —— 设置页顶栏和下面内容连成一体，没有分割线 */
+  background: var(--glass-bar-bg);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  box-shadow: var(--glass-bar-shadow);
+  box-shadow: none;
 }
 .settings-top .circle-btn { width: 44px; height: 44px; }
 .settings-top-spacer { width: 44px; }

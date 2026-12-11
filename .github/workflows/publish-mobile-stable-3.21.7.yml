@@ -60,6 +60,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload v3.21.7 dist-mobile/android/SuperstarCheckin-3.21.7-stable-android.apk --repo liixnglinb/Superstar-checkin --clobber
+          # 固定名副本：内容与带版本号的包完全一致，下载地址不随版本变（下载页与软件内更新都优先用它）
+          cp dist-mobile/android/SuperstarCheckin-3.21.7-stable-android.apk dist-mobile/android/SuperstarCheckin-stable-android.apk
+          gh release upload v3.21.7 dist-mobile/android/SuperstarCheckin-3.21.7-stable-android.apk dist-mobile/android/SuperstarCheckin-stable-android.apk --repo liixnglinb/Superstar-checkin --clobber
           echo "--- v3.21.7 资产清单 ---"
           gh release view v3.21.7 --repo liixnglinb/Superstar-checkin --json assets --jq '.assets[] | "\(.name)  \(.size) bytes"'

@@ -361,3 +361,9 @@ data-dis/
 
 /.playwright-cli/
 /output/playwright/
+
+# AI 工具状态 / 分享包目录（2026-12-11）：本地工具产物，不入库
+/.trae*/
+/.qoder-credits/
+# 桌面端打包产物快照：任意后缀的变体都算（dist-electron-v*/ 没覆盖到的那些）
+dist-electron-*/
