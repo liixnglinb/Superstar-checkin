@@ -370,24 +370,6 @@ function applyTheme(mode: ThemeMode): void {
     /* 存储不可用：本次会话内仍生效 */
   }
 }
-/**
- * 用户在设置里切主题：先整屏淡出 → 换色 → 淡入。
- * 主题色是整屏级别的，瞬间切换会像闪屏；淡出淡入让两套配色有交接。
- */
-function switchThemeWithFade(mode: ThemeMode): void {
-  const shell = document.querySelector('.app-shell') as HTMLElement | null
-  if (!shell || readThemeMode() === mode) {
-    applyTheme(mode)
-    render()
-    return
-  }
-  shell.classList.add('is-theme-out')
-  window.setTimeout(() => {
-    applyTheme(mode)
-    shell.classList.remove('is-theme-out')
-    render()
-  }, 180)
-}
 applyTheme(readThemeMode())
 /**
  * 启动后拉一次系统强调色（Material You）。
@@ -2254,13 +2236,11 @@ function renderPopupMenu(): void {
       confirmLabel: '删除',
       danger: true,
       onConfirm: () => {
-        withThemeTransition(() => {
-          writeCustomAccents(readCustomAccents().filter((c) => c !== hex))
-          // 删掉的正好是当前主色：回落默认主色
-          if (!readAccentSystem() && readAccent().toUpperCase() === hex) writeStr(ACCENT_KEY, '')
-          applyAppearance()
-          refreshSwatches()
-        })
+        writeCustomAccents(readCustomAccents().filter((c) => c !== hex))
+        // 删掉的正好是当前主色：回落默认主色
+        if (!readAccentSystem() && readAccent().toUpperCase() === hex) writeStr(ACCENT_KEY, '')
+        applyAppearance()
+        refreshSwatches()
       },
     })
   })
@@ -2269,12 +2249,10 @@ function renderPopupMenu(): void {
     b.addEventListener('click', () => {
       const [kind, value] = (b.getAttribute('data-menu-pick') || '').split(':')
       closePopupMenu()
-      withThemeTransition(() => {
-        if (kind === 'scheme') writeStr(SCHEME_KEY, value)
-        else if (kind === 'font') writeStr(FONT_KEY, value)
-        applyAppearance()
-        if (themeOpen) syncThemePageState()
-      })
+      if (kind === 'scheme') writeStr(SCHEME_KEY, value)
+      else if (kind === 'font') writeStr(FONT_KEY, value)
+      applyAppearance()
+      if (themeOpen) syncThemePageState()
     }),
   )
 }
@@ -2722,21 +2700,17 @@ function bindSwatches(body: HTMLElement): void {
         accentLongPressed = false
         return
       }
-      withThemeTransition(() => {
-        writeStr(ACCENT_SYSTEM_KEY, '')
-        writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
-        applyAppearance()
-        syncThemePageState()
-      })
+      writeStr(ACCENT_SYSTEM_KEY, '')
+      writeStr(ACCENT_KEY, b.getAttribute('data-accent-pick') || '')
+      applyAppearance()
+      syncThemePageState()
     })
   })
   // 第一格「跟随系统」：主色取系统强调色（Android 12+ 才有；拿不到就回落默认色）
   body.querySelector<HTMLElement>('[data-accent-system]')?.addEventListener('click', () => {
-    withThemeTransition(() => {
-      writeStr(ACCENT_SYSTEM_KEY, '1')
-      applyAppearance()
-      syncThemePageState()
-    })
+    writeStr(ACCENT_SYSTEM_KEY, '1')
+    applyAppearance()
+    syncThemePageState()
     // 缓存可能还是空的：拉一次真值再刷新
     void fetchSystemAccent().then((hex) => {
       if (!hex) return
@@ -2994,35 +2968,15 @@ function syncThemePageState(): void {
 }
 
 /**
- * 外观变化统一走过渡：给「壳层 + 当前打开的设置页」一起加一次短淡入，然后立刻应用。
- * 主题模式、纯黑、主题色、配色风格、底栏、动画、玻璃、字体都走这里——以前只有切主题模式有过渡，
- * 其余都是硬跳。
- *
- * 2026-12-11：不再用原生 View Transition。它要先给整页截图再交叉淡入，磨砂表面越多越慢，
- * 实测（模拟器）点一下外观选项要 0.4–4 秒才生效——用户看到的就是「点了没反应」。
- * 现在点击立刻生效，淡入只是 200ms 的观感过渡。
- */
-function withThemeTransition(apply: () => void): void {
-  const targets = [
-    document.querySelector<HTMLElement>('.app-shell'),
-    ...Array.from(document.querySelectorAll<HTMLElement>('.settings-page.is-open')),
-  ].filter(Boolean) as HTMLElement[]
-  targets.forEach((el) => el.classList.add('is-theme-fade'))
-  apply()
-  window.setTimeout(() => targets.forEach((el) => el.classList.remove('is-theme-fade')), 220)
-}
-
-/**
  * 在主题页里切主题模式。主题页里不需要重建底层页面（颜色全靠 CSS 变量），标记为脏即可。
+ * 外观切换不做整屏淡入淡出：点一下只改该改的地方（2026-12-13 用户要求不要闪）。
  */
 function switchThemeSmooth(mode: ThemeMode): void {
-  withThemeTransition(() => {
-    applyTheme(mode)
-    syncThemePageState()
-    dirtyTabs.checkin = true
-    dirtyTabs.courses = true
-    dirtyTabs.mine = true
-  })
+  applyTheme(mode)
+  syncThemePageState()
+  dirtyTabs.checkin = true
+  dirtyTabs.courses = true
+  dirtyTabs.mine = true
 }
 
 function bindTheme(): void {
@@ -3032,40 +2986,38 @@ function bindTheme(): void {
     b.addEventListener('click', () => {
       const [kind, value] = (b.getAttribute('data-theme-pick') || '').split(':')
       if (kind === 'mode') {
-        // 切主题走过渡动画；主题页里不重建底层页面
+        // 主题页里不重建底层页面（颜色全靠 CSS 变量）
         switchThemeSmooth(value as ThemeMode)
         return
       }
-      withThemeTransition(() => {
-        if (kind === 'nav') {
-          writeNavStyle(value as NavStyle)
-        } else if (kind === 'anim') {
-          writeTabAnim(value as TabAnim)
-        } else if (kind === 'black') {
-          writeStr(BLACK_KEY, value)
-          // 纯黑只在深色档生效：当前是浅色 / 自动（浅色）时直接切到深色，
-          // 否则点了「纯黑」屏幕上什么都不会变（2026-12-11 用户反馈「纯黑和标准没区别」）
-          if (value === 'pure' && resolveTheme(readThemeMode()) !== 'dark') {
-            applyTheme('dark')
-            toast('纯黑模式只在深色下生效，已切到深色')
-          }
-        } else if (kind === 'glass') {
-          writeStr(GLASS_KEY, value)
+      if (kind === 'nav') {
+        writeNavStyle(value as NavStyle)
+      } else if (kind === 'anim') {
+        writeTabAnim(value as TabAnim)
+      } else if (kind === 'black') {
+        writeStr(BLACK_KEY, value)
+        // 纯黑只在深色档生效：当前是浅色 / 自动（浅色）时直接切到深色，
+        // 否则点了「纯黑」屏幕上什么都不会变（2026-12-11 用户反馈「纯黑和标准没区别」）
+        if (value === 'pure' && resolveTheme(readThemeMode()) !== 'dark') {
+          applyTheme('dark')
+          toast('纯黑模式只在深色下生效，已切到深色')
         }
-        applyAppearance()
-        // 纯黑要连系统状态栏 / 导航栏一起刷成 #000000
-        if (kind === 'black') syncSystemBars()
-        syncThemePageState()
-        // 选项卡动画：在大预览上重放一次，滑动 / 淡入的差别直接看得见
-        if (kind === 'anim') {
-          const phone = body.querySelector<HTMLElement>('.tp-phone')
-          if (phone) {
-            phone.classList.remove('is-anim-slide', 'is-anim-fade')
-            void phone.offsetWidth
-            phone.classList.add(value === 'fade' ? 'is-anim-fade' : 'is-anim-slide')
-          }
+      } else if (kind === 'glass') {
+        writeStr(GLASS_KEY, value)
+      }
+      applyAppearance()
+      // 纯黑要连系统状态栏 / 导航栏一起刷成 #000000
+      if (kind === 'black') syncSystemBars()
+      syncThemePageState()
+      // 选项卡动画：在大预览上重放一次，滑动 / 淡入的差别直接看得见
+      if (kind === 'anim') {
+        const phone = body.querySelector<HTMLElement>('.tp-phone')
+        if (phone) {
+          phone.classList.remove('is-anim-slide', 'is-anim-fade')
+          void phone.offsetWidth
+          phone.classList.add(value === 'fade' ? 'is-anim-fade' : 'is-anim-slide')
         }
-      })
+      }
     })
   })
   // 主题色彩：色板（跟随系统 / 色圆 / 长按 / 「＋」）统一在 bindSwatches 里绑
@@ -3104,14 +3056,12 @@ function bindTheme(): void {
     } else if (!list.includes(v) && !ACCENT_PRESETS.some((p) => p.hex.toUpperCase() === v)) {
       list.push(v)
     }
-    withThemeTransition(() => {
-      writeCustomAccents(list)
-      writeStr(ACCENT_SYSTEM_KEY, '')
-      writeStr(ACCENT_KEY, v)
-      applyAppearance()
-      // 色板要跟着多一个 / 少一个色：只重画色板这一块
-      refreshSwatches()
-    })
+    writeCustomAccents(list)
+    writeStr(ACCENT_SYSTEM_KEY, '')
+    writeStr(ACCENT_KEY, v)
+    applyAppearance()
+    // 色板要跟着多一个 / 少一个色：只重画色板这一块
+    refreshSwatches()
     if (customPanel) customPanel.hidden = true
   }
   picker?.addEventListener('input', () => {
@@ -3135,23 +3085,19 @@ function bindTheme(): void {
       confirmLabel: '重置',
       danger: true,
       onConfirm: () => {
-        withThemeTransition(() => {
-          writeStr(ACCENT_SYSTEM_KEY, '')
-          writeStr(ACCENT_KEY, '')
-          writeCustomAccents([])
-          writeStr(SCHEME_KEY, 'vivid')
-          applyAppearance()
-          refreshSwatches()
-        })
+        writeStr(ACCENT_SYSTEM_KEY, '')
+        writeStr(ACCENT_KEY, '')
+        writeCustomAccents([])
+        writeStr(SCHEME_KEY, 'vivid')
+        applyAppearance()
+        refreshSwatches()
       },
     })
   })
   body.querySelector<HTMLElement>('[data-scale-reset]')?.addEventListener('click', () => {
-    withThemeTransition(() => {
-      writeStr(TEXT_SCALE_KEY, '100')
-      applyAppearance()
-      syncThemePageState()
-    })
+    writeStr(TEXT_SCALE_KEY, '100')
+    applyAppearance()
+    syncThemePageState()
   })
   // 配色风格 / 字体：点行弹下拉
   body.querySelectorAll<HTMLElement>('[data-theme-menu]').forEach((b) => {
@@ -3163,11 +3109,9 @@ function bindTheme(): void {
   // 文本缩放：跟随系统 / 自定义
   body.querySelectorAll<HTMLElement>('[data-scale-mode]').forEach((b) => {
     b.addEventListener('click', () => {
-      withThemeTransition(() => {
-        writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
-        applyAppearance()
-        syncThemePageState()
-      })
+      writeStr(TEXT_SCALE_MODE_KEY, b.getAttribute('data-scale-mode') || 'system')
+      applyAppearance()
+      syncThemePageState()
     })
   })
   // 滑块：拖动时实时生效，只改徽标文案与「重置」显隐（不重绘，避免滑块被打断）
@@ -4437,12 +4381,6 @@ function bindPanels(): void {
       }
     }),
   )
-  // 我的：外观（主题三档；切换带淡入淡出）
-  q('[data-theme-val]').forEach((b) => {
-    b.addEventListener('click', () => {
-      switchThemeWithFade(b.getAttribute('data-theme-val') as ThemeMode)
-    })
-  })
   // 设置页「更新」分组：自动检查更新开关 / 手动检查
   q('#btn-check-update').forEach((b) => b.addEventListener('click', () => void runUpdateCheck(true)))
   // 设置页「其他」：关于（独立整页；更新 / 项目 / 免责声明都在里面）

@@ -1,6 +1,10 @@
-# 📅 学习通签到助手 · ChaoXing Auto Sign
-
 <div align="center">
+
+<img src="assets/project-cover.png" alt="学习通签到助手" width="100%">
+
+# 📅 学习通签到助手
+
+**ChaoXing Auto Sign** · Windows 桌面 + 安卓 · 同一套签到引擎
 
 [![Release](https://custom-icon-badges.demolab.com/github/v/release/liixnglinb/Superstar-checkin?style=flat-square&logo=tag&label=%E6%9C%80%E6%96%B0%E7%89%88&labelColor=0d1117&color=2da44e)](https://github.com/liixnglinb/Superstar-checkin/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-2da44e?style=flat-square)](https://github.com/liixnglinb/Superstar-checkin/releases)
@@ -8,12 +12,37 @@
 [![Stars](https://custom-icon-badges.demolab.com/github/stars/liixnglinb/Superstar-checkin?style=flat-square&logo=star&labelColor=0d1117&color=f4a340)](https://github.com/liixnglinb/Superstar-checkin/stargazers)
 [![Last Commit](https://custom-icon-badges.demolab.com/github/last-commit/liixnglinb/Superstar-checkin?style=flat-square&logo=git&labelColor=0d1117&color=5898ff)](https://github.com/liixnglinb/Superstar-checkin/commits)
 
-</div>
+<br>
 
+[**🖥️ 下载 Windows 版**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) &nbsp;·&nbsp; [**🤖 下载安卓版**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk) &nbsp;·&nbsp; [**🌐 下载页**](https://lxlrwxs.top/checkin/) &nbsp;·&nbsp; [**📝 更新日志**](#-更新日志)
+
+</div>
 
 > 一款面向学生的学习通（超星）自动签到软件，覆盖 **Windows 桌面与安卓**，同一套签到引擎。安装后常驻系统托盘（桌面版）或在手机上运行，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置 **IM 实时检测**、智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
 >
 > **纯开源 · 无广告 · 无会员** —— 全部功能免费，不接任何广告与付费项。
+
+---
+
+<details>
+<summary><b>📑 目录</b></summary>
+
+- [📱 下载](#-下载)
+- [✨ 软件亮点](#-软件亮点)
+- [📦 安装](#-安装)
+- [🚀 快速上手](#-快速上手)
+- [🎯 功能详解](#-功能详解)
+- [🖥️ 界面介绍](#-界面介绍)
+- [⚙️ 配置文件](#-配置文件configyaml)
+- [🗂️ 数据与备份](#-数据与备份)
+- [🧑‍💻 开发与验证](#-开发与验证)
+- [🛠️ 技术栈](#-技术栈)
+- [📝 更新日志](#-更新日志)
+- [💬 反馈与贡献](#-反馈与贡献)
+- [⚠️ 免责声明](#-免责声明)
+- [🌏 English](#-english)
+
+</details>
 
 ---
 
@@ -27,17 +56,6 @@
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
 > 🍎 iOS 版已停止发布：各版本 Release 里的 iOS 安装包已全部移除（未签名 IPA 本来也必须自签才能安装）。分发只保留 Windows 与安卓。
-
----
-
-## 🆕 v3.15.0 新特性（2026-12-06）
-
-- **📡 IM 实时检测回来了**：登录时拿到的加密 IM 密码在本地解密后换取环信（Easemob）token，直连 IM 收签到通知，不再只靠轮询等。⚠️ 这是新上的通道，**正在等真实课堂验证**（启动日志出现「IM 协议连接成功」、真实签到时出现「IM 收到签到」才算验过）；验证通过之前，建议把检测模式留在默认的「混合」。
-- **📷 手机二维码签到 + 多账号**：手机 App 里拍照或从相册上传二维码，签到前先看活动与账号列表，只签你选中的账号，每个账号单独出结果；手机上也能直接加账号，添加后立即生效，不用重启。官方 App 一台设备一次只能签一个人，**本软件一台电脑可以挂多个账号一起签**，各账号独立签到、独立统计。
-- **🧰 Misaka 同款功能**：常用位置（最多 50 个，控制台与手机端都能管理）、连续扫码（扫完一张直接扫下一张）、新签到提示音、每账号别名、坐标显示与一键复制、手机定位 + 地图选点、签到详情可折叠。
-- **🔀 检测模式 App 内可切换**：混合 / 只 IM / 只轮询 / 按课表签到，四种模式随时换，不锁死。
-
-> ⚠️ 移动端实话：Windows 与安卓都没经过真实账号验证；手机版目前只保证前台可靠，切到后台后定时器会被系统挂起（后台常驻是后续版本的事）；移动端暂不支持代理；iOS 版已停止发布。
 
 ---
 
@@ -58,13 +76,15 @@
 
 ## ✨ 软件亮点
 
-- **双端覆盖**：Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓原生 App（Capacitor）共用同一套签到引擎
-- **三种签到覆盖**：普通签到全自动、位置签到自动定位、二维码签到拖图即签
-- **智能防风控**：模拟人类延迟签到、白天/夜间智能轮询间隔、签到前确认可取消
-- **多账号共用**：支持多个学习通账号同时监控，各自独立统计签到数据；官方 App 一台设备一次只能签一个人，本软件一台电脑可挂多个账号一起签
-- **数据可视化**：签到趋势图、签到日历、课表卡片、各账号独立统计
-- **自动更新**：内置检查更新，**差分下载**（只下载变化的文件块）+ **静默安装并自动重启**，无需重走安装向导（自动选用国内镜像加速源）
-- **隐私安全**：账号密码本地 DPAPI 加密存储，不上传任何服务器
+| 亮点 | 说明 |
+|---|---|
+| 🖥️ **双端覆盖** | Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓原生 App（Capacitor）共用同一套签到引擎 |
+| ✅ **三种签到覆盖** | 普通签到全自动、位置签到自动定位、二维码签到拖图即签 |
+| 🛡️ **智能防风控** | 模拟人类延迟签到、白天/夜间智能轮询间隔、签到前确认可取消 |
+| 👥 **多账号共用** | 支持多个学习通账号同时监控，各自独立统计签到数据；官方 App 一台设备一次只能签一个人，本软件一台电脑可挂多个账号一起签 |
+| 📊 **数据可视化** | 签到趋势图、签到日历、课表卡片、各账号独立统计 |
+| 🔄 **自动更新** | 内置检查更新，**差分下载**（只下载变化的文件块）+ **静默安装并自动重启**，无需重走安装向导（自动选用国内镜像加速源） |
+| 🔒 **隐私安全** | 账号密码本地 DPAPI 加密存储，不上传任何服务器 |
 
 ---
 
@@ -442,6 +462,9 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
   账号、课程、结果、时间、方式、说明。
 - **震动更克制**：日常交互（切 Tab、拨开关、拖动排序）只给一记极轻的 tick；签到成功一记 click，报错连敲两下；
   不再用 200ms+100ms+200ms 的长波形，返回键、色板、选项行这些普通按钮不震。
+
+<details>
+<summary><b>查看更早的版本（v3.21.6 ~ v3.0.0）</b></summary>
 
 ### v3.21.6（2026-12-11，顶栏与内容连成一体 + 更新弹窗不再超出屏幕）
 
@@ -1027,7 +1050,7 @@ iOS Human Interface Guidelines 与 Design Tokens 规范，为桌面端与移动�
 - 免责声明弹窗
 - 多账号共用、课程监听开关
 
----
+</details>
 
 ---
 
@@ -1051,3 +1074,11 @@ iOS Human Interface Guidelines 与 Design Tokens 规范，为桌面端与移动�
 - 软件作者不对使用本软件导致的任何后果负责
 - 学习通（超星）是注册商标，本软件与学习通官方无任何关联
 - 请遵守学校规章制度和相关法律法规
+
+---
+
+<div align="center">
+
+**如果这个软件帮到了你，欢迎点个 [Star](https://github.com/liixnglinb/Superstar-checkin/stargazers) ⭐**
+
+</div>

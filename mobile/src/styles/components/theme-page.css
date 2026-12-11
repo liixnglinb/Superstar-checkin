@@ -521,10 +521,3 @@
   text-transform: uppercase;
 }
 .custom-color .btn { flex-shrink: 0; height: 44px; padding: 0 16px; }
-
-/* 外观切换的淡入：点击立刻生效，这 200ms 只是把硬跳抹平（起点别太淡，否则每次点选项都闪一下） */
-.is-theme-fade { animation: theme-fade-in 200ms var(--ease-standard); }
-@keyframes theme-fade-in {
-  from { opacity: 0.55; }
-  to { opacity: 1; }
-}

@@ -25,8 +25,6 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   touch-action: manipulation;
-  /* 主题切换时整屏淡入淡出（不瞬间跳变） */
-  transition: background-color var(--dur-medium) var(--ease-standard);
 }
 
 button, input, select, textarea {
@@ -45,10 +43,7 @@ button { cursor: pointer; }
   max-width: 720px;
   margin: 0 auto;
   background-color: var(--bg-canvas);
-  transition: opacity var(--dur-medium) var(--ease-standard);
 }
-/* 主题切换：先淡出再淡入，避免整屏颜色瞬跳 */
-.app-shell.is-theme-out { opacity: 0; }
 
 /* —————————————————————————— 顶栏 —————————————————————————— */
 /* 顶栏绝对定位盖在滚动内容上面：玻璃质感的前提是底下得有内容可透。

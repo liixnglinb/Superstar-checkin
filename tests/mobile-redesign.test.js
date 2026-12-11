@@ -154,7 +154,7 @@ test('重设计：带连字符的 data-* 属性必须用 getAttribute 读（data
   // 注意：esbuild 打包后字符串统一用双引号，所以断言里也用双引号形式
   // 2026-12-08：今日课表与扫码台已删，data-course-day / data-qr-acc 随之消失；
   // 扫码选账号改在 scanner.ts 里用 data-acc（同样走 getAttribute）。
-  for (const a of ['data-theme-val', 'data-course-detail', 'data-preset-edit', 'data-del-acc', 'data-del-loc', 'data-acc']) {
+  for (const a of ['data-course-detail', 'data-preset-edit', 'data-del-acc', 'data-del-loc', 'data-acc']) {
     assert.ok(out.js.includes(`getAttribute("${a}")`), `bundle 里没有 getAttribute("${a}")`)
     assert.ok(!out.js.includes(`dataset["${a}"]`), `bundle 里还有 dataset["${a}"]（浏览器里读出来是 undefined）`)
   }
