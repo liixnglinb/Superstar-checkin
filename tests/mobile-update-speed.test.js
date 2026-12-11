@@ -68,20 +68,23 @@ test('更新：测速期间按钮禁用并显示「正在测速」，测速完�
   assert.ok(appSrc.includes("dlg.confirmLabel = '立即更新'"), '测速完按钮没恢复成「立即更新」')
   assert.ok(appSrc.includes('dlg.confirmDisabled = false'), '测速完按钮没有恢复可点')
   // 只改按钮文案 / 禁用态也必须触发重绘（弹窗判重键要带上它们）
-  assert.ok(appSrc.includes('|${modalState.confirmDisabled'), '弹窗判重键没带上按钮文案与禁用态')
+  assert.ok(appSrc.includes('${m.confirmDisabled ? 1 : 0}'), '弹窗判重键没带上按钮文案与禁用态')
   assert.ok(appSrc.includes('data-modal-confirm${modalState.confirmDisabled'), '确认按钮没渲染 disabled 属性')
 })
 
-test('更新：测速完显示「发布新版本」+ 最新/当前版本 + 更新内容', () => {
-  assert.ok(appSrc.includes('发布新版本'), '没有「发布新版本」区块')
-  assert.ok(appSrc.includes('最新正式版：'), '没有最新正式版信息')
-  assert.ok(appSrc.includes('当前版本：'), '没有当前版本信息')
-  assert.ok(appSrc.includes('更新内容：'), '没有更新内容区块')
-  assert.ok(appSrc.includes('fetchUpdateNotes('), '没有拉取更新内容')
+test('更新：测速完显示最新 / 当前版本 + 按条列出的更新内容（不显示测速数值）', () => {
+  assert.ok(appSrc.includes('最新正式版'), '没有最新正式版信息')
+  assert.ok(appSrc.includes('当前版本'), '没有当前版本信息')
+  assert.ok(appSrc.includes('本次更新'), '没有更新内容区块')
+  assert.ok(appSrc.includes('noteListHtml('), '更新内容没有按条列出')
+  assert.ok(appSrc.includes('fetchReleaseNotesSince('), '没有拉取各版本的更新内容')
   assert.ok(updateSrc.includes('export async function fetchUpdateNotes'), '缺少 fetchUpdateNotes')
   assert.ok(updateSrc.includes('export function releaseNotesToText'), '缺少 releaseNotesToText')
+  assert.ok(updateSrc.includes('export function parseNoteItems'), '缺少 parseNoteItems')
   // Release 说明里只有 Changelog 链接时要退到提交标题
   assert.ok(updateSrc.includes('/compare/v'), '没有用 compare 接口取提交标题')
+  // 2026-12-11：测速数值不再给用户看（走哪条线路后台自己定，写出来只是噪音）
+  assert.ok(!appSrc.includes('formatSpeed('), '弹窗里还在显示测速数值')
 })
 
 test('位置签到：没有预设位置先提醒选位置、保存后重放；有位置则 10~60 秒内随机签', () => {
@@ -104,9 +107,30 @@ test('位置签到：没有预设位置先提醒选位置、保存后重放；�
 
 test('更新：跨版本直接装最新版，并提示跳过的版本', () => {
   assert.ok(updateSrc.includes('/releases/latest'), '不是读最新版（会变成逐版本递进）')
-  assert.ok(updateSrc.includes('export async function fetchNewerReleases'), '缺少 fetchNewerReleases')
-  assert.ok(appSrc.includes('fetchNewerReleases('), '弹窗没有查跳过的版本')
+  assert.ok(updateSrc.includes('export async function fetchReleaseNotesSince'), '缺少 fetchReleaseNotesSince')
+  assert.ok(appSrc.includes('fetchReleaseNotesSince('), '弹窗没有查各版本的更新内容')
   assert.ok(appSrc.includes('将跳过中间版本'), '没有提示跳过的版本')
+})
+
+test('更新后首次进入：列出「上一版 → 这一版」之间每个版本改了什么', () => {
+  assert.ok(appSrc.includes('showWhatsNew('), '没有更新后说明弹窗')
+  assert.ok(appSrc.includes("'voyra-last-version'"), '没有记录上次启动的版本号')
+  assert.ok(appSrc.includes('已更新到 v'), '弹窗标题不是「已更新到 v…」')
+  assert.ok(appSrc.includes('以来的更新'), '没有「自 v… 以来的更新」')
+  assert.ok(appSrc.includes('查看完整更新内容'), '没有「查看完整更新内容」按钮')
+  assert.ok(appSrc.includes('data-rel-url'), '版本块没有「详情」跳转')
+  // 隔代更新要把中间版本也列出来（内容按版本缓存，更新弹窗里拉过一次就够）
+  assert.ok(updateSrc.includes('voyra-release-notes'), '更新内容没有按版本缓存')
+  assert.ok(updateSrc.includes('export function readNotesCache'), '缺少 readNotesCache')
+})
+
+test('关于页：官方网站 / 更新日志 / 感谢与支持横幅', () => {
+  assert.ok(appSrc.includes('data-about-site'), '关于页没有「官方网站」')
+  assert.ok(appSrc.includes('data-about-log'), '关于页没有「更新日志」')
+  assert.ok(appSrc.includes('data-star-banner'), '关于页没有感谢与支持横幅')
+  assert.ok(appSrc.includes('lxlrwxs.top/checkin'), '官方网站地址不对')
+  assert.ok(appSrc.includes('showEntryStarBanner('), '进入软件时没有弹感谢横幅')
+  assert.ok(appSrc.includes("'voyra-star-dismissed'"), '感谢横幅没有记住「不再弹」')
 })
 
 test('更新：原生插件已注册且声明了安装权限', () => {

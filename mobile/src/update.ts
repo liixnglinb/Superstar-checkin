@@ -102,27 +102,130 @@ export function compareVersion(a: string, b: string): number {
   return 0
 }
 
+// —— 更新内容条目（按条展示，每条带一个标签）——
+
+export type NoteTag = '新增' | '修复' | '优化' | '其它'
+export interface NoteItem {
+  tag: NoteTag
+  text: string
+}
+export interface ReleaseNote {
+  version: string
+  url: string
+  items: NoteItem[]
+}
+
+/** 说明行 / 提交标题 → 带标签的条目（conventional commit 前缀翻成中文标签） */
+export function parseNoteItems(text: string): NoteItem[] {
+  const out: NoteItem[] = []
+  for (const raw of String(text || '').split('\n')) {
+    let line = raw.trim().replace(/^[·•\-*+]\s*/, '').trim()
+    if (!line) continue
+    if (/^full changelog/i.test(line)) continue
+    let tag: NoteTag = '其它'
+    const m = /^(feat|fix|perf|refactor|docs|chore|build|ci|style|revert)(\([^)]*\))?\s*[:：]\s*(.+)$/i.exec(line)
+    if (m) {
+      const kind = m[1].toLowerCase()
+      tag = kind === 'feat' ? '新增' : kind === 'fix' ? '修复' : kind === 'perf' ? '优化' : '其它'
+      line = m[3].trim()
+    } else if (/^(修复|修正|修好|fix)/i.test(line)) tag = '修复'
+    else if (/^(新增|添加|支持|feat)/i.test(line)) tag = '新增'
+    else if (/^(优化|提速|perf)/i.test(line)) tag = '优化'
+    if (!line) continue
+    // 发版提交（chore(release): v3.21.2）剥掉前缀后只剩一个版本号，对用户没意义
+    if (/^v?\d+\.\d+\.\d+$/i.test(line)) continue
+    out.push({ tag, text: line })
+  }
+  return out
+}
+
+// 更新内容按版本缓存：更新弹窗里拉过一次，装完新版再进来直接用，不再联网
+const NOTES_KEY = 'voyra-release-notes'
+
+export function readNotesCache(): Record<string, NoteItem[]> {
+  try {
+    const raw = localStorage.getItem(NOTES_KEY)
+    const obj = raw ? JSON.parse(raw) : {}
+    return obj && typeof obj === 'object' ? obj : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveNotesCache(version: string, items: NoteItem[]): void {
+  try {
+    const all = readNotesCache()
+    all[version] = items
+    // 只留最近 12 个版本，别让缓存无限长
+    const keep = Object.keys(all)
+      .sort((a, b) => compareVersion(b, a))
+      .slice(0, 12)
+    const next: Record<string, NoteItem[]> = {}
+    for (const k of keep) next[k] = all[k]
+    localStorage.setItem(NOTES_KEY, JSON.stringify(next))
+  } catch {
+    /* 存不了就只影响本次会话 */
+  }
+}
+
 /**
- * 当前版本之后发布的所有正式版（新的在前）。
- * 用来告诉用户「中间跳过了哪几个版本」——更新永远直接装最新版，不逐版本递进。
+ * 当前版本之后各正式版的更新条目（新的在前）。
+ * 每个版本优先用缓存；没有就取 Release 说明，说明里只有 Changelog 链接时
+ * 退而取「上一版 → 这一版」之间的提交标题（fetchUpdateNotes 已实现）。
  */
-export async function fetchNewerReleases(current: string): Promise<string[]> {
+export async function fetchReleaseNotesSince(current: string, limit = 6): Promise<ReleaseNote[]> {
+  const cache = readNotesCache()
+  let raw: any[] = []
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store',
     })
-    if (!res.ok) return []
-    const list: any = await res.json()
-    if (!Array.isArray(list)) return []
-    return list
-      .filter((r: any) => !r?.draft && !r?.prerelease)
-      .map((r: any) => String(r?.tag_name || '').replace(/^v/i, ''))
-      .filter((v: string) => !!v && compareVersion(v, current) > 0)
+    if (res.ok) {
+      const j: any = await res.json()
+      if (Array.isArray(j)) raw = j
+    }
   } catch {
-    return []
+    /* 离线：只用缓存 */
   }
+  const releases = raw
+    .filter((r) => !r?.draft && !r?.prerelease)
+    .map((r) => ({
+      version: String(r?.tag_name || '').replace(/^v/i, ''),
+      url: typeof r?.html_url === 'string' ? r.html_url : `${REPO_URL}/releases`,
+      body: typeof r?.body === 'string' ? r.body : '',
+    }))
+    .filter((r) => !!r.version && compareVersion(r.version, current) > 0)
+    .sort((a, b) => compareVersion(b.version, a.version))
+    .slice(0, limit)
+
+  if (!releases.length) {
+    // 拉不到列表（离线 / 接口被限流）：缓存里比当前新的版本照样能用
+    return Object.keys(cache)
+      .filter((v) => compareVersion(v, current) > 0)
+      .sort((a, b) => compareVersion(b, a))
+      .slice(0, limit)
+      .map((v) => ({ version: v, url: `${REPO_URL}/releases/tag/v${v}`, items: cache[v] || [] }))
+      .filter((r) => r.items.length > 0)
+  }
+
+  const out: ReleaseNote[] = []
+  for (let i = 0; i < releases.length; i++) {
+    const r = releases[i]
+    const hit = cache[r.version]
+    if (hit && hit.length) {
+      out.push({ version: r.version, url: r.url, items: hit })
+      continue
+    }
+    const prev = i + 1 < releases.length ? releases[i + 1].version : current
+    const text = await fetchUpdateNotes(prev, r.version, r.body)
+    const items = parseNoteItems(text).slice(0, 8)
+    if (items.length) saveNotesCache(r.version, items)
+    out.push({ version: r.version, url: r.url, items })
+  }
+  return out.filter((r) => r.items.length > 0)
 }
+
 
 /** 向 GitHub 查最新正式版；网络异常统一归为 failed，不抛错 */
 export async function checkForUpdate(current: string = APP_VERSION): Promise<UpdateCheckResult> {

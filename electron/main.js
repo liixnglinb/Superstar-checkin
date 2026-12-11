@@ -202,6 +202,10 @@ const updateState = {
   message: '',
   checkedAt: 0,
   lastResult: null, // { ok, from, to, now, at }：上次「更新并重启」的结果，重启后回填
+  // 更新后首次启动：previousVersion 是上次启动时的版本（与当前不同才置 justUpdated）。
+  // 界面据此弹一次「这次更新改了什么」，弹完由 update-whats-new 清掉，同一版本不再提示。
+  justUpdated: false,
+  previousVersion: '',
 }
 let rankedSources = []
 let updateSender = null
@@ -211,6 +215,26 @@ function pushUpdateState() {
   const wc = updateSender
   if (!wc || wc.isDestroyed()) return
   try { wc.send('update-state', { ...updateState, ranked: rankedSources.map((r) => r.label) }) } catch (_) {}
+}
+
+/** 「更新后首次启动」：记住上次启动的版本号，版本变了就把「上次版本」交给界面弹一次更新说明。
+ *  记录在 userData 下的小 JSON 里；启动时就把当前版本落盘，同一个版本不会提示第二次。 */
+let lastVersionFilePath = ''
+function lastVersionPath() {
+  if (!lastVersionFilePath) lastVersionFilePath = path.join(app.getPath('userData'), 'last-version.json')
+  return lastVersionFilePath
+}
+function trackLaunchedVersion() {
+  const now = app.getVersion()
+  let prev = ''
+  try {
+    if (fs.existsSync(lastVersionPath())) {
+      prev = String((JSON.parse(fs.readFileSync(lastVersionPath(), 'utf8')) || {}).version || '')
+    }
+  } catch (_) { prev = '' }
+  updateState.previousVersion = prev && prev !== now ? prev : ''
+  updateState.justUpdated = !!updateState.previousVersion
+  try { fs.writeFileSync(lastVersionPath(), JSON.stringify({ version: now, at: Date.now() })) } catch (_) {}
 }
 
 // 服务就绪探测：等业务模块初始化完成（课程/账号数据可用）再打开窗口，保证首屏完整
@@ -558,6 +582,84 @@ app.whenReady().then(() => {
     return updateNotesToPlainText(fallback || '')
   }
 
+  /**
+   * 「更新后首次启动」要展示的内容：old → now 之间每个版本的更新说明（新的在前，最多 limit 个）。
+   * 规则与安卓端一致：优先用 Release 正文；正文里只有 Full Changelog 链接时，
+   * 退而取「上一版 → 这一版」之间的提交标题（跳过 merge，最多 8 条）。
+   * 任何一步拿不到都返回空数组——界面照常弹窗，只是没有条目，绝不挡启动。
+   */
+  const GH_RELEASES_API = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releases?per_page=20`
+  const GH_COMPARE_API = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/compare/`
+  const GH_JSON_HEADERS = { 'User-Agent': 'SuperstarCheckin-Updater', Accept: 'application/vnd.github+json' }
+
+  async function notesForRelease(prev, ver, body) {
+    const fromBody = updateNotesToPlainText(body || '')
+      .replace(/^[ \t]*(?:\*\*)?Full Changelog(?:\*\*)?:.*$/gim, '')
+      .trim()
+    if (fromBody.length > 12) return fromBody
+    try {
+      const r = await netGet(`${GH_COMPARE_API}v${prev}...v${ver}`, { timeoutMs: 8000, headers: GH_JSON_HEADERS })
+      if (r.ok && r.body) {
+        let j = null
+        try { j = JSON.parse(r.body.toString('utf8')) } catch (_) { j = null }
+        const commits = j && Array.isArray(j.commits) ? j.commits : []
+        const lines = commits
+          .map((c) => String((c && c.commit && c.commit.message) || '').split('\n')[0].trim())
+          .filter((m) => m && !/^merge\b/i.test(m))
+          .slice(-8)
+        if (lines.length) return lines.map((m) => '· ' + m).join('\n')
+      }
+    } catch (_) { /* 拿不到就只显示版本信息 */ }
+    return fromBody
+  }
+
+  async function fetchWhatsNew(fromVersion, limit = 6) {
+    const r = await netGet(GH_RELEASES_API, { timeoutMs: 8000, headers: GH_JSON_HEADERS })
+    if (!r.ok || !r.body) return []
+    let list = null
+    try { list = JSON.parse(r.body.toString('utf8')) } catch (_) { return [] }
+    if (!Array.isArray(list)) return []
+    const releases = list
+      .filter((x) => x && !x.draft && !x.prerelease)
+      .map((x) => {
+        const version = String(x.tag_name || '').replace(/^v/i, '')
+        return {
+          version,
+          url: typeof x.html_url === 'string' ? x.html_url : `https://github.com/${GH_OWNER}/${GH_REPO}/releases/tag/v${version}`,
+          body: typeof x.body === 'string' ? x.body : '',
+        }
+      })
+      .filter((x) => !!x.version && isNewerVersion(x.version, fromVersion))
+      .sort((a, b) => (isNewerVersion(a.version, b.version) ? -1 : isNewerVersion(b.version, a.version) ? 1 : 0))
+      .slice(0, limit)
+    const out = []
+    for (let i = 0; i < releases.length; i++) {
+      const rel = releases[i]
+      // 上一版：列表里更旧的那个；最旧的一个以用户原来的版本为基准
+      const prev = i + 1 < releases.length ? releases[i + 1].version : fromVersion
+      out.push({ version: rel.version, url: rel.url, notes: await notesForRelease(prev, rel.version, rel.body) })
+    }
+    return out
+  }
+
+  /** 离线兜底：把上次拉到的更新内容按 from/to 存一份，网络不可用时照样能弹 */
+  let whatsNewFilePath = ''
+  const whatsNewPath = () => {
+    if (!whatsNewFilePath) whatsNewFilePath = path.join(app.getPath('userData'), 'whats-new.json')
+    return whatsNewFilePath
+  }
+  function readWhatsNewCache(from, to) {
+    try {
+      if (!fs.existsSync(whatsNewPath())) return []
+      const saved = JSON.parse(fs.readFileSync(whatsNewPath(), 'utf8')) || {}
+      if (String(saved.from || '') !== String(from) || String(saved.to || '') !== String(to)) return []
+      return Array.isArray(saved.releases) ? saved.releases : []
+    } catch (_) { return [] }
+  }
+  function saveWhatsNewCache(from, to, releases) {
+    try { fs.writeFileSync(whatsNewPath(), JSON.stringify({ from, to, releases, at: Date.now() })) } catch (_) {}
+  }
+
   /** 上次「更新并重启」到底成没成：装之前记下目标版本，启动后比对实际版本 */
   function verifyPendingUpdate() {
     try {
@@ -631,7 +733,8 @@ app.whenReady().then(() => {
       return updateState
     }
     const best = rankedSources[0]
-    updateState.source = `${best.label}（实测 ${(best.bps / 1048576).toFixed(1)}MB/s）`
+    // 只记下选了哪个源，不带实测吞吐：测速数值属于后台决策细节，不该出现在界面上
+    updateState.source = best.label
     updateState.checkedAt = Date.now()
     updateState.notes = await fetchNotes(best.notes)
     updateState.phase = 'available'
@@ -786,6 +889,25 @@ app.whenReady().then(() => {
     // 与 quitAndInstall 的差别就在这里 —— 后者全程无界面。
     return await launchInstallerAndQuit()
   })
+  // 「更新后首次启动」：界面拿到 justUpdated 后调一次，列出 old → now 之间各版本改了什么。
+  // 只给一次：给出内容就把标记清掉，窗口重载/多开都不会再弹同一个版本。
+  // 网络不可用时退回本地缓存（readWhatsNewCache），缓存也没有就返回空列表，界面照样弹窗。
+  ipcMain.handle('update-whats-new', async () => {
+    const from = updateState.previousVersion || ''
+    const to = app.getVersion()
+    if (!from || !updateState.justUpdated) return { ok: false, from: '', to, releases: [] }
+    updateState.justUpdated = false
+    updateState.previousVersion = ''
+    pushUpdateState()
+    let releases = []
+    try { releases = await fetchWhatsNew(from, 6) } catch (_) { releases = [] }
+    if (releases.length) {
+      saveWhatsNewCache(from, to, releases)
+      return { ok: true, from, to, releases }
+    }
+    const cached = readWhatsNewCache(from, to)
+    return { ok: cached.length > 0, from, to, releases: cached }
+  })
 
   // 启动签到服务（构建产物，与窗口同进程）
   try {
@@ -829,6 +951,8 @@ app.whenReady().then(() => {
   waitForService(60)
   // 更新：先看上次「更新并重启」成没成，再延迟自动检查（不抢启动时的资源），之后每 6 小时一次
   verifyPendingUpdate()
+  // 记下本次启动的版本：与上次不同就置 justUpdated，界面据此弹一次「这次更新改了什么」
+  trackLaunchedVersion()
   setTimeout(() => { runUpdateCheck().catch(() => {}) }, 12000)
   updateCheckTimer = setInterval(() => { runUpdateCheck().catch(() => {}) }, CHECK_INTERVAL)
   app.on('activate', () => openWindow())

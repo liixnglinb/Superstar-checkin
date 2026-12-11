@@ -31,7 +31,6 @@ import {
   writeAutoUpdate,
   rankSources,
   pickFastest,
-  formatSpeed,
   hasInAppUpdater,
   startInAppDownload,
   getDownloadProgress,
@@ -39,11 +38,12 @@ import {
   openInstallPermissionSettings,
   fileNameFromUrl,
   formatBytes,
-  fetchUpdateNotes,
-  fetchNewerReleases,
+  fetchReleaseNotesSince,
   REPO_URL,
   type UpdateCheckResult,
   type SourceProbe,
+  type ReleaseNote,
+  type NoteItem,
 } from './update'
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
@@ -1500,6 +1500,11 @@ let updateDownloading = false
  * 弹窗还在就原地改文案与按钮（不重挂 DOM）。
  * 整卡重绘会让弹窗每隔一秒「跳」一下（入场动画重播 + 文本闪），所以测速 / 下载进度一律走这里。
  */
+/** 弹窗判重键：内容 / 按钮变了才整卡重绘 */
+function modalKey(m: NonNullable<ModalState>): string {
+  return `${m.title}|${m.msg}|${m.html ? `${m.html.length}:${m.html.slice(0, 48)}` : ''}|${m.confirmLabel}|${m.cancelLabel || ''}|${m.confirmDisabled ? 1 : 0}`
+}
+
 function syncModalDom(): void {
   const m = modalState
   if (!m) return
@@ -1510,25 +1515,29 @@ function syncModalDom(): void {
   }
   const title = card.querySelector('h3')
   if (title) title.textContent = m.title
-  const p = card.querySelector('p')
-  if (p) p.textContent = m.msg
+  const box = card.querySelector<HTMLElement>('.modal-body') || card.querySelector('p')
+  if (box) {
+    if (m.html !== undefined) box.innerHTML = m.html
+    else box.textContent = m.msg
+  }
   const ok = card.querySelector<HTMLButtonElement>('[data-modal-confirm]')
   if (ok) {
     ok.textContent = m.confirmLabel
     ok.disabled = !!m.confirmDisabled
   }
   // 判重键同步成当前状态：之后真正的重绘不会把已经改好的 DOM 再刷一遍
-  lastModalKey = `${m.title}|${m.msg}|${m.confirmLabel}|${m.confirmDisabled ? 1 : 0}`
+  lastModalKey = modalKey(m)
 }
 
-/** 弹窗还在就原地刷新文案（测速 / 下载进度用；用户已经关掉就不再改） */
+/** 弹窗还在就原地刷新正文 HTML（测速 / 下载进度用；用户已经关掉就不再改） */
 function refreshUpdateDialog(
   dlg: NonNullable<ModalState>,
-  msg: string,
+  html: string,
   confirmLabel?: string,
   confirmDisabled?: boolean,
 ): void {
-  dlg.msg = msg
+  dlg.html = html
+  dlg.msg = ''
   if (confirmLabel) dlg.confirmLabel = confirmLabel
   if (confirmDisabled !== undefined) dlg.confirmDisabled = confirmDisabled
   if (modalState && modalState.title === dlg.title) {
@@ -1555,7 +1564,7 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
   updateDownloading = true
   // 点了「立即更新」必须立刻有反馈：按钮禁用 + 弹窗原地显示状态 + 一条提示。
   // （以前点完弹窗直接关掉，下载在后台跑，界面上什么都不显示，用户以为没反应。）
-  refreshUpdateDialog(dlg, `${base}\n\n正在准备下载…\n下载在后台进行，通知栏也能看进度。`, '下载中…', true)
+  refreshUpdateDialog(dlg, `${base}<div class="upd-status">正在准备下载…<br>下载在后台进行，通知栏也能看进度。</div>`, '下载中…', true)
   toast('已开始下载，可在通知栏查看进度')
   try {
     if (!updateDownload || updateDownload.url !== url) {
@@ -1581,10 +1590,10 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
       const pct = p.total > 0 ? Math.min(99, Math.round((p.downloaded / p.total) * 100)) : 0
       const remain = p.total > 0 ? Math.max(0, p.total - p.downloaded) : 0
       const eta = bps > 0 && remain > 0 ? remain / bps : 0
-      const etaLine = eta > 0 ? `\n预计还需 ${formatEta(eta)}` : ''
+      const etaLine = eta > 0 ? `<br>预计还需 ${formatEta(eta)}` : ''
       refreshUpdateDialog(
         dlg,
-        `${base}\n\n正在应用内下载 ${pct}%${etaLine}\n${formatBytes(p.downloaded)} / ${formatBytes(p.total)}\n\n下载在后台进行，通知栏也能看进度。`,
+        `${base}<div class="upd-status">正在应用内下载 ${pct}%${etaLine}<br>${formatBytes(p.downloaded)} / ${formatBytes(p.total)}<br>下载在后台进行，通知栏也能看进度。</div>`,
         '下载中…',
         true,
       )
@@ -1595,7 +1604,7 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
       await openInstallPermissionSettings()
       refreshUpdateDialog(
         dlg,
-        `${base}\n\n安装包已下载完成。\n系统要求先允许「安装未知应用」：请在刚打开的设置页里打开开关，回来再点一次「立即安装」。`,
+        `${base}<div class="upd-status">安装包已下载完成。<br>系统要求先允许「安装未知应用」：请在刚打开的设置页里打开开关，回来再点一次「立即安装」。</div>`,
         '立即安装',
         false,
       )
@@ -1603,7 +1612,7 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
     }
     refreshUpdateDialog(
       dlg,
-      `${base}\n\n安装包已下载完成，系统安装器已拉起。\n如果没看到安装界面，请再点一次「立即安装」。`,
+      `${base}<div class="upd-status">安装包已下载完成，系统安装器已拉起。<br>如果没看到安装界面，请再点一次「立即安装」。</div>`,
       '立即安装',
       false,
     )
@@ -1613,7 +1622,7 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
     // 失败也要说清楚：弹窗写明原因与下一步，同时自动用浏览器兜底
     refreshUpdateDialog(
       dlg,
-      `${base}\n\n应用内下载失败（${why}）。\n已自动改用浏览器下载：下载完成后请手动安装。\n也可以点「重试下载」再试一次。`,
+      `${base}<div class="upd-status">应用内下载失败（${esc(why)}）。<br>已自动改用浏览器下载：下载完成后请手动安装。<br>也可以点「重试下载」再试一次。</div>`,
       '重试下载',
       false,
     )
@@ -1622,6 +1631,132 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
   } finally {
     updateDownloading = false
   }
+}
+
+// —— 更新内容按条展示（每条一个标签 + 一句话）——
+/** 标签 → 样式类 */
+function noteTagClass(tag: NoteItem['tag']): string {
+  return tag === '新增' ? 'is-add' : tag === '修复' ? 'is-fix' : tag === '优化' ? 'is-perf' : 'is-other'
+}
+function noteListHtml(items: NoteItem[]): string {
+  if (!items.length) return '<div class="note-empty">这次更新没有附带说明</div>'
+  return `<ul class="note-list">${items
+    .map(
+      (it) =>
+        `<li class="note-item"><span class="note-tag ${noteTagClass(it.tag)}">${esc(it.tag)}</span><span class="note-text">${esc(it.text)}</span></li>`,
+    )
+    .join('')}</ul>`
+}
+/** 弹窗顶部的版本信息块（发现新版本 / 更新后说明都用它） */
+function versionHeadHtml(latest: string, current: string): string {
+  return `<div class="upd-head"><div class="upd-ver">最新正式版 <b>v${esc(latest)}</b></div><div class="upd-cur">当前版本 v${esc(current)}</div></div>`
+}
+/** 更新后说明里的单个版本块：版本号 + 详情链接 + 条目 */
+function releaseBlockHtml(n: ReleaseNote): string {
+  return `<div class="rel-block"><div class="rel-head"><span class="rel-ver">v${esc(n.version)}</span><button class="rel-more" type="button" data-rel-url="${esc(n.url)}">详情</button></div>${noteListHtml(n.items)}</div>`
+}
+
+// —— 更新后首次进入：告诉用户这次更新改了什么（隔代更新把中间版本也列出来）——
+const LAST_VERSION_KEY = 'voyra-last-version'
+function readLastVersion(): string {
+  try {
+    return localStorage.getItem(LAST_VERSION_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+function writeLastVersion(v: string): void {
+  try {
+    localStorage.setItem(LAST_VERSION_KEY, v)
+  } catch {
+    /* 存不了就下次再提示一次 */
+  }
+}
+/**
+ * 装完新版第一次进来：列出「上一版 → 这一版」之间每个版本改了什么。
+ * 内容就是更新弹窗里已经拉过并缓存的那份（fetchReleaseNotesSince），离线也能显示。
+ */
+async function showWhatsNew(oldVersion: string, onDone: () => void): Promise<void> {
+  const now = buildMeta?.version || APP_VERSION
+  let releases: ReleaseNote[] = []
+  try {
+    releases = await fetchReleaseNotesSince(oldVersion, 6)
+  } catch {
+    releases = []
+  }
+  const body = releases.length
+    ? releases.map(releaseBlockHtml).join('')
+    : '<div class="note-empty">这次更新没有附带说明</div>'
+  openConfirm({
+    title: `已更新到 v${now}`,
+    msg: '',
+    html: `<div class="upd-head"><div class="upd-cur">自 v${esc(oldVersion)} 以来的更新</div></div>${body}`,
+    confirmLabel: '知道了',
+    cancelLabel: '查看完整更新内容',
+    danger: false,
+    onConfirm: () => onDone(),
+    onCancel: () => {
+      void openExternal(`${REPO_URL}/releases`)
+      onDone()
+    },
+  })
+}
+
+// —— 感谢与支持 / 官方网站 / 更新日志 ——
+const SITE_URL = 'https://lxlrwxs.top/checkin/'
+const RELEASES_URL = `${REPO_URL}/releases`
+const STAR_KEY = 'voyra-star-dismissed'
+const ICON_STAR_20 =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.5 1.1 6.5L12 17.5l-5.8 3 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>'
+const ICON_GLOBE_20 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>'
+const ICON_LOG_20 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h1M4 12h1M4 18h1"/></svg>'
+
+function readStarDismissed(): boolean {
+  try {
+    return localStorage.getItem(STAR_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function writeStarDismissed(): void {
+  try {
+    localStorage.setItem(STAR_KEY, '1')
+  } catch {
+    /* 存不了就下次再弹 */
+  }
+}
+/** 感谢与支持横幅（关于页常驻；进入软件时也弹一次，点 × 后不再弹） */
+function starBannerHtml(): string {
+  return `<div class="star-banner" data-star-banner>
+    <span class="star-ico">${ICON_STAR_20}</span>
+    <span class="star-text">如果学习通自动签到帮到了你，请在 GitHub 点个 Star，这对我们意义重大</span>
+    <button class="star-go" type="button" data-star-go>去点 Star</button>
+    <button class="star-close" type="button" data-star-close aria-label="关闭">×</button>
+  </div>`
+}
+function bindStarBanner(root: ParentNode): void {
+  root.querySelector('[data-star-go]')?.addEventListener('click', () => {
+    writeStarDismissed()
+    void openExternal(REPO_URL)
+  })
+  root.querySelector('[data-star-close]')?.addEventListener('click', () => {
+    writeStarDismissed()
+    root.querySelector('[data-star-banner]')?.remove()
+  })
+}
+/** 进入软件时弹一次感谢横幅（点过 × 就不再弹） */
+function showEntryStarBanner(): void {
+  if (readStarDismissed()) return
+  let layer = byId('star-layer')
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.id = 'star-layer'
+    document.body.appendChild(layer)
+  }
+  layer.innerHTML = starBannerHtml()
+  bindStarBanner(layer)
 }
 
 async function runUpdateCheck(manual: boolean): Promise<void> {
@@ -1641,18 +1776,23 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     const asset = r.apkUrl
     let target = asset || r.releaseUrl || REPO_URL
     const inApp = !!asset && hasInAppUpdater()
-    const versionBlock = `发布新版本\n\n最新正式版：${r.latest}\n当前版本：${current}`
-    // 测速期间按钮禁用并显示「正在测速」；测速完再补上版本信息、更新内容与最快线路
+    const latestVer = String(r.latest || '')
+    const head = versionHeadHtml(latestVer, current)
+    // 测速期间按钮禁用；测速完只补「这次更新改了什么」。
+    // 测速数值不给用户看：走哪条线路是后台自己定的，写出来只会让人以为要自己判断。
     const dlg: NonNullable<ModalState> = {
       title: '发现新版本',
-      msg: asset ? `${versionBlock}\n\n正在测速…` : `${versionBlock}\n\n该版本没有附带安装包，将打开 Release 页面。`,
+      msg: '',
+      html: asset
+        ? `${head}<div class="upd-status">正在测速…</div>`
+        : `${head}<div class="upd-status">该版本没有附带安装包，将打开 Release 页面。</div>`,
       confirmLabel: asset ? '正在测速' : '前往下载',
       confirmDisabled: !!asset,
       danger: false,
       // 应用内下载要在弹窗里原地显示进度，不能点完就关
       keepOpen: inApp,
       onConfirm: () => {
-        if (inApp) void runInAppUpdate(target, dlg, versionBlock)
+        if (inApp) void runInAppUpdate(target, dlg, head)
         else {
           toast('已在浏览器打开下载页，下载完成后请手动安装')
           void openExternal(target)
@@ -1661,51 +1801,24 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     }
     openConfirm(dlg)
     if (asset) {
-      // 测速期间只原地刷新「已用 X 秒」这一行（秒数变了才改，弹窗本身不重挂、不跳）
-      const startedAt = Date.now()
-      let lastUsed = -1
-      const ticker = window.setInterval(() => {
-        const used = Math.floor((Date.now() - startedAt) / 1000)
-        if (used === lastUsed) return
-        lastUsed = used
-        dlg.msg = `${versionBlock}\n\n正在测速… 已用 ${used} 秒`
-        if (modalState && modalState.title === '发现新版本' && modalState.confirmDisabled) {
-          modalState = { ...dlg }
-          syncModalDom()
-        }
-      }, 500)
       let probes: SourceProbe[] = []
-      let notes = ''
-      let newer: string[] = []
+      let releases: ReleaseNote[] = []
       try {
-        const [p, n, w] = await Promise.all([
-          rankSources(asset),
-          fetchUpdateNotes(current, String(r.latest || ''), r.body),
-          fetchNewerReleases(current),
-        ])
+        const [p, n] = await Promise.all([rankSources(asset), fetchReleaseNotesSince(current, 6)])
         probes = p
-        notes = n
-        newer = w
-      } finally {
-        window.clearInterval(ticker)
+        releases = n
+      } catch {
+        /* 拿不到就只显示版本信息 */
       }
       // 跨版本更新：中间漏掉的版本列出来，明确告诉用户「直接装最新版」
-      const skipped = newer.filter((v) => v !== String(r.latest || ''))
+      const skipped = releases.map((n) => n.version).filter((v) => v !== latestVer)
       const skipLine = skipped.length
-        ? `\n将跳过中间版本：${skipped.slice(0, 5).join('、')}${skipped.length > 5 ? ' 等' : ''}，直接更新到最新版`
+        ? `<div class="upd-skip">将跳过中间版本 ${skipped.slice(0, 5).map((v) => `v${esc(v)}`).join('、')}${skipped.length > 5 ? ' 等' : ''}，直接更新到最新版</div>`
         : ''
+      const items = releases.find((n) => n.version === latestVer)?.items || []
       const best = pickFastest(probes)
-      const lines = probes
-        .filter((p: SourceProbe) => p.ok)
-        .map((p: SourceProbe) => `${p.label}：${formatSpeed(p.bps)}${p.weak ? '（仅首包时间）' : ''}`)
-      const speedBlock = best
-        ? `实测下载速度：\n${lines.join('\n')}\n\n将用最快的「${best.label}」${inApp ? '在应用内下载并安装' : '下载'}。`
-        : `各线路测速都没通，将用 GitHub 直连${inApp ? '在应用内下载' : '下载'}。`
-      if (best) {
-        target = best.url
-        updateStatusText = `发现新版本 ${r.latest}（${best.label} 最快）`
-      }
-      dlg.msg = `${versionBlock}${skipLine}${notes ? `\n\n更新内容：\n${notes}` : ''}\n\n${speedBlock}`
+      if (best) target = best.url
+      dlg.html = `${head}${skipLine}<div class="upd-notes"><div class="upd-notes-title">本次更新</div>${noteListHtml(items)}</div>`
       dlg.confirmLabel = '立即更新'
       dlg.confirmDisabled = false
       // 用户已经关掉弹窗就别再改它
@@ -2165,6 +2278,11 @@ function renderAboutPage(): void {
     </button>
   </div>
 
+  <div class="about-links">
+    <button class="about-link" type="button" data-about-site>${ICON_GLOBE_20}<span>官方网站</span></button>
+    <button class="about-link" type="button" data-about-log>${ICON_LOG_20}<span>更新日志</span></button>
+  </div>
+
   <div class="group-title">更新</div>
   <div class="group">
     <div class="set-line">
@@ -2197,7 +2315,8 @@ function renderAboutPage(): void {
       <div class="grow-main"><div class="grow-t">免责声明</div><div class="grow-s">使用前请先阅读</div></div>
       <span class="chev">${ICON_CHEV_16}</span>
     </button>
-  </div>`
+  </div>
+  ${starBannerHtml()}`
 }
 
 let aboutOpen = false
@@ -2223,6 +2342,9 @@ function bindAbout(): void {
   body.querySelectorAll<HTMLElement>('[data-update-channel]').forEach((b) =>
     b.addEventListener('click', () => openChannelMenu(b)),
   )
+  body.querySelector('[data-about-site]')?.addEventListener('click', () => void openExternal(SITE_URL))
+  body.querySelector('[data-about-log]')?.addEventListener('click', () => void openExternal(RELEASES_URL))
+  bindStarBanner(body)
 }
 function openAbout(): void {
   aboutOpen = true
@@ -2868,6 +2990,12 @@ type ModalState = {
   confirmDisabled?: boolean
   /** true = 点确认后不关弹窗（更新弹窗要原地显示下载进度与安装引导） */
   keepOpen?: boolean
+  /** 给了就走富文本正文（更新内容按条列出来）；不给就按纯文本 msg 渲染 */
+  html?: string
+  /** 取消按钮文案（缺省「取消」） */
+  cancelLabel?: string
+  /** 点取消 / 点遮罩关闭后追加的动作（「查看完整更新内容」这类） */
+  onCancel?: () => void
 } | null
 let sheetState: SheetState | null = null
 let modalState: ModalState = null
@@ -3033,9 +3161,7 @@ function renderSheet(): void {
     // 账号信息弹层里的头像也是 data-cover-src 占位：不给它补水就永远停在首字色块
     void hydrateCovers()
   }
-  const mKey = modalState
-    ? `${modalState.title}|${modalState.msg}|${modalState.confirmLabel}|${modalState.confirmDisabled ? 1 : 0}`
-    : ''
+  const mKey = modalState ? modalKey(modalState) : ''
   if (mKey !== lastModalKey) {
     lastModalKey = mKey
     let layer = byId('modal-layer')
@@ -3047,11 +3173,15 @@ function renderSheet(): void {
     layer.innerHTML = modalState
       ? `
       <div class="modal-backdrop" data-modal-backdrop>
-        <div class="modal-card">
+        <div class="modal-card${modalState.html !== undefined ? ' is-rich' : ''}">
           <h3>${esc(modalState.title)}</h3>
-          <p>${esc(modalState.msg)}</p>
+          ${
+            modalState.html !== undefined
+              ? `<div class="modal-body">${modalState.html}</div>`
+              : `<p>${esc(modalState.msg)}</p>`
+          }
           <div class="row">
-            <button class="btn btn-soft" style="flex:1" data-modal-cancel>取消</button>
+            <button class="btn btn-soft" style="flex:1" data-modal-cancel>${esc(modalState.cancelLabel || '取消')}</button>
             <button class="btn ${modalState.danger === false ? 'btn-solid' : 'btn-danger'}" style="flex:1" data-modal-confirm${modalState.confirmDisabled ? ' disabled' : ''}>${esc(modalState.confirmLabel)}</button>
           </div>
         </div>
@@ -3594,10 +3724,17 @@ function bindModal(): void {
   const m = modalState
   root.querySelectorAll('[data-modal-backdrop]').forEach((b) => {
     b.addEventListener('click', (ev) => {
-      if (ev.target === b) closeModal()
+      if (ev.target !== b) return
+      closeModal()
+      m.onCancel?.()
     })
   })
-  root.querySelectorAll('[data-modal-cancel]').forEach((b) => b.addEventListener('click', () => closeModal()))
+  root.querySelectorAll('[data-modal-cancel]').forEach((b) =>
+    b.addEventListener('click', () => {
+      closeModal()
+      m.onCancel?.()
+    }),
+  )
   root.querySelectorAll('[data-modal-confirm]').forEach((b) => {
     b.addEventListener('click', () => {
       // keepOpen 的弹窗（更新）自己管关闭：下载进度、安装引导都要原地显示
@@ -3605,6 +3742,10 @@ function bindModal(): void {
       void m.onConfirm()
     })
   })
+  // 更新后说明里每个版本的「详情」：跳到该版本的 Release 页
+  root.querySelectorAll<HTMLElement>('[data-rel-url]').forEach((b) =>
+    b.addEventListener('click', () => void openExternal(b.getAttribute('data-rel-url') || RELEASES_URL)),
+  )
 }
 
 // Esc 关闭弹层 / 确认弹窗 / 设置页（模块级监听，不动 boot()）
@@ -4277,9 +4418,22 @@ async function boot(): Promise<void> {
   if (!fatalError && !demoVariant && engine.getStatus().booted && engine.getStatus().accounts === 0) {
     openAddAccount()
   }
+  // 更新后第一次进来：先告诉用户这次更新改了什么（隔代更新把中间版本也列出来）
+  const lastVersion = !fatalError && !demoVariant ? readLastVersion() : ''
+  const nowVersion = buildMeta?.version || APP_VERSION
+  const justUpdated = !!lastVersion && lastVersion !== nowVersion
+  if (!fatalError && !demoVariant) writeLastVersion(nowVersion)
   // 自动检查更新：启动完成后静默查一次（开关关闭则不查；失败不打扰）
-  if (!fatalError && !demoVariant && readAutoUpdate()) {
-    void runUpdateCheck(false)
+  if (!fatalError && !demoVariant) {
+    if (justUpdated) {
+      // 先把「这次更新改了什么」看完，再查有没有更新的版本
+      void showWhatsNew(lastVersion, () => {
+        if (readAutoUpdate()) void runUpdateCheck(false)
+      })
+    } else if (readAutoUpdate()) {
+      void runUpdateCheck(false)
+    }
+    showEntryStarBanner()
   }
 }
 

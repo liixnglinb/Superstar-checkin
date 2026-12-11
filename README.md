@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.3) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.3-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.4) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.4-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,18 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.4（2026-12-11，更新内容按条展示 + 更新后说明 + 关于页感谢横幅）
+
+当前最新正式版，发布页：[v3.21.4](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.4)。
+
+- **更新弹窗不再显示测速数值**：测速只是后台用来挑最快线路，写出来只会让人以为要自己判断。
+  测速完只按条列出这次更新改了什么，每条带「新增 / 修复 / 优化」标签。
+- **更新完再进来会说明这次改了什么**：装完新版第一次启动，弹「已更新到 vX · 自 vY 以来的更新」；
+  隔代更新会把中间跳过的版本逐个列出来，每个版本都能点「详情」跳到对应 Release。
+- **关于页新增「官方网站 / 更新日志」与感谢横幅**：如果这个软件帮到了你，欢迎去 GitHub 点个 Star；
+  进入软件时也会弹一次横幅，点 × 之后不再弹。
+- Windows 端同步：更新弹窗、悬停说明、更新后说明与关于页都按同一套规则改了（桌面端自己的代码）。
 
 ### v3.21.3（2026-12-11，头像 / 课程封面修复 + 外观质感重做）
 

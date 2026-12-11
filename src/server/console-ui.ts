@@ -935,6 +935,22 @@ a{color:var(--brand);text-underline-offset:2px}
 .about-line>span:nth-child(2){overflow-wrap:anywhere}
 .about-line>span:nth-child(2):last-child{grid-column:2/-1}
 .about-key{color:var(--ink-secondary);font-size:var(--text-xs);font-weight:650}
+/* 关于页：官方网站 / 更新日志 药丸按钮 */
+.about-links{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);padding:var(--sp-4) var(--sp-6) 0}
+.about-link{display:flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:40px;padding:0 var(--sp-4);border:1px solid var(--line-strong);border-radius:var(--r-full);background:var(--bg-surface);color:var(--ink-primary);font-size:var(--text-sm);font-weight:600;cursor:pointer;transition:background var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
+.about-link:hover{background:var(--bg-surface-sub);border-color:var(--ink-tertiary)}
+.about-link:active{transform:scale(.98)}
+.about-link svg{width:16px;height:16px;color:var(--ink-secondary);flex-shrink:0}
+/* 感谢与支持横幅（暖琥珀色） */
+.star-banner{display:flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-4);padding:var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);border-radius:var(--r-lg);background:var(--status-warn-bg);border:1px solid var(--status-warn-line)}
+.star-ico{flex-shrink:0;display:grid;place-items:center;color:var(--status-warn-dot)}
+.star-ico svg{width:20px;height:20px}
+.star-text{flex:1;min-width:0;font-size:var(--text-sm);line-height:1.5;color:var(--ink-primary)}
+.star-go{flex-shrink:0;height:32px;padding:0 var(--sp-3);border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--bg-surface);color:var(--ink-primary);font-size:var(--text-xs);font-weight:600;cursor:pointer;transition:background var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
+.star-go:hover{background:var(--bg-surface-sub)}
+.star-go:active{transform:scale(.97)}
+.star-close{flex-shrink:0;width:24px;height:24px;border:none;border-radius:var(--r-full);background:transparent;color:var(--ink-tertiary);font-size:var(--text-md);line-height:1;cursor:pointer;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+.star-close:hover{background:var(--bg-surface-sub);color:var(--ink-primary)}
 
 /* ===== 时刻滚轮选择器 ===== */
 .tp-field{cursor:pointer;user-select:none;padding-right:30px;background-repeat:no-repeat;background-position:right 9px center;background-size:15px 15px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23237363' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5l3 2'/%3E%3C/svg%3E")}
@@ -1030,7 +1046,29 @@ a{color:var(--brand);text-underline-offset:2px}
 .upd-hover.show{display:block}
 .upd-hover h4{margin:0 0 6px;font-size:var(--text-sm);color:var(--ink-primary)}
 .upd-hover .upd-hover-meta{font-size:var(--text-2xs);color:var(--ink-tertiary);margin:0 0 8px}
-.upd-hover pre{margin:0;max-height:230px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:var(--text-xs);line-height:1.7;color:var(--ink-secondary)}
+.upd-hover-body{margin:0;max-height:230px;overflow:auto}
+.upd-hover-body .note-item{font-size:var(--text-xs)}
+
+/* ===== 更新内容条目：标签 + 一句话（更新弹窗 / 悬停说明 / 更新后说明共用） ===== */
+.note-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--sp-2)}
+.note-item{display:flex;align-items:flex-start;gap:var(--sp-2);font-size:var(--text-sm);line-height:1.7;color:var(--ink-secondary)}
+.note-tag{flex-shrink:0;margin-top:2px;padding:1px 7px;border-radius:var(--r-xs);font-size:var(--text-2xs);font-weight:650;line-height:1.6;background:var(--bg-surface-sub);color:var(--ink-tertiary);border:1px solid var(--line-dim)}
+.note-tag.is-add{background:var(--brand-50);color:var(--brand-600);border-color:var(--brand-100)}
+.note-tag.is-fix{background:var(--status-ok-bg);color:var(--status-ok-ink);border-color:var(--status-ok-line)}
+.note-tag.is-perf{background:var(--status-warn-bg);color:var(--status-warn-ink);border-color:var(--status-warn-line)}
+.note-text{flex:1;min-width:0;color:var(--ink-primary);word-break:break-word}
+.note-empty{padding:6px 0;font-size:var(--text-xs);color:var(--ink-tertiary)}
+.upd-head{margin-bottom:var(--sp-3)}
+.upd-cur{font-size:var(--text-xs);color:var(--ink-tertiary)}
+.rel-block{padding:var(--sp-3) 0 2px;border-top:1px solid var(--line-dim)}
+.rel-block:first-of-type{border-top:0;padding-top:0}
+.rel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-2)}
+.rel-ver{font-size:var(--text-sm);font-weight:650;color:var(--ink-primary)}
+.rel-more{border:none;padding:2px 6px;background:transparent;color:var(--brand-600);font-size:var(--text-xs);cursor:pointer}
+.rel-more:hover{text-decoration:underline}
+.whats-new-modal{max-width:560px;width:min(560px,92vw)}
+.dlg-html{font-size:var(--text-sm);color:var(--ink-secondary)}
+.dlg-html .note-item{font-size:var(--text-xs)}
 
 /* ===== Toast ===== */
 .toast-wrap{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:var(--z-toast);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
@@ -1458,11 +1496,22 @@ ${VOYRA_UI_CSS}
 
         <div class="card">
           <div class="card-head"><div><h3 class="card-title">关于</h3></div></div>
+          <div class="about-links">
+            <button type="button" class="about-link" id="aboutSiteBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span>官方网站</span></button>
+            <button type="button" class="about-link" id="aboutLogBtn">${ICONS.log}<span>更新日志</span></button>
+          </div>
           <div class="about-box">
             <div class="about-line"><span class="about-key">软件更新</span><span>检查当前版本是否有更新</span><button class="btn btn-secondary btn-sm" id="updateCheckBtn">${ICONS.refresh}<span>检查更新</span></button></div>
             <div class="about-line"><span class="about-key">源代码</span><span class="cell-mono">liixnglinb / Superstar-checkin</span></div>
             <div class="about-line"><span class="about-key">使用说明</span><span>请按任课教师和学校的考勤要求记录出勤。</span><button class="btn btn-secondary btn-sm" id="disclaimerView">${ICONS.shield}<span>查看免责声明</span></button></div>
           </div>
+        </div>
+
+        <div class="star-banner" id="starBanner">
+          <span class="star-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.5 1.1 6.5L12 17.5l-5.8 3 1.1-6.5L2.6 9.5l6.5-.9z"/></svg></span>
+          <span class="star-text">如果学习通自动签到帮到了你，请在 GitHub 点个 Star，这对我们意义重大</span>
+          <button class="star-go" type="button" id="starGoBtn">去点 Star</button>
+          <button class="star-close" type="button" id="starCloseBtn" aria-label="关闭">×</button>
         </div>
         </div>
       </section>
@@ -1486,7 +1535,7 @@ ${VOYRA_UI_CSS}
 <div class="upd-hover" id="updHover" role="tooltip">
   <h4 id="updHoverTitle">更新内容</h4>
   <p class="upd-hover-meta" id="updHoverMeta"></p>
-  <pre id="updHoverBody">—</pre>
+  <div class="upd-hover-body" id="updHoverBody"></div>
 </div>
 
 <div class="modal-mask" id="updateModal">
@@ -1502,6 +1551,21 @@ ${VOYRA_UI_CSS}
     <div class="modal-foot">
       <button class="btn btn-secondary" id="updateLater">以后再说</button>
       <button class="btn btn-primary" id="updateGo" style="display:none">立即下载安装</button>
+    </div>
+  </div>
+</div>
+
+<!-- 更新后首次启动：这次更新改了什么（隔代更新把中间版本也列出来） -->
+<div class="modal-mask" id="whatsNewModal">
+  <div class="modal whats-new-modal">
+    <div class="modal-head"><span class="modal-title"><span id="whatsNewTitle">已更新到 v</span></span></div>
+    <div class="modal-body">
+      <div class="upd-head"><div class="upd-cur" id="whatsNewSub"></div></div>
+      <div id="whatsNewBody"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" id="whatsNewAll" type="button">查看完整更新内容</button>
+      <button class="btn btn-primary" id="whatsNewOk" type="button" data-dialog-close>知道了</button>
     </div>
   </div>
 </div>
@@ -1569,6 +1633,7 @@ ${VOYRA_UI_CSS}
     <div class="modal-head"><span id="dlgTitle">请确认</span><button class="modal-close" id="dlgClose" type="button" aria-label="关闭">${ICONS.x}</button></div>
     <div class="modal-body">
       <p class="dlg-text" id="dlgText"></p>
+      <div class="dlg-html" id="dlgHtml" style="display:none"></div>
       <input class="field-input" id="dlgInput" style="width:100%;display:none" autocomplete="off">
     </div>
     <div class="modal-foot">
@@ -1815,10 +1880,12 @@ ${VOYRA_UI_CSS}
   function askDialog(o){
     return new Promise(function(resolve){
       var mask=$('dialogMask');if(!mask){resolve(null);return}
-      var title=$('dlgTitle'),text=$('dlgText'),input=$('dlgInput'),ok=$('dlgOk'),cancel=$('dlgCancel'),close=$('dlgClose')
+      var title=$('dlgTitle'),text=$('dlgText'),html=$('dlgHtml'),input=$('dlgInput'),ok=$('dlgOk'),cancel=$('dlgCancel'),close=$('dlgClose')
       title.textContent=o.title||'请确认'
       text.textContent=o.text||''
       text.style.display=o.text?'':'none'
+      // 可选的富文本块（更新确认框用它展示带标签的条目）；内容由调用方转义后传入
+      if(html){html.innerHTML=o.html||'';html.style.display=o.html?'':'none'}
       var wantInput=!!o.input
       input.style.display=wantInput?'':'none'
       if(wantInput){input.value=o.value||'';input.placeholder=o.placeholder||''}
@@ -1942,6 +2009,12 @@ ${VOYRA_UI_CSS}
   })
 
   /* ===== 软件更新 ===== */
+  var REPO_URL='https://github.com/liixnglinb/Superstar-checkin'
+  var RELEASES_URL=REPO_URL+'/releases'
+  var RELEASES_TAG_BASE=RELEASES_URL+'/tag/v'
+  var SITE_URL='https://lxlrwxs.top/checkin/'
+  var STAR_KEY='cx-star-banner-dismissed'
+  function openExternalUrl(url){if(!url)return;try{window.open(url,'_blank')}catch(_){}}
   var updBox=$('updBox'),updRing=$('updRing'),updPct=$('updPct'),updTitle=$('updTitle'),updSub=$('updSub')
   var updHover=$('updHover'),updHoverTitle=$('updHoverTitle'),updHoverMeta=$('updHoverMeta'),updHoverBody=$('updHoverBody')
   var chipUpdate=$('chipUpdate'),updateModal=$('updateModal'),updateBody=$('updateBody'),updateGo=$('updateGo'),updateLater=$('updateLater')
@@ -1950,6 +2023,42 @@ ${VOYRA_UI_CSS}
   var upd={phase:'idle',current:'',latest:'',notes:'',source:'',pct:0,speedBps:0,transferred:0,total:0,message:'',lastResult:null}
   var updInstallIntent=false
   function fmtSize(b){if(!b||b<0)return '';if(b<1048576)return Math.round(b/1024)+'KB';return (b/1048576).toFixed(b<10485760?1:0)+'MB'}
+  /* ===== 更新内容按条展示（每条一个标签 + 一句话） =====
+   * 说明行 / 提交标题 → 带标签的条目；conventional commit 前缀翻成中文标签。 */
+  function parseNoteItems(text){
+    var out=[]
+    String(text||'').split('\\n').forEach(function(raw){
+      var line=String(raw||'').trim().replace(/^[·•\\-*+]\\s*/,'').trim()
+      if(!line)return
+      if(/^full changelog/i.test(line))return
+      var tag='其它'
+      var m=/^(feat|fix|perf|refactor|docs|chore|build|ci|style|revert)(\\([^)]*\\))?\\s*[:：]\\s*(.+)$/i.exec(line)
+      if(m){
+        var kind=m[1].toLowerCase()
+        tag=kind==='feat'?'新增':kind==='fix'?'修复':kind==='perf'?'优化':'其它'
+        line=m[3].trim()
+      }else if(/^(修复|修正|修好|fix)/i.test(line))tag='修复'
+      else if(/^(新增|添加|支持|feat)/i.test(line))tag='新增'
+      else if(/^(优化|提速|perf)/i.test(line))tag='优化'
+      if(!line)return
+      /* 发版提交（chore(release): v3.21.2）剥掉前缀后只剩一个版本号，对用户没意义 */
+      if(/^v?\d+\.\d+\.\d+$/i.test(line))return
+      out.push({tag:tag,text:line})
+    })
+    return out
+  }
+  function noteTagClass(tag){return tag==='新增'?'is-add':tag==='修复'?'is-fix':tag==='优化'?'is-perf':'is-other'}
+  function noteListHtml(items){
+    if(!items||!items.length)return '<div class="note-empty">这次更新没有附带说明</div>'
+    return '<ul class="note-list">'+items.map(function(it){
+      return '<li class="note-item"><span class="note-tag '+noteTagClass(it.tag)+'">'+esc(it.tag)+'</span><span class="note-text">'+esc(it.text)+'</span></li>'
+    }).join('')+'</ul>'
+  }
+  /** 更新后说明里的单个版本块：版本号 + 详情链接 + 条目 */
+  function releaseBlockHtml(n){
+    var ver=String((n&&n.version)||'')
+    return '<div class="rel-block"><div class="rel-head"><span class="rel-ver">v'+esc(ver)+'</span><button type="button" class="rel-more" data-rel-url="'+esc(RELEASES_TAG_BASE+ver)+'">详情</button></div>'+noteListHtml(parseNoteItems((n&&n.notes)||''))+'</div>'
+  }
   function hasNewVersion(s){return s.phase==='available'||s.phase==='downloading'||s.phase==='ready'}
   function updSubText(s){
     if(s.phase==='checking')return '正在检查更新，并实测下载源速度…'
@@ -1977,9 +2086,10 @@ ${VOYRA_UI_CSS}
       :s.phase==='downloading'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">正在后台下载（自动差分，只下载变化的块），可以关掉这个窗口，下载不会中断。</div>'
       :s.phase==='error'?'<div style="color:var(--ink-tertiary);font-size:var(--text-xs);margin-bottom:8px">更新失败不影响当前版本，可以继续正常使用；点「重试下载」或「重新检查」可再试一次。</div>':''
     var msg=s.message?'<div style="color:'+(s.phase==='error'?'var(--status-err-ink)':'var(--ink-tertiary)')+';font-size:var(--text-xs);margin-bottom:8px">'+esc(s.message)+'</div>':''
-    var notes='<div style="max-height:220px;overflow-y:auto;white-space:pre-wrap;background:var(--bg-surface-sub);border:1px solid var(--line-dim);border-radius:var(--r-sm);padding:10px 12px;font-size:var(--text-xs);color:var(--ink-secondary)">'+esc((s.notes||'').trim()||'暂无更新说明')+'</div>'
-    /* 刻意不显示下载源：后台会实测直连与镜像谁快并自动选，但把「当前走的是哪个源」
-       写出来只会让用户以为需要自己判断，属于噪音。用户只看进度与结果。 */
+    // 更新内容按条展示：每条一个标签 + 一句话（只列最新版本这一版的条目）
+    var notes='<div style="max-height:220px;overflow-y:auto;background:var(--bg-surface-sub);border:1px solid var(--line-dim);border-radius:var(--r-sm);padding:10px 12px">'+noteListHtml(parseNoteItems(s.notes||''))+'</div>'
+    /* 刻意不显示下载源与测速数值：后台会实测直连与镜像谁快并自动选，但把「当前走的是哪个源、
+       实测吞吐是多少」写出来只会让用户以为需要自己判断，属于噪音。用户只看进度与结果。 */
     return '<div style="padding:4px 0">'+head+msg+hint+notes+'</div>'
   }
   function renderUpdateModal(s){
@@ -2027,10 +2137,11 @@ ${VOYRA_UI_CSS}
     if(updHoverBody){
       updHoverTitle.textContent='v'+(s.latest||'')+' 更新内容'
       updHoverMeta.textContent=(s.current?'当前 v'+s.current:'')
-      updHoverBody.textContent=(s.notes||'').trim()||'本次更新没有附带说明。'
+      updHoverBody.innerHTML=noteListHtml(parseNoteItems(s.notes||''))
     }
     renderUpdateModal(s)
     if(s.phase==='ready'&&updInstallIntent){updInstallIntent=false;doInstallNow()}
+    maybeShowWhatsNew(s)
   }
   function showUpdHover(){
     if(!updHover||!updBox||window.matchMedia('(pointer: coarse)').matches)return
@@ -2059,9 +2170,9 @@ ${VOYRA_UI_CSS}
       ? '新版本 v'+(upd.latest||'')+' 已下载完成'+size+'。\\n\\n是否现在安装？软件会先关闭，然后打开安装程序——按提示点「下一步」即可，装完会自动重新打开。'
       : '发现新版本 v'+(upd.latest||'')+'（当前 v'+(upd.current||'')+'）'+size+'。\\n\\n是否现在更新并重启？确认后先下载安装包，下载完会打开安装程序由你点「下一步」，装好自动重新打开。'
     var notes=(upd.notes||'').trim()
-    if(notes)head+='\\n\\n更新内容：\\n'+notes.slice(0,600)+(notes.length>600?'…':'')
     if(upd.phase==='error'&&upd.message)head+='\\n\\n上次失败原因：'+upd.message
-    askConfirm({title:upd.phase==='ready'?'安装更新并重启':'更新并重启',text:head,okText:upd.phase==='ready'?'安装并重启':'下载并重启'}).then(function(yes){
+    // 更新内容按条展示（标签 + 一句话），不再把整段说明塞进纯文本
+    askConfirm({title:upd.phase==='ready'?'安装更新并重启':'更新并重启',text:head,html:notes?'<div class="upd-cur" style="margin-bottom:6px">本次更新</div>'+noteListHtml(parseNoteItems(notes)):'',okText:upd.phase==='ready'?'安装并重启':'下载并重启'}).then(function(yes){
       if(!yes)return
       if(upd.phase==='ready'){doInstallNow();return}
       updInstallIntent=true
@@ -2101,6 +2212,54 @@ ${VOYRA_UI_CSS}
     if(lr.ok)toast('已更新到 v'+lr.now,'ok')
     else toast('上次更新未生效（仍是 v'+lr.now+'，目标 v'+lr.to+'），可以再更新一次','err')
   },500)
+
+  /* ===== 更新后首次启动：这次更新改了什么（隔代更新把中间版本也列出来） =====
+   * 主进程在启动时比对上次版本并置 justUpdated；界面拿到后向主进程要一次各版本说明，
+   * 弹完由主进程清标记，同一个版本不会弹第二次。网络不可用时主进程退回本地缓存或空列表，
+   * 这里照常弹窗（空态），不挡启动。 */
+  var whatsNewShown=false
+  function closeWhatsNew(){var m=$('whatsNewModal');if(m)m.classList.remove('show')}
+  function showWhatsNew(r){
+    var mask=$('whatsNewModal');if(!mask)return
+    var from=String((r&&r.from)||''),to=String((r&&r.to)||upd.current||'')
+    var list=(r&&r.releases)||[]
+    var title=$('whatsNewTitle'),sub=$('whatsNewSub'),body=$('whatsNewBody')
+    if(title)title.textContent='已更新到 v'+to
+    if(sub)sub.textContent='自 v'+from+' 以来的更新'
+    if(body)body.innerHTML=list.length?list.map(releaseBlockHtml).join(''):noteListHtml([])
+    mask.classList.add('show')
+  }
+  function maybeShowWhatsNew(s){
+    if(whatsNewShown||!s||!s.justUpdated||!s.previousVersion)return
+    if(!window.updateCtl||!window.updateCtl.whatsNew)return
+    whatsNewShown=true
+    window.updateCtl.whatsNew().then(function(r){
+      showWhatsNew(r&&r.from?r:{from:s.previousVersion,to:s.current,releases:[]})
+    }).catch(function(){
+      showWhatsNew({from:s.previousVersion,to:s.current,releases:[]})
+    })
+  }
+  var whatsNewAll=$('whatsNewAll'),whatsNewOk=$('whatsNewOk'),whatsNewBody=$('whatsNewBody')
+  if(whatsNewAll)whatsNewAll.addEventListener('click',function(){openExternalUrl(RELEASES_URL)})
+  if(whatsNewOk)whatsNewOk.addEventListener('click',closeWhatsNew)
+  if(whatsNewBody)whatsNewBody.addEventListener('click',function(e){
+    var btn=e.target&&e.target.closest?e.target.closest('[data-rel-url]'):null
+    if(!btn)return
+    openExternalUrl(btn.getAttribute('data-rel-url'))
+  })
+
+  /* ===== 关于页：官方网站 / 更新日志 / 感谢与支持 ===== */
+  var aboutSiteBtn=$('aboutSiteBtn'),aboutLogBtn=$('aboutLogBtn')
+  if(aboutSiteBtn)aboutSiteBtn.addEventListener('click',function(){openExternalUrl(SITE_URL)})
+  if(aboutLogBtn)aboutLogBtn.addEventListener('click',function(){openExternalUrl(RELEASES_URL)})
+  var starBanner=$('starBanner'),starGoBtn=$('starGoBtn'),starCloseBtn=$('starCloseBtn')
+  function readStarDismissed(){try{return localStorage.getItem(STAR_KEY)==='1'}catch(_){return false}}
+  if(starBanner&&readStarDismissed())starBanner.style.display='none'
+  if(starGoBtn)starGoBtn.addEventListener('click',function(){openExternalUrl(REPO_URL)})
+  if(starCloseBtn)starCloseBtn.addEventListener('click',function(){
+    if(starBanner)starBanner.style.display='none'
+    try{localStorage.setItem(STAR_KEY,'1')}catch(_){}
+  })
 
   /* ===== 趋势图（客户端重绘，与服务端 renderTrendSvg 保持一致） ===== */
   function trendHtml(trend){
