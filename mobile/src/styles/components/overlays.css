@@ -263,3 +263,60 @@
   from { opacity: 0; transform: translate(-50%, 14px) scale(0.94); }
   to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
+
+/* —— 分享给朋友（顶栏右上角的分享按钮）——
+   居中的图标徽标 + 一句话介绍 + 下载链接行；链接行沿用全站的行结构（图标 / 主副文案 / 箭头）。
+   标题由正文里的 .share-title 承担（要居中），弹窗自带的那个空 h3 藏掉 */
+.modal-card h3:empty { display: none; }
+/* .modal-body 默认限高 420px（更新内容按条列出来时够用），分享弹窗的内容更高：放开到「卡片限高 - 内边距 - 按钮行」 */
+.modal-body.share-body { max-height: calc(100dvh - 144px - var(--kb-inset, 0px)); }
+.share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.share-badge {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.share-badge svg { width: 26px; height: 26px; }
+.share .share-title { margin: 0 0 8px; font-size: 1.1875rem; font-weight: 600; }
+.share .share-text { margin: 0 0 6px; font-size: 0.9375rem; line-height: 1.6; color: var(--text-secondary); white-space: normal; }
+.share .share-hint { margin: 0 0 18px; font-size: 0.8125rem; color: var(--text-muted); white-space: normal; }
+.share-links { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-bottom: 18px; }
+.share-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+}
+.share-link:active { background: var(--bg-surface-alt); }
+.share-ico {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  color: var(--accent-ink);
+}
+.share-ico svg { width: 20px; height: 20px; }
+.share-meta { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.share-meta b { font-size: 0.9375rem; font-weight: 600; }
+.share-meta small { font-size: 0.78125rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-arrow { display: grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; color: var(--text-muted); }
+.share-arrow svg { width: 16px; height: 16px; }

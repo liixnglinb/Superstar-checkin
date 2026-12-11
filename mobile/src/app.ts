@@ -113,6 +113,16 @@ const ICON_EYE_OFF_24 =
 /** 正在设置预设位置的课程（课程详情弹层内表单用） */
 let presetEdit: { courseId: string; courseName: string } | null = null
 
+/* 分享弹窗用的线性图标（24px，与全站图标同一套画法） */
+const ICON_SHARE_24 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
+const ICON_MONITOR_24 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>'
+const ICON_PHONE_24 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>'
+const ICON_GLOBE_24 =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14.5 14.5 0 0 1 0 18 14.5 14.5 0 0 1 0-18z"/></svg>'
+
 // —— 外观扩展项（主题页）：纯黑 / 主题色 / 配色风格 / 液态玻璃 / 字体 / 文本缩放 ——
 type BlackMode = 'standard' | 'pure'
 type ColorScheme = 'vivid' | 'soft'
@@ -1778,7 +1788,7 @@ let updateDownloading = false
  */
 /** 弹窗判重键：内容 / 按钮变了才整卡重绘 */
 function modalKey(m: NonNullable<ModalState>): string {
-  return `${m.title}|${m.msg}|${m.html ? `${m.html.length}:${m.html.slice(0, 48)}` : ''}|${m.confirmLabel}|${m.cancelLabel || ''}|${m.confirmDisabled ? 1 : 0}`
+  return `${m.title}|${m.msg}|${m.html ? `${m.html.length}:${m.html.slice(0, 48)}` : ''}|${m.bodyClass || ''}|${m.confirmLabel}|${m.cancelLabel || ''}|${m.confirmDisabled ? 1 : 0}`
 }
 
 function syncModalDom(): void {
@@ -3246,6 +3256,8 @@ type ModalState = {
   keepOpen?: boolean
   /** 给了就走富文本正文（更新内容按条列出来）；不给就按纯文本 msg 渲染 */
   html?: string
+  /** 正文额外类名（分享弹窗要放开 .modal-body 默认的 420px 限高） */
+  bodyClass?: string
   /** 取消按钮文案（缺省「取消」） */
   cancelLabel?: string
   /** 点取消 / 点遮罩关闭后追加的动作（「查看完整更新内容」这类） */
@@ -3309,6 +3321,69 @@ function closeModal(): void {
 /** 打开「添加账号」对话框（首屏没账号时也走这里） */
 function openAddAccount(): void {
   openSheet({ kind: 'addAccount' })
+}
+
+// —— 分享给朋友（顶栏右上角的分享按钮）——
+const DOWNLOAD_PAGE_URL = 'https://lxlrwxs.top/checkin/'
+/** 复制出去发给朋友的一段话 */
+const SHARE_TEXT = `学习通签到助手｜自动监听课程签到（普通 / 位置 / 二维码），纯开源无广告。下载页：${DOWNLOAD_PAGE_URL}`
+const SHARE_LINKS = [
+  {
+    name: 'Windows 桌面版',
+    sub: '安装包 · Windows 10 / 11',
+    url: `${REPO_URL}/releases/latest/download/SuperstarCheckin-Setup.exe`,
+    icon: ICON_MONITOR_24,
+  },
+  {
+    name: '安卓版',
+    sub: 'APK · 可直接覆盖安装',
+    url: `${REPO_URL}/releases/latest/download/SuperstarCheckin-stable-android.apk`,
+    icon: ICON_PHONE_24,
+  },
+  {
+    name: '下载页',
+    sub: 'lxlrwxs.top/checkin',
+    url: DOWNLOAD_PAGE_URL,
+    icon: ICON_GLOBE_24,
+  },
+]
+/** 分享弹窗：一句话介绍 + 几个下载链接（点链接走系统浏览器），主按钮把分享文案复制到剪贴板 */
+function openShare(): void {
+  const rows = SHARE_LINKS.map(
+    (l) => `
+    <button class="share-link" type="button" data-rel-url="${esc(l.url)}">
+      <span class="share-ico" aria-hidden="true">${l.icon}</span>
+      <span class="share-meta"><b>${esc(l.name)}</b><small>${esc(l.sub)}</small></span>
+      <span class="share-arrow" aria-hidden="true">${ICON_CHEV_16}</span>
+    </button>`,
+  ).join('')
+  openConfirm({
+    title: '',
+    msg: '',
+    html: `<div class="share">
+      <span class="share-badge" aria-hidden="true">${ICON_SHARE_24}</span>
+      <h3 class="share-title">分享给朋友</h3>
+      <p class="share-text">如果觉得这个软件好用，<br>就把它分享给你的朋友吧。</p>
+      <p class="share-hint">任选一个链接发给他们，对方点开就能下载</p>
+      <div class="share-links">${rows}</div>
+    </div>`,
+    bodyClass: 'share-body',
+    confirmLabel: '复制分享文案',
+    cancelLabel: '关闭',
+    danger: false,
+    onConfirm: async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(SHARE_TEXT)
+          toast('已复制，去发给朋友吧')
+          return
+        }
+        throw new Error('clipboard unavailable')
+      } catch {
+        toast('复制失败：请长按链接手动复制', 'error')
+      }
+    },
+  })
 }
 
 /** 删除常用位置（设置 → 常用位置 外层列表里的「删除」） */
@@ -3442,7 +3517,7 @@ function renderSheet(): void {
           <h3>${esc(modalState.title)}</h3>
           ${
             modalState.html !== undefined
-              ? `<div class="modal-body">${modalState.html}</div>`
+              ? `<div class="modal-body${modalState.bodyClass ? ` ${modalState.bodyClass}` : ''}">${modalState.html}</div>`
               : `<p>${esc(modalState.msg)}</p>`
           }
           <div class="row">
@@ -4508,6 +4583,7 @@ function bindShell(): void {
   byId('btnOpenSettings')?.addEventListener('click', () => {
     openSettings()
   })
+  byId('btnShare')?.addEventListener('click', () => openShare())
   byId('btnSettingsBack')?.addEventListener('click', () => {
     closeSettings()
   })

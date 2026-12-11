@@ -81,6 +81,16 @@ button { cursor: pointer; }
   min-width: 0;
 }
 
+/* 顶栏右侧的圆形按钮（分享 / 设置）并排。
+   间距放在第二个按钮上：设置按钮在签到 / 课程页收成 0 宽时，不会给分享按钮多留一个 gap（否则右边距会比「我的」页多 8px） */
+.header-right {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.header-right .circle-btn + .circle-btn { margin-left: 8px; }
+.header-right .circle-btn.is-hidden { margin-left: 0; }
+
 .app-title {
   margin: 0;
   font-size: 1.375rem;
