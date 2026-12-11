@@ -1,0 +1,93 @@
+/* ==========================================================================
+   设计令牌：表面 / 文字 / 主色 / 语义色 / 圆角 / 动效 / 尺寸
+   —— 全站唯一真源。组件里只引用变量，不再写死色值；同一选择器只在这里定一次。
+   ========================================================================== */
+:root {
+  /* —— 表面：浅色 —— */
+  --bg-canvas: #FFFFFF;
+  --bg-surface: #F0F4F9;
+  --bg-surface-alt: #E9EEF6;
+  --bg-surface-high: #DDE3EA;
+  --bg-nav: rgba(240, 244, 249, 0.86);
+  --border-subtle: rgba(31, 31, 31, 0.06);
+  --border-strong: rgba(31, 31, 31, 0.14);
+
+  --text-primary: #1F1F1F;
+  --text-secondary: #444746;
+  --text-muted: #747775;
+
+  /* —— 主色（五个派生，全部跟着 --accent 走）——
+     --accent              填充用：按钮 / 开关轨道 / 指示器 / 光晕
+     --accent-ink          表面上的文字与图标：浅色下压暗、深色下提亮，保证对比度
+     --accent-on           实心 --accent 上的文字：高明度配深字，低明度配白字
+     --accent-on-gradient  --accent-gradient 上的文字
+     --accent-on-dark      深色面板（地图选点器）上的主色
+     用户自选主题色时，这几个由 app.ts / theme-init.js 按相对亮度算出来写进行内变量 */
+  --accent: #1A73E8;
+  --accent-hover: #1557B0;
+  --accent-soft: #D3E3FD;
+  --accent-ink: color-mix(in srgb, var(--accent) 76%, #000000);
+  --accent-on: #FFFFFF;
+  --accent-on-gradient: #FFFFFF;
+  --accent-on-dark: color-mix(in srgb, var(--accent) 55%, #FFFFFF);
+  --accent-gradient: linear-gradient(135deg, #4285F4 0%, #6366F1 55%, #9B72CB 100%);
+
+  /* —— 语义色 —— */
+  --emerald: #10B981;
+  --emerald-soft: rgba(16, 185, 129, 0.12);
+  --sky: #0EA5E9;
+  --sky-soft: rgba(14, 165, 233, 0.12);
+  --amber: #F59E0B;
+  --amber-soft: rgba(245, 158, 11, 0.14);
+  --violet: #8B5CF6;
+  --violet-soft: rgba(139, 92, 246, 0.12);
+  --danger: #EF4444;
+  --danger-soft: rgba(239, 68, 68, 0.12);
+
+  /* 投影带一点主色（浅色下才看得出），换主题色时一起变 */
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.03), 0 6px 20px -10px color-mix(in srgb, var(--accent) 10%, transparent);
+  --shadow-float: 0 12px 32px -8px color-mix(in srgb, var(--accent) 24%, transparent);
+  --scrim: rgba(15, 23, 42, 0.42);
+
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 28px;
+  --radius-pill: 9999px;
+
+  /* —— 动效 —— */
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --dur-short: 160ms;
+  --dur-medium: 260ms;
+  --dur-long: 360ms;
+
+  /* —— 安全区 —— */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* —— 文本缩放：根字号 = 16px × --ts，全站字阶一律写 rem（见 layout.css 的 html） —— */
+  --ts: 1;
+
+  /* —— 尺寸联动 ——
+     底栏高度跟着字阶走（图标与内边距固定，标签行高 0.71875rem × 1.2）；
+     主内容底部留白与 Toast 位置都从 --nav-h 推出来，切「固定底栏」时自动收窄 */
+  --nav-h: calc(52px + 0.8625rem);
+  --nav-gap: calc(14px + var(--safe-bottom));
+  --main-pad-bottom: calc(var(--nav-h) + var(--nav-gap) + 24px);
+  --toast-bottom: calc(var(--nav-h) + var(--nav-gap) + 14px);
+  --header-h: calc(66px + max(var(--safe-top), 6px));
+  --settings-top-h: calc(64px + var(--safe-top));
+}
+
+/* 固定底栏：贴底、更矮，底部留白跟着收窄（不再按悬浮胶囊的高度预留） */
+[data-nav="docked"] {
+  --nav-h: calc(55px + 0.8625rem + var(--safe-bottom));
+  --nav-gap: 0px;
+  --main-pad-bottom: calc(var(--nav-h) + 20px);
+  --toast-bottom: calc(var(--nav-h) + 14px);
+}

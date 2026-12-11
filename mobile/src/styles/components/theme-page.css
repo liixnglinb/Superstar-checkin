@@ -1,0 +1,472 @@
+/* ==========================================================================
+   主题页：顶部大预览 / 缩略图 / 色板 / 分段控件 / 文本缩放
+   —— 预览必须和真机「所见即所得」：纯黑档下画布与卡片都压到 #000 并补描边，
+      底栏三档玻璃用和真机同一套系数。
+   ========================================================================== */
+.theme-preview {
+  margin: 4px 0 6px;
+  padding: 18px 16px;
+  border-radius: 28px;
+  background: var(--bg-surface-alt);
+  display: flex;
+  justify-content: center;
+}
+
+/* —— 顶部大预览：一台小手机（标题栏 + 状态卡 + 双入口 + 列表 + 底栏） —— */
+.tp-phone {
+  position: relative;
+  width: 188px;
+  height: 320px;
+  padding: 12px 12px 0;
+  border-radius: 26px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 纯黑：和真机一样把画布与卡片一起压到 #000，只靠描边区分 */
+.tp-phone.is-pure {
+  background: #000000;
+  --bg-surface: #000000;
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.24);
+}
+.tp-phone.is-pure .tp-card,
+.tp-phone.is-pure .tp-tile,
+.tp-phone.is-pure .tp-rows i { border: 1px solid var(--border-subtle); }
+/* 选完「选项卡动画」后在大预览上重放一次：滑动 / 淡入的差别直接看得见 */
+.tp-phone.is-anim-slide { animation: tab-in-right 320ms cubic-bezier(0.2, 0, 0, 1); }
+.tp-phone.is-anim-fade { animation: panel-fade 260ms cubic-bezier(0.2, 0, 0, 1); }
+
+.tp-head { display: flex; align-items: center; gap: 6px; }
+.tp-title { font-size: 0.8125rem; font-weight: 600; color: var(--text-primary); }
+.tp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.59375rem;
+  color: var(--text-secondary);
+}
+.tp-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--emerald); }
+.tp-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+}
+.tp-icon { width: 24px; height: 24px; border-radius: 9px; background: var(--accent-soft); flex-shrink: 0; }
+.tp-lines { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.tp-lines i { height: 6px; border-radius: 3px; background: var(--border-strong); }
+.tp-lines i.is-short { width: 60%; }
+.tp-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tp-tile { height: 44px; border-radius: 14px; background: var(--bg-surface); }
+.tp-tile.is-primary { background: var(--accent-gradient); }
+.tp-rows { display: flex; flex-direction: column; gap: 6px; }
+.tp-rows i { height: 12px; border-radius: 6px; background: var(--bg-surface); }
+.tp-nav {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+.tp-nav.is-docked {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 14px 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding: 6px 8px;
+}
+.tp-nav i { height: 16px; border-radius: 999px; background: transparent; }
+.tp-nav i.is-active { background: var(--accent-soft); }
+/* 液态玻璃三档：底栏越来越透、越来越亮（高光 / 亮边与真机同一套系数） */
+.tp-nav.is-glass-none { background: var(--bg-surface); }
+.tp-nav.is-glass-standard {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, calc(0.14 * var(--glass-k))), rgba(255, 255, 255, calc(0.03 * var(--glass-k))) 60%, rgba(255, 255, 255, 0)),
+    color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  border-color: var(--border-strong);
+}
+.tp-nav.is-glass-ultra {
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, calc(0.30 * var(--glass-k))) 0%, rgba(255, 255, 255, calc(0.06 * var(--glass-k))) 45%, rgba(255, 255, 255, calc(0.14 * var(--glass-k))) 100%),
+    color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, calc(0.85 * var(--glass-k)));
+}
+
+/* —— 选项行 —— */
+.theme-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.96875rem;
+  text-align: left;
+}
+.theme-row:last-child { border-bottom: 0; }
+.theme-row:active { background: var(--bg-surface-alt); }
+.theme-row-label { flex: 1; min-width: 0; }
+.theme-row-menu { gap: 10px; }
+.theme-row-icon {
+  width: 34px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.theme-row .set-value { color: var(--text-secondary); font-size: 0.875rem; }
+.theme-row .chev { width: 18px; height: 18px; color: var(--text-muted); flex-shrink: 0; }
+.theme-row .chev svg { width: 100%; height: 100%; display: block; }
+/* 选中对勾：未选中时收起（增量同步只切类名，不重建行） */
+.theme-check {
+  width: 20px;
+  height: 20px;
+  color: var(--accent-ink);
+  flex-shrink: 0;
+  transition: opacity 180ms var(--ease-standard), transform 180ms var(--ease-standard);
+}
+.theme-check svg { width: 100%; height: 100%; display: block; }
+.theme-check.is-off {
+  opacity: 0;
+  transform: scale(0.6);
+  width: 0;
+  overflow: hidden;
+}
+.theme-thumb { width: 58px; height: 58px; flex-shrink: 0; }
+
+/* —— 带图标的分组标题 + 「重置」 —— */
+.theme-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.theme-group-title svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.theme-group-title .theme-reset {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-high);
+  color: var(--text-secondary);
+  font-size: 0.78125rem;
+  transition: transform var(--dur-short) var(--ease-standard);
+}
+.theme-group-title .theme-reset[hidden] { display: none; }
+.theme-group-title .theme-reset:active { transform: scale(0.96); }
+.theme-group-title .theme-reset svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+/* —— 缩略图：小手机（状态卡 + 两个折线卡 + 底栏） ——
+   只固定底色与文字色，主色（--accent / --accent-soft）跟随当前主题色：
+   改了主题色，所有缩略图与预览一起变 */
+.tt-screen {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 5px 5px 0;
+  border-radius: 13px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.tt-screen.is-light {
+  background: #FFFFFF;
+  --bg-surface: #F0F4F9;
+  --text-primary: #1F1F1F;
+  --border-strong: rgba(31, 31, 31, 0.14);
+}
+.tt-screen.is-dark {
+  background: #131314;
+  --bg-surface: #1E1F20;
+  --text-primary: #E3E3E3;
+  --border-strong: rgba(255, 255, 255, 0.14);
+}
+/* 纯黑缩略图：画布和卡片都压到 #000，只靠描边区分（和真实界面一致） */
+.tt-screen.is-pure {
+  background: #000000;
+  --bg-surface: #000000;
+  --text-primary: #E3E3E3;
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.26);
+}
+.tt-screen.is-pure .tt-card,
+.tt-screen.is-pure .tt-chart { border: 1px solid var(--border-subtle); }
+/* 「自动」缩略图：浅色与深色两张完整小屏沿对角线拼在一起 */
+.tt-split {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.tt-split > .tt-screen {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+.tt-split > .tt-screen:first-child { clip-path: polygon(0 0, 70% 0, 30% 100%, 0 100%); }
+.tt-split > .tt-screen:last-child { clip-path: polygon(70% 0, 100% 0, 100% 100%, 30% 100%); }
+.tt-card {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  margin-bottom: 3px;
+}
+.tt-avatar { width: 9px; height: 9px; border-radius: 50%; background: var(--accent-soft); flex-shrink: 0; }
+.tt-lines { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.tt-lines b { height: 2.5px; border-radius: 2px; background: var(--border-strong); }
+.tt-lines b.is-short { width: 58%; }
+/* 两个折线卡：让缩略图看起来像真实界面，而不是几个色块 */
+.tt-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.tt-chart {
+  display: block;
+  height: 12px;
+  padding: 2px 2px 1px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--accent-ink);
+}
+.tt-chart.is-alt { color: var(--border-strong); }
+.tt-chart svg { display: block; width: 100%; height: 100%; }
+.tt-nav {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+.tt-nav.is-docked {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 7px 7px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding: 3px 4px;
+}
+.tt-nav i { height: 6px; border-radius: 999px; background: transparent; }
+.tt-nav i.is-active { background: var(--accent-soft); }
+/* 滑动：激活块往右偏并带一条拖影；淡入：激活块整体变淡（两档要一眼能分开） */
+.tt-nav.is-slide i.is-active { transform: translateX(4px); box-shadow: 5px 0 0 -1px var(--accent); }
+.tt-nav.is-fade i.is-active { opacity: 0.35; }
+.tt-nav.is-glass-none { background: var(--bg-surface); }
+.tt-nav.is-glass-standard {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, calc(0.14 * var(--glass-k))), rgba(255, 255, 255, calc(0.03 * var(--glass-k))) 60%, rgba(255, 255, 255, 0)),
+    color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  border-color: var(--border-strong);
+}
+.tt-nav.is-glass-ultra {
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, calc(0.30 * var(--glass-k))) 0%, rgba(255, 255, 255, calc(0.06 * var(--glass-k))) 45%, rgba(255, 255, 255, calc(0.14 * var(--glass-k))) 100%),
+    color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, calc(0.85 * var(--glass-k)));
+}
+
+/* —— 色板（跟随系统 / 预设 / 自定义 / 「＋」） —— */
+.swatch-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 16px;
+  padding: 16px;
+}
+.swatch {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sw, var(--accent));
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+.swatch:active { transform: scale(0.92); }
+.swatch.is-selected { box-shadow: 0 0 0 3px var(--bg-surface), 0 0 0 5px var(--sw, var(--accent)); }
+.swatch svg { width: 20px; height: 20px; }
+.swatch.is-custom {
+  background: var(--bg-surface-high);
+  color: var(--text-secondary);
+}
+/* 第一格「跟随系统」：底色是系统强调色（拿不到就默认主色），右下角挂吸管小徽标 */
+.swatch-eye {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 20px;
+  height: 20px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.swatch-eye svg { width: 100%; height: 100%; display: block; }
+
+/* —— 文本缩放：跟随系统 / 自定义 —— */
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px;
+}
+.seg-item {
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.90625rem;
+  font-weight: 600;
+}
+/* 实心主色上的文字：深色档主色是浅色调，用 --accent-on（深字）才读得清 */
+.seg-item.is-active { background: var(--accent); color: var(--accent-on); }
+
+.scale-card { padding: 14px 16px 16px; }
+/* 「跟随系统」时滑块卡片必须真的藏起来：只靠 hidden 属性会被后面的 display 规则盖掉 */
+.scale-card[hidden] { display: none; }
+.scale-head { display: flex; align-items: center; justify-content: space-between; }
+.scale-aa { font-size: 1.375rem; font-weight: 600; color: var(--text-primary); }
+.scale-badge {
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-high);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.scale-desc { margin-top: 4px; font-size: 0.84375rem; color: var(--text-secondary); }
+.scale-slider { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.scale-a { color: var(--text-secondary); font-weight: 600; flex-shrink: 0; }
+.scale-a.is-small { font-size: 0.8125rem; }
+.scale-a.is-large { font-size: 1.25rem; }
+.scale-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.scale-slider input[type="range"]:focus { box-shadow: none; }
+.scale-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-surface-high);
+}
+.scale-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+}
+.scale-slider input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-surface-high);
+}
+.scale-slider input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* —— 自定义颜色面板：浅色 / 深色两个小屏预览 + 取色器 + Hex 输入 + 应用 —— */
+.custom-color {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 14px;
+}
+.custom-color[hidden] { display: none; }
+.cc-previews { display: flex; gap: 10px; }
+.cc-screen { width: 72px; height: 96px; flex-shrink: 0; }
+.cc-row { display: flex; align-items: center; gap: 10px; }
+.custom-color input[type="color"] {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  flex-shrink: 0;
+}
+.custom-color input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  text-transform: uppercase;
+}
+.custom-color .btn { flex-shrink: 0; height: 44px; padding: 0 16px; }
+
+/* 外观切换的淡入：点击立刻生效，这 200ms 只是把硬跳抹平（起点别太淡，否则每次点选项都闪一下） */
+.is-theme-fade { animation: theme-fade-in 200ms var(--ease-standard); }
+@keyframes theme-fade-in {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}

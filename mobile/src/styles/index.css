@@ -1,0 +1,18 @@
+/* ==========================================================================
+   样式入口：按「令牌 → 主题 → 玻璃 → 布局 → 组件 → 工具」顺序拼成 www/styles.css
+   （拼接在 scripts/build-web.mjs 里做，源码里只维护这些模块）
+   ========================================================================== */
+@import "./tokens.css";
+@import "./themes.css";
+@import "./glass.css";
+@import "./layout.css";
+@import "./components/buttons.css";
+@import "./components/cards.css";
+@import "./components/forms.css";
+@import "./components/overlays.css";
+@import "./components/mine.css";
+@import "./components/settings.css";
+@import "./components/theme-page.css";
+@import "./components/scan.css";
+@import "./components/map-picker.css";
+@import "./utilities.css";

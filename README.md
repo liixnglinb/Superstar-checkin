@@ -21,8 +21,8 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.4) |
-| 🤖 安卓 | [**SuperstarCheckin-3.21.4-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.4-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.5) |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.5-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.5-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
@@ -410,6 +410,25 @@ GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → e
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.5（2026-12-11，主题色全界面贯通 + 原生交互与字阶重做）
+
+当前最新正式版，发布页：[v3.21.5](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.5)。
+
+- **换主题色不再「只换一半」**：底栏激活态、分区按钮、Tonal 次要按钮、开关轨道、状态卡光晕与脉冲环以前写死蓝紫，
+  现在全部由主题色派生；自选色或系统强调色（Material You）会贯穿到每个角落。
+- **浅色主题色上白字不再糊掉**：主色上的文字按相对亮度自动取深字或白字（对比度 ≥ 4.5），
+  浅色模式下文字链接与激活图标另用压暗版主色。
+- **主题页纯黑预览与真机一致**：预览里的画布与卡片一起压到 #000 并补描边，所见即所得。
+- **触感反馈**：底栏 Tab 切换（轻触）、开关拨动（选择）、签到成功（成功）、长按与报错（错误）。
+- **选择类面板改回底部弹层**：账号信息、常用位置、签到记录、课程详情贴底升起，带拖拽把手、可下滑关闭；
+  删除、退出、更新这类强确认仍在屏幕正中。轻提示移到导航栏上方，不再挡住主视线。
+- **设置页推入有纵深感**：被盖住的下层页面同时左移并压一层遮罩；设置子页滚动时顶栏磨砂同样降级。
+- **文本缩放全局等比**：字阶统一改为 rem，按钮、标签、表单、底栏一起放大；固定底栏时底部留白自动收窄；
+  统计、签到时间、手机号、经纬度改用等宽数字对齐。
+- **签到页首屏更紧凑**：守护中且没有待处理签到时状态卡收紧成一条；有待处理签到时列表加呼吸徽标与主色描边。
+  课程列表首次拉取 / 刷新时显示骨架屏；地图选点器的图钉与完成按钮跟随主题色。
+- 样式源码拆成 `tokens / themes / glass / layout / components` 模块，四层历史补丁合并为单一真源（116 KB → 99 KB）。
 
 ### v3.21.4（2026-12-11，更新内容按条展示 + 更新后说明 + 关于页感谢横幅）
 

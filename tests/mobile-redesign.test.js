@@ -54,7 +54,7 @@ test('重设计：检测方式单选 UI 已删（IM-only），底层 setMode 不
 
 test('重设计：深/浅两档主题（data-theme + localStorage voyra-theme）', () => {
   assert.ok(out.css.includes('[data-theme="dark"]'), 'styles.css 没有深色档 [data-theme="dark"]')
-  assert.ok(out.css.includes('--bg-canvas: #F4F6FB'), 'styles.css 没有浅色档画布')
+  assert.ok(out.css.includes('--bg-canvas: #FFFFFF'), 'styles.css 没有浅色档画布')
   assert.ok(out.js.includes('voyra-theme'), 'bundle 里没有 voyra-theme 主题存储键')
   assert.ok(out.js.includes('data-theme'), 'bundle 里没有 data-theme 切换逻辑')
   assert.ok(out.html.includes('theme-init.js'), 'index.html 没有首屏前主题预设脚本')
@@ -71,8 +71,8 @@ test('重设计：底部弹层与确认弹窗结构在产物里', () => {
   assert.ok(out.js.includes('删除预设位置？'), 'bundle 里没有删除预设位置确认弹窗文案')
 })
 
-test('重设计：靛蓝 token 与课程配色', () => {
-  for (const c of ['#4f46e5', '#6366f1', '#10b981', '#0ea5e9', '#f59e0b', '#ef4444']) {
+test('重设计：主色 token 与课程配色', () => {
+  for (const c of ['#1a73e8', '#a8c7fa', '#6366f1', '#10b981', '#0ea5e9', '#f59e0b', '#ef4444']) {
     assert.ok(out.css.toLowerCase().includes(c), `styles.css 缺少色值 ${c}`)
   }
   assert.ok(out.js.includes('--course-c'), 'bundle 里没有课程色变量 --course-c')
@@ -171,7 +171,7 @@ test('重设计：Tab 与页眉（签到/课程/我的，3 栏 + 监听状态胶
   assert.ok(out.js.includes('.bottom-nav .nav-item'), 'bundle 里没有底部导航绑定（选择器）')
   assert.ok(out.navSrc.includes('bindMobileShellNavigation'), 'ui-navigation.ts 里没有 bindMobileShellNavigation')
   // 版本与 D1–D5 启动修复原样保留
-  assert.ok(out.js.includes('3.21.4'), 'APP_VERSION 不是 3.21.4')
+  assert.ok(out.js.includes('3.21.5'), 'APP_VERSION 不是 3.21.5')
   assert.ok(out.js.includes('watchdog-slow'), 'bundle 里没有 8 秒看门狗')
   // 安全模式跳转落点、表单行内报错、长课程名不撑破布局
   // 2026-12-08：诊断搬进右上角三个杠的设置页（折叠分组），不再是页内锚点

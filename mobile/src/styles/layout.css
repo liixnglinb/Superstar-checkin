@@ -1,0 +1,466 @@
+/* ==========================================================================
+   布局：全局重置 / 壳层 / 顶栏 / 主滚动区 / Tab 面板 / 底栏 / 设置页堆栈
+   ========================================================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 文本缩放的唯一入口：根字号 = 16px × --ts，全站字阶一律写 rem（100% 时 1rem = 16px，与旧 px 值逐一对应） */
+html { font-size: calc(16px * var(--ts)); }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
+  /* 主题切换时整屏淡入淡出（不瞬间跳变） */
+  transition: background-color var(--dur-medium) var(--ease-standard);
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+button { cursor: pointer; }
+
+/* —————————————————————————— 壳层 —————————————————————————— */
+.app-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  max-width: 720px;
+  margin: 0 auto;
+  background-color: var(--bg-canvas);
+  transition: opacity var(--dur-medium) var(--ease-standard);
+}
+/* 主题切换：先淡出再淡入，避免整屏颜色瞬跳 */
+.app-shell.is-theme-out { opacity: 0; }
+
+/* —————————————————————————— 顶栏 —————————————————————————— */
+/* 顶栏绝对定位盖在滚动内容上面：玻璃质感的前提是底下得有内容可透 */
+.app-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--header-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(14px + max(var(--safe-top), 6px)) calc(16px + var(--safe-right)) 10px calc(20px + var(--safe-left));
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-bar-shadow);
+  z-index: 20;
+  transition: opacity 200ms var(--ease-standard), transform 200ms var(--ease-standard);
+}
+
+/*
+ * 标题与状态胶囊同一行；高度固定成 42px（与右侧圆形按钮同高）：三个 Tab 的标题必须停在同一位置。
+ * 以前右侧设置按钮显隐、状态胶囊显隐都会改变顶栏内容高度，标题被垂直居中带着上下跳
+ * （2026-12-11 实测：签到页标题 y=73，课程/我的 y=82，差 9px）。
+ */
+.header-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  min-width: 0;
+}
+
+.app-title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  transition: opacity 150ms var(--ease-standard), transform 150ms var(--ease-standard);
+  will-change: opacity, transform;
+}
+/*
+ * 标题换字：只做淡入淡出，不带位移（2026-12-11 用户要求）。
+ * 三个 Tab 的标题必须停在同一个位置 —— 原来滑出滑入会有十几像素的横向偏移。
+ */
+.app-title.is-out-left,
+.app-title.is-out-right { opacity: 0; }
+.app-title.is-in-right,
+.app-title.is-in-left { animation: title-fade-in 220ms var(--ease-standard) both; }
+@keyframes title-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.engine-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: opacity 200ms var(--ease-standard), transform 200ms var(--ease-standard);
+}
+.engine-status:active { background: var(--bg-surface-high); }
+/* [hidden] 必须能盖掉 inline-flex（否则课程 / 我的页顶栏还挂着「监听中」） */
+.engine-status[hidden] { display: none; }
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emerald);
+  flex-shrink: 0;
+}
+.status-dot.is-pulse {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.20);
+  animation: dot-pulse 2.2s var(--ease-standard) infinite;
+}
+.status-dot.is-warn { background: var(--amber); animation: none; }
+.status-dot.is-bad { background: var(--danger); animation: none; }
+@keyframes dot-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+/* 圆形按钮（顶栏三个杠 / 设置页返回） */
+.circle-btn {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: var(--glass-shadow);
+  transition: opacity 200ms var(--ease-standard), transform 200ms var(--ease-standard);
+}
+.circle-btn:active {
+  transform: scale(0.90);
+  background: var(--bg-surface-alt);
+}
+.circle-btn[hidden] { display: none; }
+.circle-btn svg { width: 20px; height: 20px; }
+
+/*
+ * 顶栏右侧控件显隐：只动 transform / opacity（max-width 动画每帧都触发重排）。
+ * 位置立刻让出来（不做宽度动画），淡出结束后再彻底隐藏。
+ */
+.engine-status.is-hidden,
+.circle-btn.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  visibility: hidden;
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 200ms var(--ease-standard),
+    visibility 0s linear 200ms;
+}
+.engine-status.is-hidden {
+  transform: translate3d(-8px, 0, 0) scale(0.94);
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding: 0;
+  margin-left: 0;
+  /*
+   * 高度也要收掉：宽度压到 0 后文字会逐字换行，把元素撑到 56px 高，
+   * 顶栏跟着变高、标题被挤下去（2026-12-11 实测的 9px 位移就是这个）。
+   */
+  height: 0;
+  min-height: 0;
+  max-height: 0;
+  border-width: 0;
+  white-space: nowrap;
+}
+.circle-btn.is-hidden {
+  transform: scale(0.82);
+  width: 0;
+  min-width: 0;
+  border-width: 0;
+  box-shadow: none;
+}
+
+/* —————————————————————————— 主体与面板 —————————————————————————— */
+.app-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  /* 顶部给盖在内容上面的顶栏留位；底部留白跟着底栏高度走（见 tokens.css 的 --main-pad-bottom） */
+  padding: calc(var(--header-h) + 4px) calc(16px + var(--safe-right)) var(--main-pad-bottom) calc(16px + var(--safe-left));
+  scrollbar-width: none;
+}
+.app-main::-webkit-scrollbar { display: none; }
+
+.tab-panel {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 8px;
+}
+.tab-panel.is-active {
+  display: flex;
+  animation: panel-in 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+/* 选项卡动画：滑动（按方向滑入）/ 淡入（不带位移）；类名由 app.ts 的 applyTabClasses 写 */
+.tab-panel.is-active.anim-right { animation: tab-in-right 280ms cubic-bezier(0.2, 0, 0, 1); }
+.tab-panel.is-active.anim-left { animation: tab-in-left 280ms cubic-bezier(0.2, 0, 0, 1); }
+.tab-panel.is-active.anim-fade { animation: panel-fade 240ms cubic-bezier(0.2, 0, 0, 1); }
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes tab-in-right {
+  from { opacity: 0; transform: translate3d(20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tab-in-left {
+  from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes panel-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* —————————————————————————— 底部导航 —————————————————————————— */
+/* 悬浮胶囊：磨砂玻璃 + 弹性滑动指示器。独立成合成层，别让底栏的重绘牵连整页。
+   ⚠️ 必须保留 translateX(-50%)：底栏靠它居中，只写 translateZ(0) 会把居中打掉、整条导航跑到右边去 */
+.bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: var(--nav-gap);
+  transform: translateX(-50%) translateZ(0);
+  width: min(380px, calc(100% - 40px));
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-sheen), var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-shadow);
+  contain: layout style;
+  z-index: 20;
+}
+
+.nav-indicator {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: calc((100% - 20px) / 3);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  transform: translate3d(calc(var(--nav-idx, 0) * (100% + 4px)), 0, 0);
+  transition: transform 340ms cubic-bezier(0.22, 1.12, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.nav-item {
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  transition: color 200ms ease, transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.nav-item:active { transform: scale(0.93); }
+.nav-item.is-active { color: var(--accent-ink); }
+
+.nav-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 0 6px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.nav-ico {
+  width: 22px;
+  height: 22px;
+  transition: transform 280ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.nav-ico .ico-fill {
+  fill: transparent;
+  transition: fill 220ms ease;
+}
+.nav-item.is-active .nav-ico { transform: scale(1.08); }
+.nav-item.is-active .nav-ico .ico-fill { fill: color-mix(in srgb, var(--accent) 20%, transparent); }
+
+.nav-label {
+  font-size: 0.71875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+/* 固定底栏：通栏贴底。底下没有内容可透，关掉磨砂，滚动时不必每帧重采样整条底栏 */
+[data-nav="docked"] .bottom-nav {
+  bottom: 0;
+  width: min(720px, 100%);
+  border-radius: 22px 22px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  box-shadow: none;
+  padding: 8px 10px calc(8px + var(--safe-bottom));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--glass-sheen), var(--bg-surface);
+}
+[data-nav="docked"] .nav-indicator {
+  left: 10px;
+  top: 8px;
+  bottom: calc(8px + var(--safe-bottom));
+  width: calc((100% - 28px) / 3);
+}
+
+/* —————————————————————————— 设置页堆栈 —————————————————————————— */
+/*
+ * 整页从右侧滑入。被盖住的下层页面（.is-under，由 app.ts 的 slidePage 同步）同时左移 16% 并压一层遮罩，
+ * 上层页面左缘带一条阴影 —— 推入时有纵深感，底下的页面不再完全静止。
+ * 不常驻 will-change：5 个隐藏页一直挂着会白占 WebView 的 GPU 纹理内存，只在滑动期间由 .is-sliding 临时打开。
+ */
+.settings-page {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  transform: translate3d(100%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 320ms;
+}
+.settings-page.is-sliding { will-change: transform; }
+.settings-page.is-open {
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  transition: transform 320ms cubic-bezier(0.2, 0, 0, 1), visibility 0s;
+}
+.settings-page.is-under { transform: translate3d(-16%, 0, 0); }
+.settings-page.is-under::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.26);
+  pointer-events: none;
+}
+.settings-page.is-open::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -28px;
+  width: 28px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.2));
+  pointer-events: none;
+}
+.settings-subpage { z-index: 1520; }
+.settings-aboutpage { z-index: 1540; }
+.settings-themepage { z-index: 1560; }
+.settings-disclaimerpage { z-index: 1580; }
+
+.settings-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  height: var(--settings-top-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: calc(12px + max(var(--safe-top), 6px)) calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-bar-shadow);
+}
+.settings-top .circle-btn { width: 44px; height: 44px; }
+.settings-top-spacer { width: 44px; }
+.settings-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: calc(var(--settings-top-h) + 6px) calc(16px + var(--safe-right)) calc(28px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: none;
+}
+.settings-body::-webkit-scrollbar { display: none; }
+
+/* 分组页：主按钮固定在屏幕下方，不和上面的卡片连在一起 */
+.section-footbar {
+  flex-shrink: 0;
+  padding: 10px calc(16px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  background: var(--bg-canvas);
+  border-top: 1px solid var(--border-subtle);
+}
+.section-footbar[hidden] { display: none; }
+.section-footbar .btn { box-shadow: var(--shadow-card); }
+
+/* 进入软件时的感谢横幅：浮在底栏上方（位置跟着底栏高度走） */
+#star-layer {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: var(--toast-bottom);
+  width: min(720px, calc(100% - 32px));
+  z-index: 30;
+  pointer-events: none;
+}
+#star-layer .star-banner { pointer-events: auto; margin: 0; box-shadow: var(--shadow-float); }

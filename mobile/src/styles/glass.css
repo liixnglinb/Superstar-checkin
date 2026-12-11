@@ -1,0 +1,93 @@
+/* ==========================================================================
+   液态玻璃：三档（无 / 标准 / 极致）
+   —— 这里只定义变量；凡是浮在内容上面的表面（底栏、顶栏、设置页顶栏、圆形按钮、
+      弹层 / 对话框、下拉菜单、轻提示、扫码页与地图上的浮层）在各自的规则里读这组变量。
+   每档除了透明度 / 模糊，还带三样不依赖底下内容的东西：
+     高光（--glass-sheen）  亮边（--glass-rim）  投影（--glass-shadow / --glass-bar-shadow）
+   --glass-k 是高光 / 亮边在深色下的折扣（白线在深色上太刺眼），纯黑下回补一点。
+   ========================================================================== */
+:root { --glass-k: 1; }
+[data-theme="dark"] { --glass-k: 0.6; }
+[data-theme="dark"][data-black="pure"] { --glass-k: 0.8; }
+
+:root,
+[data-glass="standard"] {
+  --glass-bg: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  --glass-blur: 14px;
+  --glass-saturate: 150%;
+  --glass-border: var(--border-strong);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, calc(0.14 * var(--glass-k))), rgba(255, 255, 255, calc(0.03 * var(--glass-k))) 60%, rgba(255, 255, 255, 0));
+  --glass-rim: rgba(255, 255, 255, calc(0.55 * var(--glass-k)));
+  --glass-shadow:
+    0 12px 32px -8px rgba(15, 23, 42, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 var(--glass-rim);
+  --glass-bar-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.18), inset 0 -1px 0 var(--glass-border);
+  --glass-toast-bg: rgba(31, 41, 55, 0.9);
+  --glass-cam-dark: rgba(0, 0, 0, 0.38);
+  --glass-cam-light: rgba(255, 255, 255, 0.14);
+  --glass-cam-border: rgba(255, 255, 255, 0.16);
+  --glass-map-bg: rgba(22, 27, 36, 0.88);
+}
+[data-glass="none"] {
+  --glass-bg: var(--bg-surface);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --glass-border: var(--border-subtle);
+  --glass-sheen: none;
+  --glass-rim: transparent;
+  --glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --glass-bar-shadow: none;
+  --glass-toast-bg: #1F2937;
+  --glass-cam-dark: rgba(0, 0, 0, 0.82);
+  --glass-cam-light: rgba(255, 255, 255, 0.30);
+  --glass-cam-border: transparent;
+  --glass-map-bg: #161B24;
+}
+[data-glass="ultra"] {
+  --glass-bg: color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  --glass-blur: 24px;
+  --glass-saturate: 180%;
+  /* 描边跟着文字色走：浅色下是深色发丝线（白描边在白玻璃上看不见），深色下是亮边 */
+  --glass-border: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, calc(0.30 * var(--glass-k))) 0%, rgba(255, 255, 255, calc(0.06 * var(--glass-k))) 45%, rgba(255, 255, 255, calc(0.14 * var(--glass-k))) 100%);
+  --glass-rim: rgba(255, 255, 255, calc(0.85 * var(--glass-k)));
+  --glass-shadow:
+    0 18px 44px -10px rgba(15, 23, 42, 0.22),
+    0 2px 8px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.16 * var(--glass-k)));
+  --glass-bar-shadow: 0 14px 34px -12px rgba(15, 23, 42, 0.28), inset 0 -1px 0 var(--glass-border), inset 0 1px 0 var(--glass-rim);
+  /* 极致档也要保住白字的可读性：底色 / 遮罩不跟着降到一半以下 */
+  --glass-toast-bg: rgba(31, 41, 55, 0.72);
+  --glass-cam-dark: rgba(0, 0, 0, 0.24);
+  --glass-cam-light: rgba(255, 255, 255, 0.12);
+  --glass-cam-border: rgba(255, 255, 255, 0.34);
+  --glass-map-bg: rgba(22, 27, 36, 0.62);
+}
+/* 深色下投影要更黑才看得见（浅色那套 rgba(15,23,42,0.14) 在深色上等于没有） */
+[data-theme="dark"][data-glass="standard"] {
+  --glass-shadow: 0 16px 38px -8px rgba(0, 0, 0, 0.6), inset 0 1px 0 var(--glass-rim);
+  --glass-bar-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.6), inset 0 -1px 0 var(--glass-border);
+}
+[data-theme="dark"][data-glass="ultra"] {
+  --glass-shadow:
+    0 20px 46px -10px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.16 * var(--glass-k)));
+  --glass-bar-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.7), inset 0 -1px 0 var(--glass-border), inset 0 1px 0 var(--glass-rim);
+}
+
+/*
+ * 滚动降级：滚动期间把顶栏 / 底栏 / 设置页顶栏换成「几乎不透明 + 不模糊」。
+ * 磨砂每滚一帧都要把栏背后的内容重采样一遍（实测课程页滚动帧时间 32.8ms → 24.3ms），
+ * 停手 160ms 后恢复玻璃质感。这里不用「只关模糊」——那样内容会不经模糊直接透出来，很脏。
+ * app.ts 用捕获阶段的 document scroll 监听挂 / 卸 html.is-scrolling（设置子页的 .settings-body 也算）。
+ */
+html.is-scrolling .bottom-nav,
+html.is-scrolling .app-header,
+html.is-scrolling .settings-top {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--glass-sheen), color-mix(in srgb, var(--bg-surface) 94%, transparent);
+}

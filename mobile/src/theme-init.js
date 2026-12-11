@@ -58,13 +58,46 @@
         var y = hexToRgb(b);
         return rgbToHex(x[0] + (y[0] - x[0]) * ratio, x[1] + (y[1] - x[1]) * ratio, x[2] + (y[2] - x[2]) * ratio);
       };
+      // 相对亮度（WCAG 2.x）与对比度：决定主色上用白字还是深字、表面上要不要压暗 / 提亮
+      var luminance = function (hex) {
+        var c = hexToRgb(hex);
+        var lin = function (v) {
+          var s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+      };
+      var contrast = function (a, b) {
+        var la = luminance(a);
+        var lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      };
+      /** 实心主色上的文字：白字对比度够（≥ 4.5）才用白，否则用深字 */
+      var onColor = function (hex) {
+        return contrast(hex, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#1F1F1F';
+      };
+      /** 表面上的文字 / 图标：对比度不够就朝 target 混（每步 4%），直到 ≥ 4.5 */
+      var readable = function (hex, bg, target) {
+        var out = hex;
+        for (var i = 0; i <= 23; i++) {
+          out = mix(hex, target, i * 0.04);
+          if (contrast(out, bg) >= 4.5) break;
+        }
+        return out;
+      };
       var base = get('voyra-color-scheme', 'vivid') === 'soft' ? mix(accent, '#80868B', 0.3) : accent;
+      var dark = resolved === 'dark';
+      var gradEnd = mix(base, '#FFFFFF', 0.18);
       var rgb = hexToRgb(base);
-      var alpha = resolved === 'dark' ? 0.22 : 0.13;
+      var alpha = dark ? 0.22 : 0.13;
       root.style.setProperty('--accent', base);
-      root.style.setProperty('--accent-hover', mix(base, '#000000', 0.12));
+      root.style.setProperty('--accent-hover', dark ? mix(base, '#FFFFFF', 0.14) : mix(base, '#000000', 0.12));
       root.style.setProperty('--accent-soft', 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + alpha + ')');
-      root.style.setProperty('--accent-gradient', 'linear-gradient(135deg, ' + base + ' 0%, ' + mix(base, '#FFFFFF', 0.18) + ' 100%)');
+      root.style.setProperty('--accent-ink', readable(base, dark ? '#131314' : '#FFFFFF', dark ? '#FFFFFF' : '#000000'));
+      root.style.setProperty('--accent-on', onColor(base));
+      root.style.setProperty('--accent-on-gradient', onColor(gradEnd));
+      root.style.setProperty('--accent-on-dark', readable(base, '#12161E', '#FFFFFF'));
+      root.style.setProperty('--accent-gradient', 'linear-gradient(135deg, ' + base + ' 0%, ' + gradEnd + ' 100%)');
     }
 
     // —— meta：配色方案与状态栏底色（纯黑档用 #000000） ——

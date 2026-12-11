@@ -1,0 +1,268 @@
+/* ==========================================================================
+   地图选点器（高德地图）：屏幕正中的窗口，不从底部伸出
+   固定深色：底图是深色地图，浅色面板会割裂；不跟随全局主题。
+   图钉 / 完成按钮 / 选中对勾跟主色走：在深色面板上取 --accent-on-dark（提亮到够对比度），
+   换主题色时选点器也像同一个 App 的模块。
+   ========================================================================== */
+.lp {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom));
+  background: var(--scrim);
+  animation: fade-in var(--dur-medium) var(--ease-standard);
+}
+
+.lp-window {
+  width: min(440px, 100%);
+  height: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #12161E;
+  color: #F1F5F9;
+  box-shadow: var(--shadow-float);
+  animation: dialog-in var(--dur-long) var(--ease-emphasized);
+}
+
+/* —— 地图区：窗口上半部分 —— */
+.lp-map-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow: hidden;
+  background: #0B0E13;
+}
+.lp-map {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0B0E13;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lp-map .tile-map-tiles { position: absolute; inset: 0; }
+.lp-map .tile-map-tiles img {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  pointer-events: none;
+}
+
+/* 浮层单独一层盖在地图上（高德自己的图层在容器里，混在一起会被盖住） */
+.lp-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.lp-overlays > * { pointer-events: none; }
+.lp-overlays > button { pointer-events: auto; }
+
+.lp-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.84375rem;
+  color: #7C8798;
+}
+
+/* —— 中心图钉：钉在地图可视区正中，钉尖对准中心点 —— */
+.lp-pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -100%);
+  color: var(--accent-on-dark);
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5));
+}
+.lp-pin svg { display: block; }
+
+/* —— 设备位置蓝点 —— */
+.lp-device-dot {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: #2F80ED;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 0 0 6px rgba(47, 128, 237, 0.2), 0 2px 6px rgba(0, 0, 0, 0.4);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* —— 定位按钮（地图左下） —— */
+.lp-locate {
+  position: absolute;
+  left: 14px;
+  bottom: 16px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--glass-cam-border);
+  background: var(--glass-map-bg);
+  color: #E2E8F0;
+  z-index: 5;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+.lp-locate.is-busy { opacity: 0.55; }
+
+/* —— 版权（地图右下，法律要求） —— */
+.lp-attrib {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(6, 9, 14, 0.5);
+  font-size: 0.625rem;
+  color: rgba(226, 232, 240, 0.62);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* —— 顶栏：取消 / 标题 / 完成（窗口的表头，不悬浮在地图上） —— */
+.lp-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #12161E;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  z-index: 6;
+}
+.lp-title {
+  font-size: 0.96875rem;
+  font-weight: 600;
+  color: #F1F5F9;
+}
+.lp-cancel {
+  border: 0;
+  background: transparent;
+  color: #F1F5F9;
+  font-size: 1rem;
+  font-weight: 500;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.lp-done {
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent-on-dark);
+  color: #0B0F14;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  padding: 9px 20px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--accent-on-dark) 50%, transparent);
+}
+.lp-done:active { transform: translateY(1px); }
+/* 地图还没加载完时不让提交（这时没有真实中心点） */
+.lp-done[disabled] { opacity: 0.55; pointer-events: none; }
+
+/* —— 下半区：搜索 + 地点列表（窗口内，不贴屏幕底） —— */
+.lp-sheet {
+  flex: 0 0 auto;
+  max-height: 42%;
+  display: flex;
+  flex-direction: column;
+  background: #12161E;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 12px 14px 14px;
+  z-index: 7;
+}
+
+.lp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: #1C222C;
+  color: #8B95A5;
+}
+.lp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #F1F5F9;
+  font-size: 0.9375rem;
+  outline: none;
+}
+.lp-search input::placeholder { color: #6B7686; }
+.lp-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.lp-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lp-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 13px 2px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-item:last-child { border-bottom: 0; }
+.lp-item-main { flex: 1; min-width: 0; }
+.lp-item-name {
+  font-size: 0.96875rem;
+  font-weight: 600;
+  color: #F1F5F9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-item-sub {
+  margin-top: 3px;
+  font-size: 0.78125rem;
+  color: #7C8798;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-item-check {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--accent-on-dark);
+}
+.lp-empty {
+  padding: 18px 4px;
+  font-size: 0.84375rem;
+  line-height: 1.7;
+  color: #7C8798;
+}
+
+body.lp-open { overflow: hidden; }

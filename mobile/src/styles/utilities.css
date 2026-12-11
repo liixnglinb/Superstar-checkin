@@ -1,0 +1,117 @@
+/* ==========================================================================
+   工具层：布局防呆 / 按压反馈 / 样式隔离 / 等宽数字 / 骨架屏 / 响应式
+   —— 放在最后：这里的规则要么是兜底，要么是跨组件的统一行为。
+   ========================================================================== */
+
+/* 纵向 flex 容器里的卡片按内容自然高度展开，不许被压扁截断 */
+.settings-body > *,
+.tab-panel > *,
+.mine-container > *,
+.courses-container > * { flex-shrink: 0; }
+
+/* 没有提示内容时不要渲染成一条 2px 灰线 */
+#checkinNotice:empty,
+#pendingList:empty { display: none; }
+
+/* —— 全局按压反馈：按下立刻缩一点、松手回弹（比 :active 更跟手，重绘也不打断） ——
+   只动合成属性：transform / opacity；box-shadow 过渡每帧都要软件光栅化重绘。
+   没有自己更具体 transition 的按钮（.btn / .circle-btn / .nav-item 等）由这条统一接管。 */
+button,
+.set-line,
+.grow,
+.theme-row,
+.acct-row,
+.swatch,
+.seg-item,
+.course-card,
+.list-item,
+.check,
+.action-tile,
+.menu-item,
+.loc-entry {
+  transition:
+    transform 140ms var(--ease-standard),
+    opacity 140ms var(--ease-standard),
+    background-color 140ms var(--ease-standard);
+}
+.is-pressed { transform: scale(0.975); }
+.set-line.is-pressed,
+.grow.is-pressed,
+.theme-row.is-pressed,
+.acct-row.is-pressed,
+.menu-item.is-pressed,
+.course-card.is-pressed { background: var(--bg-surface-alt); }
+
+/* 重复卡片做样式隔离：局部刷新 / 滑动时不必重算整页样式 */
+.course-card,
+.list-item,
+.acct-row,
+.history-row { contain: layout style; }
+
+/* —— 等宽数字：统计、签到时间、手机号、经纬度、版本号这类数字密集的地方对齐 —— */
+.signin-stat b,
+.pending-count,
+.history-row .s,
+.acct-row .grow-s,
+.acc-info-phone,
+.kv > span:last-child,
+.scale-badge,
+.log { font-variant-numeric: tabular-nums; }
+
+/* —— 骨架屏：课程列表首次拉取 / 刷新时先占位，内容到了再换（Shimmer 只动 transform，不触发重绘） —— */
+.skeleton-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+.skeleton-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+.skeleton-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.skeleton-line { height: 10px; border-radius: 5px; }
+.skeleton-line.is-short { width: 58%; }
+.skeleton-ico,
+.skeleton-line {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-surface-alt);
+}
+.skeleton-ico::after,
+.skeleton-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 9%, transparent), transparent);
+  animation: skeleton-shimmer 1.4s var(--ease-standard) infinite;
+}
+@keyframes skeleton-shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* —— 小屏 / 折叠屏 —— */
+@media (max-height: 640px) {
+  .action-tile { min-height: 92px; padding: 14px; }
+  .status-card { padding: 14px 16px; }
+  .app-title { font-size: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

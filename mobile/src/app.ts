@@ -49,7 +49,7 @@ import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
 import { fetchSystemAccent } from './system-accent'
 import type { LocationPickerHandle } from './location-picker'
-import { bindMobileShellNavigation, hapticLight, type MainTab } from './ui-navigation'
+import { bindMobileShellNavigation, hapticLight, hapticSelection, hapticSuccess, hapticError, type MainTab } from './ui-navigation'
 import {
   startKeepAlive,
   isIgnoringBatteryOptimizations,
@@ -252,9 +252,45 @@ function hexToRgba(hex: string, alpha: number): string {
   return c ? `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})` : hex
 }
 
+/** 相对亮度（WCAG 2.x） */
+function relLuminance(hex: string): number {
+  const c = hexToRgb(hex)
+  if (!c) return 0
+  const lin = (v: number): number => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+/** 两个颜色的对比度（WCAG 2.x，1 ~ 21） */
+function contrastRatio(a: string, b: string): number {
+  const la = relLuminance(a)
+  const lb = relLuminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+/** 实心主色上的文字：白字对比度够（≥ 4.5）才用白，否则用深字 —— 浅青 / 鹅黄 / 淡粉这类高明度色上白字会糊掉 */
+function onAccentColor(hex: string): string {
+  return contrastRatio(hex, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#1F1F1F'
+}
+/** 表面上的文字 / 图标用色：对比度不够就朝 target 混（每步 4%），直到 ≥ 4.5 */
+function readableOn(hex: string, bg: string, target: string): string {
+  let out = hex
+  for (let i = 0; i <= 23; i++) {
+    out = mixHex(hex, target, i * 0.04)
+    if (contrastRatio(out, bg) >= 4.5) break
+  }
+  return out
+}
+
 /**
  * 主题色：写到 <html> 的行内 CSS 变量上（整屏立刻生效）；
- * 没选过就清掉行内值，回落到设计系统默认主色（浅色 #4F46E5 / 深色 #6366F1）。
+ * 没选过就清掉行内值，回落到 tokens.css / themes.css 里的默认主色。
+ *
+ * 派生的几个变量全部按相对亮度算（与 theme-init.js 同一套算法）：
+ *   --accent-ink          表面上的文字 / 图标（浅色下压暗、深色下提亮，保证能读）
+ *   --accent-on           实心 --accent 上的文字（高亮度配深字，低亮度配白字）
+ *   --accent-on-gradient  --accent-gradient 上的文字
+ *   --accent-on-dark      深色面板（地图选点器）上的主色
  */
 function applyAccent(): void {
   let root: HTMLElement | undefined
@@ -266,17 +302,31 @@ function applyAccent(): void {
   if (!root || !root.style) return
   // 「跟随系统」时用系统强调色（没缓存就回落设计系统默认主色）
   const custom = readAccentSystem() ? readSystemAccentValue() : readAccent()
-  const keys = ['--accent', '--accent-hover', '--accent-soft', '--accent-gradient']
+  const keys = [
+    '--accent',
+    '--accent-hover',
+    '--accent-soft',
+    '--accent-ink',
+    '--accent-on',
+    '--accent-on-gradient',
+    '--accent-on-dark',
+    '--accent-gradient',
+  ]
   if (!custom) {
     for (const k of keys) root.style.removeProperty(k)
     return
   }
   const base = readColorScheme() === 'soft' ? mixHex(custom, '#80868B', 0.3) : custom
   const dark = resolveTheme(readThemeMode()) === 'dark'
+  const gradEnd = mixHex(base, '#FFFFFF', 0.18)
   root.style.setProperty('--accent', base)
-  root.style.setProperty('--accent-hover', mixHex(base, '#000000', 0.12))
+  root.style.setProperty('--accent-hover', dark ? mixHex(base, '#FFFFFF', 0.14) : mixHex(base, '#000000', 0.12))
   root.style.setProperty('--accent-soft', hexToRgba(base, dark ? 0.22 : 0.13))
-  root.style.setProperty('--accent-gradient', `linear-gradient(135deg, ${base} 0%, ${mixHex(base, '#FFFFFF', 0.18)} 100%)`)
+  root.style.setProperty('--accent-ink', readableOn(base, dark ? '#131314' : '#FFFFFF', dark ? '#FFFFFF' : '#000000'))
+  root.style.setProperty('--accent-on', onAccentColor(base))
+  root.style.setProperty('--accent-on-gradient', onAccentColor(gradEnd))
+  root.style.setProperty('--accent-on-dark', readableOn(base, '#12161E', '#FFFFFF'))
+  root.style.setProperty('--accent-gradient', `linear-gradient(135deg, ${base} 0%, ${gradEnd} 100%)`)
 }
 
 // —— 主题（与 theme-init.js 共用 localStorage 键 voyra-theme） ——
@@ -695,12 +745,14 @@ function fmtTime(ts: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
 }
 
-function toast(msg: string): void {
+/** 轻提示（底栏上方）。tone = 'error' 时顺带一次错误触感 */
+function toast(msg: string, tone: 'info' | 'error' = 'info'): void {
   ensureRuntimeLayers()
   const el = byId('toast')
   if (!el) return
   el.textContent = msg
   el.hidden = false
+  if (tone === 'error') hapticError()
   setTimeout(() => {
     el.hidden = true
   }, 2600)
@@ -724,9 +776,12 @@ function bindKeyboardInset(): void {
 }
 
 /**
- * 滚动期间给 <html> 挂 is-scrolling：底栏的 backdrop-filter（磨砂）在滚动时关掉，
- * 停手 160ms 后恢复，静止观感不变。磨砂每滚一帧都要重采样底栏背后的内容，
- * 实测课程页滚动帧时间平均 32.8ms → 24.3ms（见 styles.css 的 html.is-scrolling）。
+ * 滚动期间给 <html> 挂 is-scrolling：底栏 / 顶栏 / 设置页顶栏的 backdrop-filter（磨砂）在滚动时关掉，
+ * 停手 160ms 后恢复，静止观感不变。磨砂每滚一帧都要重采样栏背后的内容，
+ * 实测课程页滚动帧时间平均 32.8ms → 24.3ms（见 styles/glass.css 的 html.is-scrolling）。
+ *
+ * 用捕获阶段的 document 监听：scroll 不冒泡，但捕获阶段能接到所有滚动容器
+ * （#appMain、各设置子页的 .settings-body、弹层里的长列表），不用逐个挂。
  */
 let scrollIdleTimer: number | null = null
 function bindScrollBlurSuspension(): void {
@@ -738,9 +793,7 @@ function bindScrollBlurSuspension(): void {
       scrollIdleTimer = null
     }, 160)
   }
-  // 主滚动容器是 #appMain；再挂一个 window 兜底（个别页面滚的是文档本身）
-  byId('appMain')?.addEventListener('scroll', onScroll, { passive: true })
-  window.addEventListener('scroll', onScroll, { passive: true })
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true })
 }
 
 function esc(s: string): string {
@@ -965,7 +1018,9 @@ function renderStatus(): void {
 
   if (dot) dot.className = `status-dot ${tone === 'ok' ? 'is-pulse' : tone === 'warn' ? 'is-warn' : 'is-bad'}`
   if (text) text.textContent = pillText
-  if (card) card.className = `status-card ${tone === 'ok' ? 'is-ok' : tone === 'warn' ? 'is-warn' : 'is-bad'}`
+  // 「守护中」且没有待处理签到（tone === 'ok' 只在这个分支出现）：状态卡收紧成一条轻 Banner，
+  // 把拇指区让给「位置签到 / 扫码签到」和最近签到
+  if (card) card.className = `status-card ${tone === 'ok' ? 'is-ok is-compact' : tone === 'warn' ? 'is-warn' : 'is-bad'}`
   if (icon) icon.innerHTML = iconSvg
   if (title) title.textContent = head
   if (desc) desc.textContent = body
@@ -1058,6 +1113,71 @@ function activityHtml(): string {
   return history.map((r: any) => historyRowHtml(r, collapse)).join('')
 }
 
+/**
+ * 上一次渲染时最新一条签到记录（时间戳 + 结果）。
+ * 后台自动签到出新结果时给一次触感反馈：成功 = 成功通知，失败 = 错误通知。
+ * 首次渲染只记基线，不震。
+ */
+let lastHistoryTop: { at: number; ok: boolean } | null = null
+function noteHistoryForHaptics(): void {
+  const top = data.getHistory()[0]
+  const cur = top && top.timestamp ? { at: Number(top.timestamp), ok: !!top.success } : null
+  if (cur && lastHistoryTop && cur.at !== lastHistoryTop.at) {
+    if (cur.ok) hapticSuccess()
+    else hapticError()
+  }
+  lastHistoryTop = cur
+}
+
+/**
+ * 课程列表正在拉取（手动刷新 / 刚登录完的后台首拉）：列表还是空的时候先放骨架屏，内容到了再换。
+ * 已经有课程（本地缓存）时照常显示列表，不拿骨架把内容盖掉。
+ */
+let coursesRefreshing = false
+let coursesRefreshTimer = 0
+function beginCoursesRefresh(): void {
+  coursesRefreshing = true
+  window.clearTimeout(coursesRefreshTimer)
+  // 兜底：引擎那边 20 秒超时，这里 25 秒后无论如何都收掉骨架
+  coursesRefreshTimer = window.setTimeout(() => {
+    coursesRefreshing = false
+    render()
+  }, 25000)
+}
+function endCoursesRefresh(): void {
+  if (!coursesRefreshing) return
+  coursesRefreshing = false
+  window.clearTimeout(coursesRefreshTimer)
+}
+/** 课程到了、或登录后的 IM 握手已经出结果（说明后台拉课程那一段跑完了）就收掉骨架 */
+function endCoursesRefreshIfSettled(): void {
+  if (!coursesRefreshing) return
+  const im: any[] = engine.getStatus().imAccounts || []
+  const settled = data.getCourses().length > 0 || (im.length > 0 && im.every((a: any) => a.state !== 'connecting'))
+  if (settled) endCoursesRefresh()
+}
+/** 冷启动时引擎的「拉取课程列表」这一步还没跑完（没有本地缓存可显示） */
+function coursesBootFetching(): boolean {
+  if (demoVariant) return false
+  try {
+    const step = engine.getBootProgress().steps.find((s) => s.id === 'courses')
+    return !!step && (step.state === 'pending' || step.state === 'active')
+  } catch {
+    return false
+  }
+}
+function skeletonCardsHtml(n: number): string {
+  return Array.from({ length: n })
+    .map(
+      () => `
+    <div class="skeleton-card" aria-hidden="true">
+      <span class="skeleton-ico"></span>
+      <span class="skeleton-lines"><i class="skeleton-line"></i><i class="skeleton-line is-short"></i></span>
+    </div>`,
+    )
+    .join('')
+}
+
 /** 待处理签到（二维码 / 等选位置的位置签到）；演示引擎没有这个接口时返回空 */
 function pendingList(): any[] {
   const getter = (data as any).getPendingActivities || (engine as any).getPendingActivities
@@ -1094,8 +1214,9 @@ function pendingHtml(): string {
     </div>`
     })
     .join('')
+  // 标题带呼吸徽标 + 数量角标，卡片本身加主色描边：有签到时一眼锁定，不和普通卡片混成一排
   return `
-  <div class="group-title">待处理签到（${list.length}）</div>
+  <div class="group-title"><span class="pending-dot" aria-hidden="true"></span>待处理签到<span class="pending-count">${list.length}</span></div>
   <div class="group">${rows}</div>`
 }
 
@@ -1113,7 +1234,7 @@ async function pickLocationForPending(aid: string): Promise<void> {
       activePicker = null
       const sign = (data as any).signPendingLocation || (engine as any).signPendingLocation
       if (typeof sign !== 'function') {
-        toast('当前版本不支持在软件里选位置签到')
+        toast('当前版本不支持在软件里选位置签到', 'error')
         return
       }
       toast('正在签到…')
@@ -1125,11 +1246,13 @@ async function pickLocationForPending(aid: string): Promise<void> {
         })
         .then((results: any[]) => {
           const ok = (results || []).filter((x: any) => x.success).length
-          toast(ok ? `签到成功（${ok} 个账号），位置已存为该课预设` : '签到未成功，详情见设置 → 诊断')
+          // 成功震成功通知；失败由下面 error 语气的提示带一次错误通知
+          if (ok) hapticSuccess()
+          toast(ok ? `签到成功（${ok} 个账号），位置已存为该课预设` : '签到未成功，详情见设置 → 诊断', ok ? 'info' : 'error')
           render()
         })
         .catch((e: any) => {
-          toast(`签到失败：${e?.message || e}`)
+          toast(`签到失败：${e?.message || e}`, 'error')
           render()
         })
     },
@@ -1219,6 +1342,9 @@ async function openScan(): Promise<void> {
     },
     onConfirm: async (token: string, usernames: string[]) => {
       const results = await engine.confirmQrSign(token, usernames)
+      // 签到结果出来就震一下：全成功 = 成功通知，有失败 = 错误通知
+      if (results.length > 0 && results.every((r: any) => r.success)) hapticSuccess()
+      else hapticError()
       const cfgAccounts: any[] = data.getConfig()?.accounts || []
       const courses: any[] = data.getCourses() || []
       // 成功卡片要能一眼看出「哪个账号（名字 + 手机号 + 头像）、哪门课、在哪签的」
@@ -1278,6 +1404,10 @@ function allCoursesHtml(): string {
   const watch = new Set(cfg?.watchCourses || [])
   if (st.accounts === 0) {
     return `<div class="card"><div class="empty">${ICON_EMPTY_COURSES}<div class="t">还没有账号</div><div class="s">添加学习通账号后自动同步课程</div><button class="btn btn-solid btn-block js-goto" data-goto="settings">去添加账号</button></div></div>`
+  }
+  // 首次拉取 / 刷新中且手里还没有课程：先放骨架屏，内容到了再换（不空白、不突然弹出）
+  if (courses.length === 0 && !st.lastScanError && (coursesRefreshing || coursesBootFetching())) {
+    return skeletonCardsHtml(4)
   }
   if (courses.length === 0 && st.lastScanError) {
     return `<div class="card"><div class="empty">${ICON_EMPTY_OFFLINE}<div class="t">课程加载失败</div><div class="s">${esc(st.lastScanError)}</div><button class="btn btn-solid btn-block" id="btn-refresh-courses">重试</button></div></div>`
@@ -1626,7 +1756,7 @@ async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: s
       '重试下载',
       false,
     )
-    toast(`应用内下载失败（${why}），已改用浏览器下载`)
+    toast(`应用内下载失败（${why}），已改用浏览器下载`, 'error')
     void openExternal(url)
   } finally {
     updateDownloading = false
@@ -1832,7 +1962,7 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
     if (manual) toast('已是最新版本')
   } else {
     updateStatusText = `检查失败：${r.message || '未知错误'}`
-    if (manual) toast(`检查更新失败：${r.message || '未知错误'}`)
+    if (manual) toast(`检查更新失败：${r.message || '未知错误'}`, 'error')
   }
   if (settingsOpen) {
     renderSettingsPage()
@@ -2055,12 +2185,28 @@ function setSwitch(btn: HTMLElement, on: boolean): void {
 /**
  * 整页滑入 / 滑出：只有动画期间才开 will-change。
  * 5 个隐藏的设置页常驻 will-change: transform 会一直占着 WebView 的 GPU 纹理内存。
+ * 同时同步「被盖住的下层页面」：挂 .is-under（左移 16% + 遮罩），上层页面左缘带阴影，
+ * 推入时有纵深感，底下的页面不再完全静止。
  */
+function syncUnderPages(): void {
+  const zOf = (p: HTMLElement): number => {
+    try {
+      return parseInt(window.getComputedStyle(p).zIndex, 10) || 0
+    } catch {
+      return 0
+    }
+  }
+  const open = Array.from(document.querySelectorAll<HTMLElement>('.settings-page'))
+    .filter((p) => p.classList.contains('is-open'))
+    .sort((a, b) => zOf(a) - zOf(b))
+  open.forEach((p, i) => p.classList.toggle('is-under', i < open.length - 1))
+}
 function slidePage(page: HTMLElement | null, open: boolean): void {
   if (!page) return
   page.classList.add('is-sliding')
   page.classList.toggle('is-open', open)
   page.setAttribute('aria-hidden', open ? 'false' : 'true')
+  syncUnderPages()
   window.clearTimeout((page as any).__slideTimer)
   ;(page as any).__slideTimer = window.setTimeout(() => page.classList.remove('is-sliding'), 420)
 }
@@ -2449,7 +2595,7 @@ function bindSwatches(body: HTMLElement): void {
         const hex = b.getAttribute('data-accent-owned') || ''
         if (!hex) return
         accentLongPressed = true
-        hapticLight()
+        hapticError()
         openAccentMenu(hex, b)
       }, 480)
     })
@@ -2779,7 +2925,7 @@ function bindTheme(): void {
   const applyCustom = (hex: string): void => {
     const v = String(hex || '').trim().toUpperCase()
     if (!/^#[0-9A-F]{6}$/.test(v)) {
-      toast('颜色格式不对，请填 #RRGGBB')
+      toast('颜色格式不对，请填 #RRGGBB', 'error')
       return
     }
     // 自定义色要落进色板：编辑就地替换（换成已有的色就删掉被替换的那个），新增追加
@@ -3339,11 +3485,64 @@ function sheetHtml(s: SheetState): string {
   </div>`
 }
 
+/**
+ * 底部弹层的下滑关闭：按住把手 / 标题栏往下拖，拖过 96px 或甩得够快（> 0.6 px/ms，且至少拖出 24px）就关掉，否则回弹。
+ * 只从把手与标题栏起拖，列表自身的滚动不受影响。
+ */
+function bindSheetDrag(sheet: HTMLElement, backdrop: HTMLElement | null): void {
+  let startY = 0
+  let startAt = 0
+  let dy = 0
+  let dragging = false
+  const onStart = (ev: TouchEvent): void => {
+    if (ev.touches.length !== 1) return
+    const t = ev.target as HTMLElement | null
+    if (!t?.closest?.('.sheet-handle, .sheet-title')) return
+    startY = ev.touches[0].clientY
+    startAt = Date.now()
+    dy = 0
+    dragging = true
+    sheet.classList.add('is-dragging')
+  }
+  const onMove = (ev: TouchEvent): void => {
+    if (!dragging) return
+    dy = Math.max(0, ev.touches[0].clientY - startY)
+    sheet.style.transform = `translate(-50%, ${dy}px)`
+    if (ev.cancelable) ev.preventDefault()
+  }
+  const onEnd = (): void => {
+    if (!dragging) return
+    dragging = false
+    sheet.classList.remove('is-dragging')
+    const velocity = dy / Math.max(1, Date.now() - startAt)
+    // 拖过 96px 直接关；甩得够快（> 0.6 px/ms）也要先拖出 24px —— 不然手指在把手上轻轻一碰就关了
+    if (dy > 96 || (dy > 24 && velocity > 0.6)) {
+      // 从手指离开的位置继续滑到底（行内 transform 接管，别先跳回原位再滑）
+      sheet.classList.add('is-closing')
+      backdrop?.classList.add('is-closing')
+      sheet.style.transition = 'transform 200ms cubic-bezier(0.05, 0.7, 0.1, 1)'
+      sheet.style.transform = 'translate(-50%, 100%)'
+      window.setTimeout(() => {
+        // 这 200ms 里弹层可能被重绘 / 重新打开过：节点不在了就不再动状态
+        if (sheet.isConnected) closeSheet()
+      }, 200)
+    } else {
+      sheet.style.transform = ''
+    }
+  }
+  sheet.addEventListener('touchstart', onStart, { passive: true })
+  sheet.addEventListener('touchmove', onMove, { passive: false })
+  sheet.addEventListener('touchend', onEnd)
+  sheet.addEventListener('touchcancel', onEnd)
+}
+
 /** 弹层内控件绑定：弹层内容被整段替换时旧监听随旧节点一起消失，不会重复绑定 */
 function bindSheet(): void {
   const root = byId('sheet-layer')
   if (!root) return
   closePicker()
+  const sheetEl = root.querySelector<HTMLElement>('.sheet')
+  if (sheetEl) bindSheetDrag(sheetEl, root.querySelector<HTMLElement>('.sheet-backdrop'))
   // 位置预设：打开全屏选点器（课程预设编辑 / 常用位置表单），完成后写回经纬度与地址
   const PICK_FIELDS = {
     preset: { lat: 'preset-lat', lon: 'preset-lon', addr: 'preset-addr', coords: 'preset-coords' },
@@ -3441,7 +3640,7 @@ function bindSheet(): void {
         await navigator.clipboard.writeText(text)
         toast('坐标已复制')
       } catch {
-        toast('复制失败：请长按坐标手动复制')
+        toast('复制失败：请长按坐标手动复制', 'error')
       }
     }),
   )
@@ -3473,7 +3672,7 @@ function bindSheet(): void {
       confirmLabel: '删除',
       onConfirm: () => {
         if (engine.removeCourseLocation(id)) toast('预设位置已删除')
-        else toast('删除失败')
+        else toast('删除失败', 'error')
         closeSheet()
         render()
       },
@@ -3496,7 +3695,7 @@ function bindSheet(): void {
   $('#btn-preset-gps')?.addEventListener('click', async () => {
     const pos = await engine.getDevicePosition()
     if (!pos) {
-      toast('定位失败：请检查定位权限')
+      toast('定位失败：请检查定位权限', 'error')
       return
     }
     // 本机 GPS 是 WGS-84，存的位置统一用高德口径（GCJ-02），和教师端坐标一致
@@ -3517,12 +3716,12 @@ function bindSheet(): void {
         err.textContent = '请填写正确的经纬度'
         err.hidden = false
       } else {
-        toast('请填写正确的经纬度')
+        toast('请填写正确的经纬度', 'error')
       }
       return
     }
     const r = engine.setCourseLocation(presetEdit.courseId, { lat, lon, address })
-    toast(r.message)
+    toast(r.message, r.ok ? 'info' : 'error')
     if (r.ok) {
       closeSheet()
       render()
@@ -3541,7 +3740,7 @@ function bindSheet(): void {
   const accBtn = $('#btn-add-acc') as HTMLButtonElement | null
   const showAccErr = (msg: string): void => {
     if (!accErr) {
-      toast(msg)
+      toast(msg, 'error')
       return
     }
     accErr.textContent = msg
@@ -3562,6 +3761,8 @@ function bindSheet(): void {
     try {
       const name = await engine.addAccount(u, p)
       closeSheet()
+      // 登录完成后引擎在后台拉课程：列表还是空的时候先放骨架屏
+      beginCoursesRefresh()
       toast(`已添加：${name}`)
     } catch (e: any) {
       // 引擎抛的错本身可能已带「登录失败：」前缀，去掉避免「登录失败：登录失败：…」
@@ -3604,7 +3805,7 @@ function bindSheet(): void {
   $('#btn-loc-gps')?.addEventListener('click', async () => {
     const pos = await engine.getDevicePosition()
     if (!pos) {
-      toast('定位失败：请检查定位权限')
+      toast('定位失败：请检查定位权限', 'error')
       return
     }
     // 本机 GPS 是 WGS-84，存的位置统一用高德口径（GCJ-02），和教师端坐标一致
@@ -3625,7 +3826,7 @@ function bindSheet(): void {
         err.textContent = msg
         err.hidden = false
       } else {
-        toast(msg)
+        toast(msg, 'error')
       }
     }
     if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
@@ -3713,7 +3914,7 @@ function bindSheet(): void {
       }
       throw new Error('clipboard unavailable')
     } catch {
-      toast('复制失败：请长按记录手动复制')
+      toast('复制失败：请长按记录手动复制', 'error')
     }
   })
 }
@@ -3810,6 +4011,8 @@ function render(): void {
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return
   ensureRuntimeLayers()
   renderStatus()
+  noteHistoryForHaptics()
+  endCoursesRefreshIfSettled()
   const m = main()
   const booting = !!fatalError || !engine.getStatus().booted
   if (m) m.classList.toggle('is-booting', booting)
@@ -3875,11 +4078,15 @@ function bindPanels(): void {
   })
   q('#btn-refresh-courses').forEach((b) => {
     b.addEventListener('click', async () => {
+      beginCoursesRefresh()
+      render()
       try {
         await engine.refreshCourses()
         toast('课程已刷新')
       } catch (e: any) {
-        toast(`刷新失败：${e.message}`)
+        toast(`刷新失败：${e.message}`, 'error')
+      } finally {
+        endCoursesRefresh()
       }
       render()
     })
@@ -3967,7 +4174,7 @@ function bindPanels(): void {
       try {
         await engine.reconnectIm()
       } catch (e: any) {
-        toast(`重连失败：${e.message}`)
+        toast(`重连失败：${e.message}`, 'error')
       }
       render()
       if (settingsOpen) {
@@ -4038,7 +4245,7 @@ function bindPanels(): void {
         }
         toast('已选中诊断原文，长按复制')
       } else {
-        toast('复制失败：请展开“查看诊断原文”手动复制')
+        toast('复制失败：请展开“查看诊断原文”手动复制', 'error')
       }
     }
     }),
@@ -4054,7 +4261,7 @@ let pressedEl: HTMLElement | null = null
 let pressStart: { x: number; y: number } | null = null
 function bindPressFeedback(): void {
   const selector =
-    'button, .set-line, .grow, .theme-row, .acct-row, .acct-chip, .swatch, .seg-item, .course-card, .list-item, .check, .action-tile, .menu-item, .loc-entry'
+    'button, .set-line, .grow, .theme-row, .acct-row, .swatch, .seg-item, .course-card, .list-item, .check, .action-tile, .menu-item, .loc-entry'
   const clear = (): void => {
     if (!pressedEl) return
     pressedEl.classList.remove('is-pressed')
@@ -4129,10 +4336,10 @@ function bindShell(): void {
     hapticLight()
     closeTheme()
   })
-  // 开关切换的轻触反馈（事件委托：设置页整页重绘后不用重新绑定）
+  // 开关拨动的触感反馈（事件委托：设置页整页重绘后不用重新绑定）
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement | null
-    if (t?.closest?.('.switch')) hapticLight()
+    if (t?.closest?.('.switch')) hapticSelection()
   })
   // 左右滑动手势切换主界面 Tab（与垂直滚动互不干扰）
   const mainEl = main()

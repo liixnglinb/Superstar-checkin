@@ -1,0 +1,73 @@
+/* ==========================================================================
+   我的页 / 账号行 / 签到记录行 / 账号信息
+   ========================================================================== */
+.mine-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mine-cta { margin-top: 4px; }
+
+/* 头像：双层结构——图片层在上，首字母色块在下。图片加载失败时下层自然露出（不会留空白块） */
+.mine-avatar {
+  position: relative;
+  overflow: hidden;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-gradient);
+  color: var(--accent-on-gradient);
+  font-size: 1.625rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-card);
+}
+.mine-avatar .avatar-photo {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+/* 账号行：头像 + 姓名 / 手机号 + 在线状态色点；点开看账号信息 */
+.acct-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.acct-row:last-child { border-bottom: 0; }
+.acct-row .mine-avatar { width: 40px; height: 40px; font-size: 1rem; }
+.acct-row.is-tappable { cursor: pointer; }
+.acct-row.is-tappable:active { background: var(--bg-surface-alt); }
+.acct-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--text-muted); }
+.acct-dot.is-online { background: var(--emerald); }
+.acct-dot.is-connecting { background: var(--amber); }
+
+/* 签到记录行：头像 + 课程 + 结果 + 姓名 + 手机号 */
+.history-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.history-row .mine-avatar { width: 40px; height: 40px; font-size: 1rem; flex: none; }
+.history-main { flex: 1; min-width: 0; }
+.history-main .t,
+.history-main .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 账号信息弹层 */
+.acc-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 14px;
+}
+.acc-info-avatar { width: 72px; height: 72px; font-size: 1.75rem; }
+.acc-info-name { font-size: 1.125rem; font-weight: 600; }
+.acc-info-phone { font-size: 0.84375rem; color: var(--text-secondary); }

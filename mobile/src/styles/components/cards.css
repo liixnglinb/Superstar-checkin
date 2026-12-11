@@ -1,0 +1,610 @@
+/* ==========================================================================
+   卡片与列表：状态卡 / 双入口 / 分区标题 / 列表 / 通用卡片 / 提示条 / 启动层 / 课程 / 统计
+   ========================================================================== */
+
+/* —— 主状态卡：无边框 Tonal + 主色光晕 ——
+   光晕、图标底色、脉冲环全部由 --accent 派生：换主题色时状态卡跟着变，不再写死蓝紫 */
+.status-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 92% 15%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 52%),
+    radial-gradient(circle at 10% 88%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 48%),
+    var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), background-color 240ms ease;
+}
+[data-theme="dark"] .status-card {
+  background:
+    radial-gradient(circle at 92% 15%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 52%),
+    radial-gradient(circle at 10% 88%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 48%),
+    var(--bg-surface);
+}
+.status-card.is-warn { background: var(--amber-soft); }
+.status-card.is-bad { background: var(--danger-soft); }
+/* 「守护中」且没有待处理签到：收紧成一条轻 Banner，把拇指区让给两个签到入口（类名由 app.ts 的 renderStatus 写） */
+.status-card.is-compact { padding: 12px 16px; gap: 10px; }
+.status-card.is-compact .status-icon { width: 36px; height: 36px; border-radius: 12px; }
+.status-card.is-compact .status-icon svg { width: 18px; height: 18px; }
+.status-card.is-compact .status-desc { margin-top: 0; -webkit-line-clamp: 1; }
+
+.status-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.status-icon {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+  color: var(--accent-ink);
+}
+.status-card.is-warn .status-icon { background: rgba(245, 158, 11, 0.22); color: var(--amber); }
+.status-card.is-bad .status-icon { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+.status-icon svg { width: 22px; height: 22px; }
+/*
+ * 「守护中」光环：伪元素上的 transform + opacity（合成器动画）。
+ * 以前是直接动画 box-shadow —— 每帧都要重画阴影并触发样式重算，
+ * 实测（模拟器 15 秒空闲）主线程任务 1280ms，其中约 1250ms 是它一个人烧的；
+ * 换成合成器动画后同一段空闲降到 31ms。视觉上仍是「一圈淡出的光晕」。
+ */
+.status-card.is-ok .status-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+  pointer-events: none;
+  animation: gemini-halo 2.8s ease-in-out infinite;
+}
+@keyframes gemini-halo {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.16); opacity: 0; }
+}
+
+.status-texts { min-width: 0; flex: 1; }
+.status-title {
+  margin: 0;
+  font-size: 1.03125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+.status-desc {
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.status-action {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-high);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: transform var(--dur-short) var(--ease-standard), background-color var(--dur-short) var(--ease-standard);
+}
+.status-action:active { transform: scale(0.96); }
+
+/* —— 两个主入口（位置签到 / 扫码签到） —— */
+.action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.action-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 108px;
+  padding: 18px 16px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+}
+.action-tile:active { transform: scale(0.955); }
+.action-tile.action-primary {
+  background: var(--accent-gradient);
+  color: var(--accent-on-gradient);
+  box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--accent) 48%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+.action-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
+.action-primary .action-icon {
+  background: color-mix(in srgb, var(--accent-on-gradient) 20%, transparent);
+  color: var(--accent-on-gradient);
+}
+.action-icon svg { width: 22px; height: 22px; }
+.action-title { font-size: 1rem; font-weight: 600; line-height: 1.3; }
+.action-sub { font-size: 0.78125rem; opacity: 0.72; }
+
+/* —— 分区标题 / 列表 —— */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 4px 0;
+}
+.section-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.text-btn {
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  margin: -4px -8px;
+  border-radius: var(--radius-pill);
+  color: var(--accent-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.text-btn:active { background: var(--accent-soft); }
+.section-actions .text-btn {
+  margin: 0;
+  padding: 5px 12px;
+  font-size: 0.78125rem;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.section-actions .text-btn:active { transform: scale(0.93); }
+
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 0;
+  border-radius: 24px;
+  overflow: hidden;
+}
+.activity-list:empty { display: none; }
+
+.list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.list-item:last-child { border-bottom: 0; }
+.list-item .t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.90625rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.list-item .s {
+  font-size: 0.78125rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  font-size: 0.71875rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.pill-ok { background: var(--emerald-soft); color: var(--emerald); }
+.pill-bad { background: var(--danger-soft); color: var(--danger); }
+.pill-warn { background: var(--amber-soft); color: var(--amber); }
+.pill-plain { background: var(--bg-surface-alt); color: var(--text-secondary); }
+
+.empty-state {
+  padding: 18px 16px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.empty-state p { margin: 0; }
+
+/* —— 通用卡片 / 分组 —— */
+.card {
+  background: var(--bg-surface);
+  border: 0;
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.card > h3 {
+  margin: 0 0 10px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.group-title {
+  margin: 6px 4px 0;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.group {
+  background: var(--bg-surface);
+  border: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.grow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  text-align: left;
+}
+.grow:last-child { border-bottom: 0; }
+button.grow:active { background: var(--bg-surface-alt); }
+.grow-main { flex: 1; min-width: 0; }
+.grow-t { font-size: 0.9375rem; font-weight: 500; line-height: 1.4; }
+.grow-s { font-size: 0.78125rem; color: var(--text-secondary); line-height: 1.45; }
+.chev { width: 18px; height: 18px; color: var(--text-muted); flex-shrink: 0; }
+.chev svg { width: 100%; height: 100%; display: block; }
+
+.row { display: flex; align-items: center; gap: 12px; }
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  font-size: 0.84375rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.kv:last-child { border-bottom: 0; }
+.kv > span:first-child { color: var(--text-secondary); flex-shrink: 0; }
+.kv > span:last-child { text-align: right; word-break: break-all; }
+.note {
+  margin: 0;
+  font-size: 0.78125rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.subpanel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.page-foot { margin-top: 4px; }
+
+/* —— 提示条 —— */
+.warn-box, .danger-box, .note-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.warn-box { background: var(--amber-soft); color: #92400E; }
+[data-theme="dark"] .warn-box { color: #FCD34D; }
+.danger-box { background: var(--danger-soft); color: var(--danger); }
+.note-card { background: var(--bg-surface-alt); color: var(--text-secondary); }
+
+.safe-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--amber-soft);
+  color: #92400E;
+  font-size: 0.8125rem;
+  text-align: left;
+}
+[data-theme="dark"] .safe-strip { color: #FCD34D; }
+.safe-link { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.safe-link svg { width: 14px; height: 14px; }
+
+/* —— 启动层 / 空状态 —— */
+.boot-layer { display: none; flex-direction: column; gap: 12px; }
+.app-main.is-booting > .tab-panel { display: none !important; }
+.app-main.is-booting > .boot-layer { display: flex; }
+
+.boot-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 0.875rem;
+}
+.boot-step .d { font-size: 0.78125rem; color: var(--text-muted); }
+.boot-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--bg-surface-alt);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.boot-step.active .boot-ico {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  animation: dot-pulse 1.2s var(--ease-standard) infinite;
+}
+.boot-step.done .boot-ico { background: var(--emerald-soft); color: var(--emerald); }
+.boot-step.error .boot-ico { background: var(--danger-soft); color: var(--danger); }
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 16px 20px;
+  text-align: center;
+}
+.empty svg { width: 56px; height: 56px; color: var(--text-muted); opacity: 0.7; margin-bottom: 4px; }
+.empty .t { font-size: 0.9375rem; font-weight: 600; }
+.empty .s { font-size: 0.8125rem; color: var(--text-secondary); max-width: 260px; }
+.empty .btn { margin-top: 12px; }
+
+/* —— 课程 —— */
+/* 课程卡片之间必须留间距：以前没有这条规则，卡片直接贴在一起（圆角 + 阴影叠起来像互相压住） */
+.courses-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.course-card {
+  background: var(--bg-surface);
+  border: 0;
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+}
+.course-head { display: flex; align-items: center; gap: 12px; }
+
+/* 课程封面：双层结构——图片层在上，书本图标在下。
+   图片加载失败时 background-image 不渲染，下层自然露出（不会留空白块）。 */
+.course-ico {
+  position: relative;
+  overflow: hidden;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--course-c, var(--accent)) 14%, transparent);
+  color: var(--course-c, var(--accent));
+  flex-shrink: 0;
+  background-size: cover;
+  background-position: center;
+}
+.course-ico.is-cover { background-color: var(--bg-surface-alt); }
+.course-ico svg { width: 22px; height: 22px; }
+.course-ico .cover-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.course-ico .cover-img {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+.course-body { flex: 1; min-width: 0; }
+.course-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.course-sub {
+  margin-top: 2px;
+  font-size: 0.78125rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.course-head input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.course-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.78125rem;
+  color: var(--text-secondary);
+}
+.course-foot .loc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* —— 地图选点入口 / 常用位置 —— */
+.loc-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+  text-align: left;
+}
+.loc-entry:active { transform: scale(0.98); }
+.loc-entry-pin {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
+.loc-entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.loc-entry-t { font-size: 0.90625rem; font-weight: 600; }
+.loc-entry-s { font-size: 0.78125rem; color: var(--text-secondary); }
+.loc-entry-chev { width: 18px; height: 18px; color: var(--text-muted); }
+.loc-entry-chev svg { width: 100%; height: 100%; display: block; }
+
+.map-manual { margin-top: 10px; }
+.map-manual > summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  padding: 6px 0;
+}
+
+/* 常用位置行的小图钉 */
+.loc-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.loc-ico svg { width: 16px; height: 16px; }
+
+/* 常用位置表单里内嵌的地图容器（不点开新页面） */
+.loc-map-embed {
+  width: 100%;
+  height: 320px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-surface-alt);
+}
+
+/* —— 日志 / 诊断 —— */
+.log {
+  max-height: 260px;
+  overflow-y: auto;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.log b { color: var(--text-muted); font-weight: 500; margin-right: 6px; }
+details > summary { cursor: pointer; }
+
+/* —— 签到页：今日统计 —— */
+.signin-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.signin-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: var(--bg-surface);
+}
+.signin-stat b { font-size: 1.25rem; font-weight: 600; color: var(--text-primary); }
+.signin-stat span { font-size: 0.8125rem; color: var(--text-secondary); }
+
+/* —— 待处理签到：有签到时必须一眼锁定（呼吸徽标 + 主色描边），不跟普通卡片混成一排 —— */
+#pendingList .group-title { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); }
+.pending-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: pending-breathe 1.6s var(--ease-standard) infinite;
+}
+@keyframes pending-breathe {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.45); opacity: 0.4; }
+}
+.pending-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 0.71875rem;
+  font-weight: 700;
+}
+#pendingList .group {
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.pending-row { gap: 12px; align-items: center; }
+.pending-row .btn { flex-shrink: 0; }

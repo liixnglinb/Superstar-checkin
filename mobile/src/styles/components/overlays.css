@@ -1,0 +1,255 @@
+/* ==========================================================================
+   浮层：底部弹层（Bottom Sheet）/ 居中对话框 / 悬浮下拉 / Toast
+   —— 职责分离：
+      选择 / 输入 / 详情类面板（账号信息、常用位置、签到记录、课程详情）用 .sheet：
+      贴底升起 + 顶部拖拽把手 + 下滑关闭，符合单手握持的拇指热区。
+      破坏性 / 强确认操作（删账号、删位置、更新、重置主题色）与「添加账号」用 .dialog / .modal-card：
+      仍在屏幕正中，不能靠顺手一划就关掉。
+   ========================================================================== */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: var(--scrim);
+  animation: fade-in var(--dur-medium) var(--ease-standard);
+}
+.sheet-backdrop.is-closing {
+  animation: none;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-standard);
+}
+
+.sheet {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 2001;
+  width: min(720px, 100%);
+  max-height: calc(100dvh - 48px - var(--safe-top));
+  /* 键盘弹起时（不 resize WebView 的 ROM）整层跟着上移 */
+  margin-bottom: var(--kb-inset, 0px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 0 calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  border: 1px solid var(--glass-border);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-shadow);
+  animation: sheet-up 300ms cubic-bezier(0.05, 0.7, 0.1, 1);
+  /* 拖拽松手后没到阈值：transform 回弹（拖拽中 / 关闭中由各自的类名接管） */
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+.sheet::-webkit-scrollbar { display: none; }
+@keyframes sheet-up {
+  from { transform: translate(-50%, 100%); }
+  to { transform: translate(-50%, 0); }
+}
+/* 拖拽中 / 关闭中：关掉入场动画，改由手指或关闭过渡接管 transform（见 app.ts 的 bindSheetDrag） */
+.sheet.is-dragging { animation: none; transition: none; }
+.sheet.is-closing { animation: none; }
+
+/* 拖拽把手：看得见、够得着（热区比 4px 的视觉条大一圈） */
+.sheet-handle {
+  position: relative;
+  width: 32px;
+  height: 4px;
+  margin: 10px auto 2px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  touch-action: none;
+}
+.sheet-handle::before {
+  content: '';
+  position: absolute;
+  inset: -12px -48px;
+}
+
+.sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 4px;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  touch-action: none;
+}
+
+.sheet-close {
+  margin-left: auto;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  transition: transform var(--dur-short) var(--ease-standard);
+}
+.sheet-close:active { transform: scale(0.92); }
+.sheet-close svg { width: 18px; height: 18px; }
+
+.sheet-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+/* —— 居中对话框（添加账号 / 确认 / 更新） ——
+   确认弹窗必须盖在已经打开的弹层之上：弹层是 2001，弹窗是 2100 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  padding-bottom: calc(24px + var(--kb-inset, 0px));
+  background: var(--scrim);
+  animation: fade-in var(--dur-medium) var(--ease-standard);
+}
+
+.dialog,
+.modal-card {
+  position: relative;
+  z-index: 2001;
+  width: min(360px, 100%);
+  padding: 24px;
+  border: 1px solid var(--glass-border);
+  border-radius: 28px;
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-shadow);
+  animation: dialog-in 280ms cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+.dialog {
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.dialog::-webkit-scrollbar { display: none; }
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.dialog h3,
+.modal-card h3 { margin: 0 0 6px; font-size: 1.1875rem; font-weight: 600; }
+.dialog > p,
+.modal-card p { margin: 0 0 18px; font-size: 0.875rem; color: var(--text-secondary); line-height: 1.5; }
+/* 更新弹窗等多行文案：保留 \n 换行 */
+.modal-card p { white-space: pre-line; }
+.dialog .dialog-actions { display: flex; gap: 10px; margin-top: 20px; }
+.dialog .dialog-actions .btn { flex: 1; }
+.modal-card .row { gap: 10px; }
+.modal-card .row .btn { flex: 1; }
+/* 更新弹窗的两个按钮：文案长的（「查看完整更新内容」）不换行 */
+.modal-card .row .btn { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
+.modal-card.is-rich { width: min(420px, calc(100% - 32px)); }
+
+/* 弹层里的输入框与弹层拉开层次：浅色纯白 / 深色更深 / 纯黑纯黑 */
+.sheet input, .sheet select, .sheet textarea,
+.dialog input, .dialog select, .dialog textarea,
+.modal-card input, .modal-card select, .modal-card textarea { background: #FFFFFF; }
+[data-theme="dark"] .sheet input, [data-theme="dark"] .sheet select, [data-theme="dark"] .sheet textarea,
+[data-theme="dark"] .dialog input, [data-theme="dark"] .dialog select, [data-theme="dark"] .dialog textarea,
+[data-theme="dark"] .modal-card input, [data-theme="dark"] .modal-card select, [data-theme="dark"] .modal-card textarea { background: #131314; }
+[data-theme="dark"][data-black="pure"] .sheet input, [data-theme="dark"][data-black="pure"] .sheet select, [data-theme="dark"][data-black="pure"] .sheet textarea,
+[data-theme="dark"][data-black="pure"] .dialog input, [data-theme="dark"][data-black="pure"] .dialog select, [data-theme="dark"][data-black="pure"] .dialog textarea,
+[data-theme="dark"][data-black="pure"] .modal-card input, [data-theme="dark"][data-black="pure"] .modal-card select, [data-theme="dark"][data-black="pure"] .modal-card textarea { background: #000000; }
+
+/* —— 悬浮下拉菜单：锚在触发行下方，点外部 / 滚动 / 返回键关闭 —— */
+.popup-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+}
+.popup-layer[hidden] { display: none; }
+.popup-scrim { position: absolute; inset: 0; }
+.popup-menu {
+  position: absolute;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  background: var(--glass-sheen), var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-shadow);
+  animation: menu-in 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.menu-title {
+  padding: 8px 12px 6px;
+  font-size: 0.78125rem;
+  color: var(--text-muted);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  text-align: left;
+}
+.menu-item:active { background: var(--bg-surface-alt); }
+.menu-item.is-danger { color: var(--danger); }
+.menu-item .check {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-bottom: 0;
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
+.menu-item .check svg { width: 100%; height: 100%; display: block; }
+/* 弹窗里复用设置面板的行：去掉分隔线与多余内边距 */
+.popup-menu .set-panel-row { padding: 10px 8px; }
+.popup-menu .set-line { padding: 10px 8px; border-bottom: 0; }
+.popup-menu .btn-block { margin-top: 8px; }
+.popup-menu details { padding: 8px; }
+
+/* —— Toast：Material 3 Snackbar 的位置——底栏上方安全边距处，不挡主视线；键盘弹出时再上移 —— */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--toast-bottom) + var(--kb-inset, 0px));
+  transform: translateX(-50%);
+  z-index: 4000;
+  max-width: min(88vw, 420px);
+  padding: 12px 18px;
+  border: 1px solid var(--glass-cam-border);
+  border-radius: var(--radius-pill);
+  background: var(--glass-toast-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  color: #F8FAFC;
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: var(--shadow-float);
+  animation: toast-in var(--dur-medium) var(--ease-emphasized);
+}
+.toast[hidden] { display: none; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 14px) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}

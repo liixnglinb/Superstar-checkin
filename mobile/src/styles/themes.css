@@ -1,0 +1,65 @@
+/* ==========================================================================
+   主题：深色档 / 纯黑档 / 字体
+   ========================================================================== */
+[data-theme="dark"] {
+  --bg-canvas: #131314;
+  --bg-surface: #1E1F20;
+  --bg-surface-alt: #282A2C;
+  --bg-surface-high: #333537;
+  --bg-nav: rgba(30, 31, 32, 0.86);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #E3E3E3;
+  --text-secondary: #C4C7C5;
+  --text-muted: #8E918F;
+
+  /* 深色档的主色是浅色调（表面上的文字 / 图标要亮），所以实心填充上的文字用深色 */
+  --accent: #A8C7FA;
+  --accent-hover: #D3E3FD;
+  --accent-soft: rgba(168, 199, 250, 0.16);
+  --accent-ink: var(--accent);
+  --accent-on: #1F1F1F;
+  --accent-on-gradient: #FFFFFF;
+  --accent-on-dark: color-mix(in srgb, var(--accent) 70%, #FFFFFF);
+  --accent-gradient: linear-gradient(135deg, #4285F4 0%, #6366F1 55%, #A855F7 100%);
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.30);
+  --shadow-float: 0 16px 40px -10px rgba(0, 0, 0, 0.65);
+  --scrim: rgba(0, 0, 0, 0.62);
+}
+
+/*
+ * 纯黑模式：深色档下把画布与卡片一起压到 #000（OLED 友好），只靠描边区分。
+ * 只在深色档生效（浅色下没有「纯黑」可言）；选纯黑时如果当前是浅色，app.ts 会自动切到深色。
+ */
+[data-theme="dark"][data-black="pure"] {
+  --bg-canvas: #000000;
+  --bg-surface: #000000;
+  --bg-surface-alt: #0A0A0A;
+  --bg-surface-high: #161616;
+  --bg-nav: rgba(0, 0, 0, 0.9);
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.24);
+}
+/* 卡片和画布同为 #000：不补描边就看不见卡片边界了 */
+[data-theme="dark"][data-black="pure"] .card,
+[data-theme="dark"][data-black="pure"] .group,
+[data-theme="dark"][data-black="pure"] .course-card,
+[data-theme="dark"][data-black="pure"] .status-card,
+[data-theme="dark"][data-black="pure"] .list-item,
+[data-theme="dark"][data-black="pure"] .sheet,
+[data-theme="dark"][data-black="pure"] .dialog,
+[data-theme="dark"][data-black="pure"] .modal-card {
+  border: 1px solid var(--border-subtle);
+}
+
+/* —— 字体：默认 / 衬线 / 等宽（跟随系统已装字体） —— */
+html[data-font="serif"],
+html[data-font="serif"] body {
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+}
+html[data-font="mono"],
+html[data-font="mono"] body {
+  font-family: "SF Mono", "Menlo", "Consolas", "Noto Sans Mono", "Courier New", monospace;
+}

@@ -1,0 +1,58 @@
+/* ==========================================================================
+   按钮：主按钮 / 次要按钮 / 文字按钮 / Tonal 胶囊
+   —— 主色填充上的文字一律用 --accent-on-gradient / --accent-on，不写死白字：
+      用户选了浅色主题色时，白字会直接糊掉。
+   ========================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  transition: transform var(--dur-short) var(--ease-standard), background-color var(--dur-short) var(--ease-standard), opacity var(--dur-short) var(--ease-standard);
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.55; pointer-events: none; }
+.btn-block { display: flex; width: 100%; }
+.btn-solid {
+  background: var(--accent-gradient);
+  color: var(--accent-on-gradient);
+  box-shadow: var(--shadow-card);
+}
+.btn-soft { background: var(--bg-surface-alt); color: var(--text-primary); }
+.btn-danger { background: var(--danger); color: #FFFFFF; }
+
+.btn-text,
+.btn-danger-text {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  font-size: 0.84375rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+.btn-text { color: var(--accent-ink); }
+.btn-text:active { background: var(--accent-soft); }
+.btn-danger-text { color: var(--danger); }
+.btn-danger-text:active { background: var(--danger-soft); }
+
+/* 低频操作（「添加另一个账号」）：柔和 Tonal 胶囊，高饱和渐变只留给扫码签到。
+   底色与文字都由 --accent 派生，浅色 / 深色 / 自选主题色下都跟着变 */
+.btn-tonal {
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-surface));
+  color: var(--accent-ink);
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: none;
+}

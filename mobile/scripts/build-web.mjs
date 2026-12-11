@@ -79,10 +79,25 @@ function writeAtomic(file, data) {
   throw lastErr
 }
 
-// index.html / 样式拷贝进 www/
-for (const f of ['index.html', 'styles.css', 'theme-init.js']) {
+// 样式：src/styles/ 下的模块按 @import 顺序拼成一份 www/styles.css。
+// 这里只需要「按顺序拼接」，自己解析 @import 还能原样保留注释（esbuild 打包 CSS 会把注释丢掉）。
+function bundleCss(entry) {
+  const seen = new Set()
+  const walk = (file) => {
+    const abs = path.resolve(file)
+    if (seen.has(abs)) return ''
+    seen.add(abs)
+    const css = fs.readFileSync(abs, 'utf-8')
+    return css.replace(/^[ \t]*@import\s+["']([^"']+)["'];?[ \t]*\r?\n?/gm, (_, rel) => walk(path.resolve(path.dirname(abs), rel)))
+  }
+  return walk(entry)
+}
+
+// index.html / theme-init.js 拷贝进 www/，样式现拼
+for (const f of ['index.html', 'theme-init.js']) {
   writeAtomic(path.join(outdir, f), fs.readFileSync(path.join(root, 'src', f)))
 }
+writeAtomic(path.join(outdir, 'styles.css'), bundleCss(path.join(root, 'src', 'styles', 'index.css')))
 // 「关于」页的应用图标：页面里显示 88px（xxxhdpi 约 264 物理像素），
 // 256px 足够清晰；以前塞的是 512px 原图（81 KB），白占安装包体积。
 const iconCandidates = [
