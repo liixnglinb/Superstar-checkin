@@ -1386,6 +1386,7 @@ async function pickLocationForPending(aid: string): Promise<void> {
   const dev = cachedDevicePos ? wgs84ToGcj02(cachedDevicePos.lat, cachedDevicePos.lon) : null
   activePicker = openLocationPicker({
     initial: dev,
+    initialIsDeviceCache: true,
     device: cachedDevicePos,
     requestDevice: () => engine.getDevicePosition(),
     onDone: (r) => {
@@ -3603,16 +3604,20 @@ function sheetHtml(s: SheetState): string {
       <div class="sheet-handle"></div>
       <div class="sheet-title">添加常用位置<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
       <label>名称</label><input id="loc-name" maxlength="32" placeholder="如：图书馆" />
-      <div class="row">
-        <div style="flex:1"><label>纬度</label><input id="loc-lat" placeholder="地图选点" inputmode="decimal" /></div>
-        <div style="flex:1"><label>经度</label><input id="loc-lon" placeholder="地图选点" inputmode="decimal" /></div>
-      </div>
-      <label>地址</label><input id="loc-addr" maxlength="200" placeholder="选填，教师端可见" />
-      <div class="row" style="margin-top:8px">
-        <button type="button" class="btn btn-soft" style="flex:1" data-loc-pick="loc">地图选点</button>
-        <button type="button" class="btn btn-solid" style="flex:1" id="btn-add-loc">添加</button>
-      </div>
+      <label>位置</label>
+      <button type="button" class="loc-entry" data-loc-pick="loc">
+        <span class="loc-entry-pin">${ICON_PIN}</span>
+        <span class="loc-entry-main">
+          <span class="loc-entry-t">打开地图选点</span>
+          <span class="loc-entry-s" id="loc-coords">点这里，拖动地图把图钉对准要签到的地方</span>
+        </span>
+        <span class="loc-entry-chev">${ICON_CHEV_16}</span>
+      </button>
+      <input type="hidden" id="loc-lat" />
+      <input type="hidden" id="loc-lon" />
+      <label>地址（选填，教师端可见）</label><input id="loc-addr" maxlength="200" placeholder="选填，教师端可见" />
       <div class="form-err" id="loc-add-err" role="alert" hidden></div>
+      <button type="button" class="btn btn-solid btn-block" id="btn-add-loc" style="margin-top:8px">添加</button>
       <div class="sheet-foot">
         <button class="btn btn-soft btn-block" id="btn-goto-presets">去课程页设置各课预设位置</button>
       </div>
@@ -3683,12 +3688,7 @@ function sheetHtml(s: SheetState): string {
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-title">${esc(name)}<button class="sheet-close" data-sheet-close aria-label="关闭">${ICON_CLOSE_24}</button></div>
-      <label>从常用位置选</label>
-      <select id="preset-loc-select">
-        <option value="">手动输入…</option>
-        ${data.getCommonLocations().map((l: any) => `<option value="${esc(l.id)}">${esc(l.name)}（${l.lat}, ${l.lon}）</option>`).join('')}
-      </select>
-      <label>在地图上选位置</label>
+      <label>签到位置</label>
       <button type="button" class="loc-entry" data-loc-pick="preset">
         <span class="loc-entry-pin">${ICON_PIN}</span>
         <span class="loc-entry-main">
@@ -3697,17 +3697,11 @@ function sheetHtml(s: SheetState): string {
         </span>
         <span class="loc-entry-chev">${ICON_CHEV_16}</span>
       </button>
-      <details class="map-manual">
-        <summary>手动输入经纬度（备用）</summary>
-        <div class="row">
-          <div style="flex:1"><label>纬度</label><input id="preset-lat" placeholder="lat" inputmode="decimal" value="${preset ? preset.lat : ''}" /></div>
-          <div style="flex:1"><label>经度</label><input id="preset-lon" placeholder="lon" inputmode="decimal" value="${preset ? preset.lon : ''}" /></div>
-        </div>
-      </details>
-      <label>地址文字</label><input id="preset-addr" placeholder="如：XX大学XX教学楼" value="${preset ? esc(preset.address || '') : ''}" />
+      <input type="hidden" id="preset-lat" value="${preset ? preset.lat : ''}" />
+      <input type="hidden" id="preset-lon" value="${preset ? preset.lon : ''}" />
+      <label>地址文字（选填，教师端可见）</label><input id="preset-addr" placeholder="如：XX大学XX教学楼" value="${preset ? esc(preset.address || '') : ''}" />
       <div class="form-err" id="preset-save-err" role="alert" hidden></div>
       <div class="sheet-foot">
-        <button class="btn btn-soft btn-block" id="btn-preset-gps">用本机 GPS 填充经纬度</button>
         <div class="row">
           <button class="btn btn-soft" style="flex:1" id="btn-preset-cancel">取消</button>
           <button class="btn btn-solid" style="flex:1" id="btn-preset-save">保存预设位置</button>
@@ -3825,14 +3819,15 @@ function bindSheet(): void {
       const f = PICK_FIELDS[key]
       if (!f) return
       closePicker()
-      // 有保存的坐标就用保存的；没有就用启动时预取的本机位置（转成高德坐标），
-      // 这样点开选点窗口就直接落在当前位置，不用等定位。
+      // 有保存的坐标就用保存的；没有就用启动时预取的本机位置（转成高德坐标），这样点开选点窗口就直接落在当前位置。
+      // 预取的位置可能已经过时（用户走动了）或压根没取到：前者由选点器打开后再定位一次并跟过去，后者由选点器先定位再开图。
       const saved = readPoint(f)
       const dev = cachedDevicePos ? wgs84ToGcj02(cachedDevicePos.lat, cachedDevicePos.lon) : null
       // 地图选点器按需加载：首屏用不到，点开才拉
       void import('./location-picker').then(({ openLocationPicker }) => {
         activePicker = openLocationPicker({
           initial: saved || dev,
+          initialIsDeviceCache: !saved,
           device: cachedDevicePos,
           requestDevice: () => engine.getDevicePosition(),
           onDone: (r) => {
@@ -3854,7 +3849,7 @@ function bindSheet(): void {
     })
   })
 
-  // 手动输入经纬度（备用）后，入口上的坐标提示要跟着变
+  // 坐标写回（地图选点完成）后，入口上的坐标提示要跟着变
   for (const key of PICK_KEYS) {
     const f = PICK_FIELDS[key]
     showCoords(key)
@@ -3933,33 +3928,6 @@ function bindSheet(): void {
       },
     })
   })
-  // 预设位置表单：从常用位置选一个，自动填经纬度/地址
-  const presetSelect = $('#preset-loc-select') as HTMLSelectElement | null
-  if (presetSelect) {
-    presetSelect.addEventListener('change', () => {
-      const id = presetSelect.value
-      if (!id) return
-      const loc = engine.getCommonLocations().find((l) => l.id === id)
-      if (!loc) return
-      ;($('#preset-lat') as HTMLInputElement).value = String(loc.lat)
-      ;($('#preset-lon') as HTMLInputElement).value = String(loc.lon)
-      ;($('#preset-addr') as HTMLInputElement).value = loc.address || loc.name
-      ;($('#preset-lat') as HTMLInputElement).dispatchEvent(new Event('change'))
-    })
-  }
-  $('#btn-preset-gps')?.addEventListener('click', async () => {
-    const pos = await engine.getDevicePosition()
-    if (!pos) {
-      toast('定位失败：请检查定位权限', 'error')
-      return
-    }
-    // 本机 GPS 是 WGS-84，存的位置统一用高德口径（GCJ-02），和教师端坐标一致
-    const g = wgs84ToGcj02(pos.lat, pos.lon)
-    ;($('#preset-lat') as HTMLInputElement).value = String(g.lat)
-    ;($('#preset-lon') as HTMLInputElement).value = String(g.lon)
-    ;($('#preset-lat') as HTMLInputElement).dispatchEvent(new Event('change'))
-    toast('已填入本机 GPS')
-  })
   $('#btn-preset-save')?.addEventListener('click', () => {
     if (!presetEdit) return
     const lat = parseFloat(($('#preset-lat') as HTMLInputElement).value)
@@ -3968,10 +3936,10 @@ function bindSheet(): void {
     if (Number.isNaN(lat) || Number.isNaN(lon)) {
       const err = $('#preset-save-err') as HTMLElement | null
       if (err) {
-        err.textContent = '请填写正确的经纬度'
+        err.textContent = '请先在地图上选一个位置'
         err.hidden = false
       } else {
-        toast('请填写正确的经纬度', 'error')
+        toast('请先在地图上选一个位置', 'error')
       }
       return
     }
@@ -4056,20 +4024,7 @@ function bindSheet(): void {
   })
   // 不自动聚焦：对话框还在入场动画里就弹键盘会让布局跳一下，
   // 用户点输入框时再弹（那时动画已经结束，整个过程是连贯的）
-  // 常用位置：GPS / 添加 / 去课程页设预设（删除在外层列表里，见 confirmDeleteLocation）
-  $('#btn-loc-gps')?.addEventListener('click', async () => {
-    const pos = await engine.getDevicePosition()
-    if (!pos) {
-      toast('定位失败：请检查定位权限', 'error')
-      return
-    }
-    // 本机 GPS 是 WGS-84，存的位置统一用高德口径（GCJ-02），和教师端坐标一致
-    const g = wgs84ToGcj02(pos.lat, pos.lon)
-    ;($('#loc-lat') as HTMLInputElement).value = String(g.lat)
-    ;($('#loc-lon') as HTMLInputElement).value = String(g.lon)
-    ;($('#loc-lat') as HTMLInputElement).dispatchEvent(new Event('change'))
-    toast('已填入本机 GPS')
-  })
+  // 常用位置：添加 / 去课程页设预设（删除在外层列表里，见 confirmDeleteLocation）
   $('#btn-add-loc')?.addEventListener('click', () => {
     const name = ($('#loc-name') as HTMLInputElement).value.trim()
     const lat = parseFloat(($('#loc-lat') as HTMLInputElement).value)
@@ -4085,7 +4040,7 @@ function bindSheet(): void {
       }
     }
     if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
-      showErr('请填写标签和正确的经纬度')
+      showErr('请填写名称，并在地图上选一个位置')
       return
     }
     if (name.length > 32) {

@@ -28,8 +28,13 @@ export interface LocationPickerResult {
 }
 
 export interface LocationPickerOptions {
-  /** 打开时的初始中心（GCJ-02）；没有就用设备位置，再没有就用北京天安门 */
+  /** 打开时的初始中心（GCJ-02）；没有就先用设备位置，再没有就先定位，定位失败才用北京天安门 */
   initial?: GeoPoint | null
+  /**
+   * initial 只是启动时缓存的本机位置（不是用户存过的点）：打开后再定位一次，
+   * 位置变了（用户走动了）就跟着移过去；用户已经自己动过地图就不打扰。
+   */
+  initialIsDeviceCache?: boolean
   /** 已知的设备位置（WGS-84，用于画蓝点） */
   device?: GeoPoint | null
   /** 点「定位」按钮 / 打开时向外部要当前 GPS（WGS-84）；返回 null 表示失败 */
@@ -70,6 +75,8 @@ const INLINE_MAP_HEIGHT = 220
 const INLINE_PICK_DEBOUNCE = 200
 /** 内嵌模式最多等反查多久；超时就 address 留空先回调，绝不卡住表单 */
 const INLINE_REVERSE_TIMEOUT = 3500
+/** 没有初始点时开图前最多等定位多久；超时就先用兜底坐标开图，并把原因写进列表 */
+const LOCATE_TIMEOUT = 3000
 
 const ICON_SEARCH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>`
 const ICON_LOCATE = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.6v3.2M12 18.2v3.2M2.6 12h3.2M18.2 12h3.2"/></svg>`
@@ -152,7 +159,7 @@ async function reversePlaceGcj(p: GeoPoint, AMap: any | null): Promise<GeoPlace 
 
 /** 窗口版选点器（内部实现；对外入口是文件末尾带重载的 openLocationPicker） */
 function openWindowLocationPicker(opts: LocationPickerOptions): LocationPickerHandle {
-  const start: GeoPoint = opts.initial
+  let start: GeoPoint = opts.initial
     ? { lat: opts.initial.lat, lon: opts.initial.lon }
     : opts.device
       ? toGcj(opts.device)
@@ -190,6 +197,9 @@ function openWindowLocationPicker(opts: LocationPickerOptions): LocationPickerHa
   const doneEl = root.querySelector('.lp-done') as HTMLButtonElement
   // 地图加载完成前不能提交：这时还没有真实中心点，交上去的是兜底坐标
   doneEl.disabled = true
+  /** 用户自己动过地图（拖 / 点）之后，就不再替他移动中心 */
+  let userTouched = false
+  mapEl.addEventListener('pointerdown', () => (userTouched = true), { passive: true })
 
   let map: MapView | null = null
   let AMap: any | null = null
@@ -412,6 +422,30 @@ function openWindowLocationPicker(opts: LocationPickerOptions): LocationPickerHa
 
   // —— 异步建图：高德优先，失败回落免 key 瓦片 ——
   void (async () => {
+    // 没有初始点：先定位再开图，直接落在当前位置，不让用户先看到兜底坐标（天安门）再跳一下。
+    // 高精定位常要几秒：最多等 LOCATE_TIMEOUT，还不出来就先用兜底坐标开图，位置回来时再跟过去；
+    // 彻底定位失败才把原因写进列表（不静默停在兜底坐标上）
+    let lateDevice: Promise<GeoPoint | null> | null = null
+    if (!opts.initial && opts.requestDevice) {
+      reversing = true
+      const loading = mapEl.querySelector('.lp-loading')
+      if (loading) loading.textContent = '正在定位…'
+      renderList()
+      const pending = requestDeviceGcj()
+      const pos = await Promise.race([
+        pending,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), LOCATE_TIMEOUT)),
+      ])
+      if (closed) return
+      reversing = false
+      if (pos) {
+        start = pos
+        device = pos
+      } else {
+        lateDevice = pending
+      }
+      renderList()
+    }
     const [view, amap] = await Promise.all([
       createMapView(mapEl, {
         center: start,
@@ -443,12 +477,32 @@ function openWindowLocationPicker(opts: LocationPickerOptions): LocationPickerHa
     syncDeviceDot()
     scheduleReverse()
 
-    // 没有初始点时把地图带到当前位置；定位失败就把原因写进列表，不静默
-    if (!opts.initial && opts.requestDevice) {
+    // 定位比开图慢：位置回来时用户还没动过地图就移过去；定位失败才说明原因
+    if (lateDevice) {
+      const pos = await lateDevice
+      if (closed) return
+      if (pos) {
+        device = pos
+        if (!userTouched) {
+          notice = ''
+          moveTo(pos)
+        } else {
+          syncDeviceDot()
+        }
+      } else {
+        notice = '定位失败：请检查系统定位权限与定位开关，或直接拖动 / 点击地图选点。'
+        renderList()
+      }
+    }
+
+    // 初始点只是启动时缓存的本机位置：打开后再定位一次，位置变了（用户走动了）就跟着移过去；
+    // 用户已经自己动过地图就不打扰
+    if (opts.initialIsDeviceCache && opts.requestDevice && !userTouched) {
       const pos = await requestDeviceGcj()
       if (closed || !pos) return
       device = pos
-      moveTo(pos)
+      if (!userTouched && distanceOf(pos, map.getCenter()) > 60) moveTo(pos)
+      else syncDeviceDot()
     }
   })()
 

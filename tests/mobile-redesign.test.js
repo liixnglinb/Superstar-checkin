@@ -124,8 +124,11 @@ test('位置预设：全屏地图选点（对齐微信「发送位置」）', ()
   assert.ok(out.js.includes('World_Dark_Gray_Base'), 'bundle 里没有深色地图瓦片源')
   assert.ok(!out.js.includes('basemaps.cartocdn.com'), 'bundle 里还在用 CARTO（现在返回 API KEY REQUIRED 占位图）')
   assert.ok(out.js.includes('nominatim.openstreetmap.org'), 'bundle 里没有地点搜索服务')
-  // 经纬度输入框收进「备用」折叠里，选点 / GPS 会写回它们
-  assert.ok(out.js.includes('手动输入经纬度（备用）'), 'bundle 里没有手动输入的备用入口')
+  // 位置只支持地图选点：手输经纬度的备用入口与「用本机 GPS 填充」都已去掉（2026-12-11 用户要求），
+  // 选点结果写回隐藏的坐标字段
+  assert.ok(!out.js.includes('手动输入经纬度'), 'bundle 里还有手输经纬度的备用入口')
+  assert.ok(!out.js.includes('用本机 GPS 填充'), 'bundle 里还有「用本机 GPS 填充经纬度」')
+  assert.ok(out.js.includes('preset-lat') && out.js.includes('loc-lat'), 'bundle 里没有承接选点结果的坐标字段')
   // 旧的内嵌小地图已彻底移除
   assert.ok(!out.js.includes('createMapPicker'), 'bundle 里还有旧的内嵌小地图 createMapPicker')
   assert.ok(out.css.includes('.lp-pin'), 'styles.css 没有全屏选点器的图钉样式')
