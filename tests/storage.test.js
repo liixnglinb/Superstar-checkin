@@ -72,7 +72,7 @@ test('内存状态异常时 set 自修复：不静默丢写入', () => {
   assert.equal(storage.get('k'), 'v')
 })
 
-test('cookie_ 键：存明文自动加密，读出仍是明文（DPAPI 往返）', async () => {
+test('cookie_ 键：存明文自动加密，读出仍是明文（DPAPI 往返）', { skip: process.platform !== 'win32' && 'DPAPI 仅 Windows 可用' }, async () => {
   const dir = makeDataDir()
   storage.initStorage(dir)
   storage.set('cookie_t', 'plain-cookie-value')

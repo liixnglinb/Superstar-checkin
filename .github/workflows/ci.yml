@@ -1,0 +1,51 @@
+name: CI
+
+# main 推送与 PR 的检查门禁：类型检查、构建、界面校验、测试、敏感信息检查。
+# 发布仍走 build-release.yml（tag 触发）与 build-android.yml（手动触发），
+# 本工作流只做检查、不发布、不碰 latest。
+# 注意顺序：测试依赖 build/ 与 mobile/www 产物，必须先构建再跑测试。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 检查（typecheck / build / test）
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: 编译 TypeScript
+        run: npm run build
+
+      - name: 构建移动端 bundle（测试依赖产物）
+        run: |
+          npm --prefix mobile ci
+          npm --prefix mobile run build
+
+      - name: 验证界面结构
+        run: npm run validate:ui
+
+      - name: 测试（node:test 全量）
+        run: npm test
+
+      - name: 敏感信息检查（全量）
+        run: npm run security:check:all
