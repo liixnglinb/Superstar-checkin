@@ -452,6 +452,8 @@ let noCookieNotifiedAt = 0
 
 async function notify(title: string, body: string): Promise<void> {
   if (!notifGranted) return
+  // 通用设置里关掉了「签到通知」：一条都不发
+  if (config?.notify?.desktop === false) return
   const now = Date.now()
   const key = `${title}|${body}`
   const last = notifiedBodies.get(key)
@@ -468,12 +470,6 @@ async function notify(title: string, body: string): Promise<void> {
   }
   try {
     const n: any = { title, body, id: Math.floor(Math.random() * 100000) }
-    // 收到签到响铃：开启时在通知体里带声音字段。
-    // 字段名取自 @capacitor/local-notifications 的 LocalNotificationSchema.sound：
-    // iOS / Android < 26 生效；Android 26+ 该字段被忽略，要靠带声音的 channelId。
-    // 传空串 = 按插件文档回落为系统默认提示音（本应用没有自带音频文件）。
-    // ⚠️ 真机效果未实测。
-    if (config?.notify?.ringOnNewSignin) n.sound = ''
     await LocalNotifications.schedule({
       notifications: [n],
     })

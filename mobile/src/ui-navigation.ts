@@ -25,30 +25,50 @@ function native(): boolean {
   }
 }
 
+/** 触感反馈总开关（通用设置里）：关掉后全站不再震动；没存过就是开 */
+const HAPTICS_KEY = 'voyra-haptics'
+export function hapticsEnabled(): boolean {
+  try {
+    return localStorage.getItem(HAPTICS_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+export function setHapticsEnabled(on: boolean): void {
+  try {
+    localStorage.setItem(HAPTICS_KEY, on ? '1' : '0')
+  } catch {
+    /* 存不了就只影响本次会话 */
+  }
+}
+function canBuzz(): boolean {
+  return native() && hapticsEnabled()
+}
+
 /** 极轻的一下（tick）：底栏 Tab 切换、左右滑动切页、拖动排序时拿起 / 换位 */
 export function hapticLight(): void {
-  if (!native()) return
+  if (!canBuzz()) return
   void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {})
 }
 
 /** 选择：开关拨动（与 tick 同一档，手感一致） */
 export function hapticSelection(): void {
-  if (!native()) return
+  if (!canBuzz()) return
   void Haptics.selectionChanged().catch(() => {})
 }
 
 /** 成功：签到成功，一记清脆的 click（不用长波形） */
 export function hapticSuccess(): void {
-  if (!native()) return
+  if (!canBuzz()) return
   void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
 }
 
 /** 报错：连敲两下 click（短促，和成功区分得开） */
 export function hapticError(): void {
-  if (!native()) return
+  if (!canBuzz()) return
   void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
   window.setTimeout(() => {
-    if (!native()) return
+    if (!canBuzz()) return
     void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
   }, 130)
 }

@@ -49,7 +49,7 @@ import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
 import { fetchSystemAccent } from './system-accent'
 import type { LocationPickerHandle } from './location-picker'
-import { bindMobileShellNavigation, hapticLight, hapticSelection, hapticSuccess, hapticError, type MainTab } from './ui-navigation'
+import { bindMobileShellNavigation, hapticLight, hapticSelection, hapticSuccess, hapticError, hapticsEnabled, setHapticsEnabled, type MainTab } from './ui-navigation'
 import { bindOnce } from './bind-once'
 import {
   startKeepAlive,
@@ -668,7 +668,7 @@ function makeDemoEngine(variant: DemoVariant): any {
       listener: { pollInterval: 30000 },
       geo: { locationRadius: 10 },
       checkin: { antiDetect: { gpsDrift: false } },
-      notify: { channels: [], desktop: true, ringOnNewSignin: false },
+      notify: { channels: [], desktop: true },
     }),
     getWindowSummaryInfo: () => ({
       'demo-math': { text: '07:30–08:45 · 周一/周二/周五', known: true, samples: 3 },
@@ -2505,8 +2505,12 @@ function renderSettingsPage(): void {
         <button class="switch ${cfg?.ui?.collapseSigninDetails ? 'is-on' : ''}" type="button" role="switch" aria-checked="${!!cfg?.ui?.collapseSigninDetails}" data-collapse-details aria-label="折叠签到信息"></button>
       </div>
       <div class="set-line set-line-plain">
-        <div class="grow-main"><div class="grow-t">收到签到响铃</div><div class="grow-s">发现新签到任务时通知带提示音（部分机型可能不生效）</div></div>
-        <button class="switch ${cfg?.notify?.ringOnNewSignin ? 'is-on' : ''}" type="button" role="switch" aria-checked="${!!cfg?.notify?.ringOnNewSignin}" data-ring aria-label="收到签到响铃"></button>
+        <div class="grow-main"><div class="grow-t">触感反馈</div><div class="grow-s">点按、切换与签到结果时轻震</div></div>
+        <button class="switch ${hapticsEnabled() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${hapticsEnabled()}" data-haptics aria-label="触感反馈"></button>
+      </div>
+      <div class="set-line set-line-plain">
+        <div class="grow-main"><div class="grow-t">签到通知</div><div class="grow-s">签到结果与新签到任务的系统通知</div></div>
+        <button class="switch ${cfg?.notify?.desktop === false ? '' : 'is-on'}" type="button" role="switch" aria-checked="${cfg?.notify?.desktop !== false}" data-notify aria-label="签到通知"></button>
       </div>`,
     )}
     ${settingsRowHtml('diag', ICON_SET_DIAG, '诊断')}
@@ -4424,12 +4428,19 @@ function bindPanels(): void {
   q('#btn-check-update').forEach((b) => b.addEventListener('click', () => void runUpdateCheck(true)))
   // 设置页「其他」：关于（独立整页；更新 / 项目 / 免责声明都在里面）
   q('#btn-open-about').forEach((b) => b.addEventListener('click', () => openAbout()))
-  // 通用设置：连续扫码（localStorage）/ 折叠签到信息、收到签到响铃（写 config）
+  // 通用设置：连续扫码、触感反馈（localStorage）/ 折叠签到信息、签到通知（写 config）
   // —— 全部就地切换，不重绘整页，开关动画才连贯
   q('[data-continuous-scan]').forEach((b) =>
     b.addEventListener('click', () => {
       const on = !readContinuousScan()
       writeContinuousScan(on)
+      setSwitch(b, on)
+    }),
+  )
+  q('[data-haptics]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const on = !hapticsEnabled()
+      setHapticsEnabled(on)
       setSwitch(b, on)
     }),
   )
@@ -4443,14 +4454,14 @@ function bindPanels(): void {
       setSwitch(b, !!ui.collapseSigninDetails)
     }),
   )
-  q('[data-ring]').forEach((b) =>
+  q('[data-notify]').forEach((b) =>
     b.addEventListener('click', () => {
       const cfg = engine.getConfig()
       if (!cfg) return
       const notify = (cfg.notify = cfg.notify || ({} as any))
-      notify.ringOnNewSignin = !notify.ringOnNewSignin
+      notify.desktop = notify.desktop === false
       engine.saveConfig()
-      setSwitch(b, !!notify.ringOnNewSignin)
+      setSwitch(b, notify.desktop)
     }),
   )
   // 我的：诊断（复制诊断信息；剪贴板不可用时退化为选中原文手动复制）

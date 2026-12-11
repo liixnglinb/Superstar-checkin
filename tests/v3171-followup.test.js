@@ -178,10 +178,11 @@ test('mobile/src/engine.ts：confirmQrSign 取回真实课名、成功补通知�
   assert.ok(source.includes("throw new Error('二维码已过期（10 分钟），请重新拍照')"))
 })
 
-test('mobile/src/engine.ts：收到签到响铃开启时通知体带 sound 字段', () => {
+test('mobile/src/engine.ts：通用设置关掉「签到通知」后一条都不发', () => {
   const source = readSource(mobileSrc('engine.ts'))
-  assert.ok(source.includes('config?.notify?.ringOnNewSignin'), '应读 config.notify.ringOnNewSignin')
-  assert.ok(source.includes('n.sound ='), '开启时应在通知体里带声音字段')
+  assert.ok(source.includes('config?.notify?.desktop === false'), '应读 config.notify.desktop 并在关掉时直接返回')
+  // 原来的「收到签到响铃」在 Android 8+ 上是空开关（通知声音由 channel 决定），已随设置项一起去掉
+  assert.ok(!source.includes('n.sound ='), '还在给通知体塞 sound 字段（Android 8+ 会被忽略）')
 })
 
 test('mobile/src/engine.ts：账号别名与班级群接口已暴露', () => {

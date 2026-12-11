@@ -15,6 +15,7 @@
 import jsQR from 'jsqr'
 import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { createQrWorker, type QrInversion, type QrWorker } from './qr-worker'
+import { hapticsEnabled } from './ui-navigation'
 
 export interface ScannerAccount {
   username: string
@@ -71,6 +72,8 @@ function esc(s: string): string {
 }
 
 function buzz(): void {
+  // 通用设置里关掉了「触感反馈」：不震
+  if (!hapticsEnabled()) return
   try {
     void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {})
   } catch {
