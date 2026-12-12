@@ -2,7 +2,7 @@
 #
 # 正式版 v3.15.1 起：本工作流打出的 APK 直接挂到正式版 Release 上
 # （见 publish-mobile-stable-3.21.15.yml），文件名用 -stable- 后缀。
-# Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。
+# 正式版 Release 由 .github/workflows/build-release.yml 创建（只建 Release，不出安装包）。
 #
 # 包名与桌面端 appId 保持一致：com.liixnglinb.chaoxingcheckin
 # （桌面 appId 是 com.liixnglinb.chaoxing-checkin，但 Android 包名段不允许连字符，

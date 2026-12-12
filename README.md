@@ -4,21 +4,21 @@
 
 # 📅 学习通签到助手
 
-**ChaoXing Auto Sign** · Windows 桌面 + 安卓 · 同一套签到引擎
+**ChaoXing Auto Sign** · 安卓 App · 老师一发布签到，手机自动完成
 
 [![Release](https://custom-icon-badges.demolab.com/github/v/release/liixnglinb/Superstar-checkin?style=flat-square&logo=tag&label=%E6%9C%80%E6%96%B0%E7%89%88&labelColor=0d1117&color=2da44e)](https://github.com/liixnglinb/Superstar-checkin/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-2da44e?style=flat-square)](https://github.com/liixnglinb/Superstar-checkin/releases)
-[![License](https://custom-icon-badges.demolab.com/github/license/liixnglinb/Superstar-checkin?style=flat-square&logo=law&labelColor=0d1117&color=8250df)](LICENSE)
-[![Stars](https://custom-icon-badges.demolab.com/github/stars/liixnglinb/Superstar-checkin?style=flat-square&logo=star&labelColor=0d1117&color=f4a340)](https://github.com/liixnglinb/Superstar-checkin/stargazers)
-[![Last Commit](https://custom-icon-badges.demolab.com/github/last-commit/liixnglinb/Superstar-checkin?style=flat-square&logo=git&labelColor=0d1117&color=5898ff)](https://github.com/liixnglinb/Superstar-checkin/commits)
+[![Platform](https://img.shields.io/badge/platform-Android-2da44e?style=flat-square)](https://github.com/liixnglinb/Superstar-checkin/releases)
+[![License](https://custom-icon-badges.demolab.com/github/license/liixnglinb/Superstar-checkin?style=flat-square&logo=law&label=%E5%BC%80%E6%BA%90%E5%8D%8F%E8%AE%AE&labelColor=0d1117&color=8250df)](LICENSE)
+[![Stars](https://custom-icon-badges.demolab.com/github/stars/liixnglinb/Superstar-checkin?style=flat-square&logo=star&label=Stars&labelColor=0d1117&color=f4a340)](https://github.com/liixnglinb/Superstar-checkin/stargazers)
+[![Last Commit](https://custom-icon-badges.demolab.com/github/last-commit/liixnglinb/Superstar-checkin?style=flat-square&logo=git&label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4&labelColor=0d1117&color=5898ff)](https://github.com/liixnglinb/Superstar-checkin/commits)
 
 <br>
 
-[**🖥️ 下载 Windows 版**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) &nbsp;·&nbsp; [**🤖 下载安卓版**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk) &nbsp;·&nbsp; [**🌐 下载页**](https://lxlrwxs.top/checkin/) &nbsp;·&nbsp; [**📝 更新日志**](#-更新日志)
+[**🤖 下载安卓版**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk) &nbsp;·&nbsp; [**🌐 下载页**](https://lxlrwxs.top/checkin/) &nbsp;·&nbsp; [**📝 更新日志**](#-更新日志)
 
 </div>
 
-> 一款面向学生的学习通（超星）自动签到软件，覆盖 **Windows 桌面与安卓**，同一套签到引擎。安装后常驻系统托盘（桌面版）或在手机上运行，自动监听课程签到活动，支持普通 / 位置 / 二维码三种签到（手势/拍照会推送提醒，需 APP 手动完成），内置 **IM 实时检测**、智能轮询、漏签预警、签到二次核对、多账号管理、课表可视化等丰富功能。
+> 一款面向学生的学习通（超星）自动签到 App。装在手机上常驻后台，通过 **IM 实时推送** 监听老师发布的签到活动：**位置签到自动完成**、**二维码签到扫码完成**；普通 / 拍照 / 手势签到本应用不代签，留给你自己在学习通里完成。支持多账号、课程课表、地图选点、主题外观与应用内更新。
 >
 > **纯开源 · 无广告 · 无会员** —— 全部功能免费，不接任何广告与付费项。
 
@@ -32,9 +32,6 @@
 - [📦 安装](#-安装)
 - [🚀 快速上手](#-快速上手)
 - [🎯 功能详解](#-功能详解)
-- [💻 界面介绍](#-界面介绍)
-- [🔧 配置文件](#-配置文件configyaml)
-- [📁 数据与备份](#-数据与备份)
 - [🔨 开发与验证](#-开发与验证)
 - [🧰 技术栈](#-技术栈)
 - [📝 更新日志](#-更新日志)
@@ -50,25 +47,25 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🖥️ Windows 桌面版 | [**SuperstarCheckin-Setup.exe**（固定链接，永远最新版）](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe) | 安装包，Windows 10 / 11（x64），双击安装；带版本号的安装包见[发布页](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.15) |
 | 🤖 安卓 | [**SuperstarCheckin-3.21.15-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.15-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
-> 🍎 iOS 版已停止发布：各版本 Release 里的 iOS 安装包已全部移除（未签名 IPA 本来也必须自签才能安装）。分发只保留 Windows 与安卓。
+> 🖥️ Windows 桌面版已停止发布：v3.21.15 起不再提供安装包，历史版本仍可在 Releases 里下载。
+>
+> 🍎 iOS 版暂未发布：仓库保留 `build-ios.yml`（macOS runner 出未签名 IPA），需要自签后安装。
 
 ---
 
 ## 🌏 English
 
-**ChaoXing Auto Sign** is a Chaoxing (超星学习通) auto sign-in app for Windows and Android (Electron + TypeScript on desktop, Capacitor on mobile, one shared sign-in engine).
+**ChaoXing Auto Sign** is an Android app that auto-completes Chaoxing (超星学习通) class check-ins. It listens for check-in activities over the IM push channel, signs location check-ins automatically, and handles QR check-ins after you scan the code. General / photo / gesture check-ins are left to you in the official app.
 
-- **3 sign-in types**: general (fully automatic), location (auto position within a 10 m radius), QR code (drag & drop the image)
-- **Anti-risk-control**: human-like random delays, smart day/night polling intervals, confirm-before-sign countdown
-- **Multi-account**: monitor several Chaoxing accounts at once, each with independent statistics
-- **Dashboard**: sign-in trends, calendar view, course cards, daily reports
-- **Privacy-first**: credentials encrypted locally with Windows DPAPI — nothing is uploaded
-- **Auto update**: in-app update checker backed by GitHub Releases
+- **IM push**: one long-lived connection per account, so a check-in reaches the phone the moment the teacher posts it
+- **Multi-account**: several Chaoxing accounts on one phone, each signed only for the courses it is enrolled in
+- **Location check-in**: pick the spot on the map once per course; the app submits within a 10 m radius
+- **QR check-in**: scan with the camera or pick from the gallery, then confirm; you can sign for selected accounts only
+- **Privacy-first**: credentials are encrypted on the device — nothing is uploaded
 
 > For personal study & automation research only. Please follow your school's attendance rules — see the disclaimer below.
 
@@ -78,43 +75,24 @@
 
 | 亮点 | 说明 |
 |---|---|
-| 🖥️ **双端覆盖** | Windows 桌面版（Electron 自绘窗口 + 本地 Node 服务，不依赖浏览器，开箱即用）与安卓原生 App（Capacitor）共用同一套签到引擎 |
-| ✅ **三种签到覆盖** | 普通签到全自动、位置签到自动定位、二维码签到拖图即签 |
-| 🛡️ **智能防风控** | 模拟人类延迟签到、白天/夜间智能轮询间隔、签到前确认可取消 |
-| 👥 **多账号共用** | 支持多个学习通账号同时监控，各自独立统计签到数据；官方 App 一台设备一次只能签一个人，本软件一台电脑可挂多个账号一起签 |
-| 📊 **数据可视化** | 签到趋势图、签到日历、课表卡片、各账号独立统计 |
-| 🔄 **自动更新** | 内置检查更新，**差分下载**（只下载变化的文件块）+ **静默安装并自动重启**，无需重走安装向导（自动选用国内镜像加速源） |
-| 🔒 **隐私安全** | 账号密码本地 DPAPI 加密存储，不上传任何服务器 |
+| 📲 **IM 实时推送** | 每个账号一条环信长连接，老师一发布签到手机立刻收到，不靠定时轮询 |
+| 📍 **位置签到全自动** | 每门课在地图上选一次位置，签到时在 10 米范围内生成签到点提交 |
+| 📷 **扫码签到** | 收到二维码签到会提醒，点「扫码」拍码或相册上传，确认后完成；可只签指定账号 |
+| 👥 **多账号共用** | 一台手机挂多个学习通账号，各自只签自己选的课，失败互不影响 |
+| 🗓️ **课程课表** | 今日课表 / 全部课程两段切换，课程封面、班级群、签到记录一目了然 |
+| 🎨 **外观可调** | 深色 / 浅色 / 跟随系统、纯黑、主题色（含跟随系统强调色与自定义色）、液态玻璃、字体与字阶 |
+| 🔄 **应用内更新** | 检查更新 → 选最快的镜像源下载 → 直接安装，老版本覆盖安装 |
+| 🔒 **隐私安全** | 账号密码在手机本地加密存储，不上传任何服务器 |
 
 ---
 
 ## 📦 安装
 
-### 方式一：下载安装包（推荐）
+1. 从上方「下载」表或 [下载页](https://lxlrwxs.top/checkin/) 下载最新版 APK
+2. 用文件管理器打开，按系统提示允许「安装未知来源的应用」
+3. 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒
 
-从上方「下载」表或 [GitHub Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 下载最新版 `SuperstarCheckin-Setup-*.exe`，双击安装即可（安卓见上方「下载」表）。
-
-- 安装到当前用户目录，无需管理员权限
-- 安装完成自动启动，桌面和开始菜单自动创建快捷方式
-- 支持 Windows 10 / 11（x64）
-
-### 方式二：从源码构建
-
-```bash
-# 克隆仓库
-git clone https://github.com/liixnglinb/Superstar-checkin.git
-cd superstar-checkin
-
-# 安装依赖
-npm install
-
-# 编译 TypeScript
-npm run build
-
-# 打包 NSIS 安装程序
-npx electron-builder --win nsis --x64
-# 产物在 dist-electron/ 目录
-```
+> 老版本直接覆盖安装即可，账号、课程与位置设置都保留。
 
 ---
 
@@ -122,306 +100,120 @@ npx electron-builder --win nsis --x64
 
 ### 第一步：登录账号
 
-1. 启动软件后，首次进入会弹出**免责声明**，阅读后点击「同意并继续」
-2. 进入左侧导航栏的**「设置」**页
-3. 在「账号配置」中填写你的学习通账号（手机号）和密码
-4. 点击「保存账号」，软件自动登录并加载课程列表
+1. 打开 App，在「我的 → 账号管理」里添加学习通账号（手机号 + 密码）
+2. 登录成功后会自动拉取课程列表
+3. 需要多个账号就继续「添加账号」，每个账号各有一条独立的 IM 连接
 
-> 支持多账号：点击「添加账号」可配置多个学习通账号，所有账号都会同时监控签到。账号密码使用 Windows DPAPI 加密存储在本地 `config.yaml` 中。
+> 账号密码在手机本地加密保存（密钥存在系统安全存储里），不会上传。
 
-### 第二步：选择监听课程
+### 第二步：给课程选位置
 
-1. 进入**「课表」**页，查看所有已加载的课程
-2. 点击课程卡片可切换监听状态（绿色「监听中」表示正在监控）
-3. 已结课的课程会自动标记「已结课」并停止监听
+1. 位置签到需要先知道「这门课在哪上」：在课程详情里点「签到位置」，在地图上选点保存
+2. 不想逐课设置，可以到「我的 → 常用位置」加一个兜底位置（没单独设置的课都用它）
 
-### 第三步：开始自动签到
+### 第三步：等签到
 
-配置完成后，软件会自动在后台运行：
+配置好之后什么都不用做：
 
-- 检测到**普通签到** → 自动提交
-- 检测到**位置签到** → 自动读取老师发布坐标，在 10 米范围内生成签到点并提交
-- 检测到**二维码签到** → 推送提醒，把二维码图片拖入软件即可自动完成
-- 检测到**拍照签到** → 推送提醒，需在学习通 APP 中手动完成（本人到场拍摄，已停止自动支持）
-- 检测到**手势签到** → 推送提醒，需在学习通 APP 中手动完成（轨迹类无法自动完成）
-
-### 手机版（安卓）
-
-1. 按上方「下载」表装好 App，登录学习通账号
-2. 拉取课程列表，确认要监听的课程
-3. 有签到时按提示完成；二维码签到点「扫码」拍照或从相册上传
+- 老师发布**位置签到** → 自动签，签完发系统通知
+- 老师发布**二维码签到** → 发通知提醒，打开「签到」页点扫码，拍二维码或从相册选图，确认后签到
+- **普通签到 / 拍照签到 / 手势签到** → 本应用不处理，请自己在学习通 App 里签
 
 ---
 
 ## 🎯 功能详解
 
-### 四种签到类型
+### 签到类型
 
-| 签到类型 | 自动化程度 | 说明 |
+| 签到类型 | 行为 | 说明 |
 |---|---|---|
-| **普通签到** | 全自动 | 检测到签到活动后自动提交，无需任何操作 |
-| **位置签到** | 全自动 | 自动读取老师发布的坐标，以老师位置为中心 10 米半径内生成签到点，模拟真实位置提交 |
-| **二维码签到** | 半自动 | 检测到后推送提醒，把任意签到二维码图片拖入软件窗口（或点击右上角「二维码签到」按钮上传），自动识别 enc 参数并完成签到。二维码更新后拖入新码即可 |
-| **拍照签到** | 手动 | 检测到后推送提醒，需在学习通 APP 中手动完成（本人到场拍摄，已停止自动支持） |
+| **位置签到** | 全自动 | 有课程位置或常用位置时自动提交（老师位置 10 米半径内漂移）；都没设时提醒你去地图上选 |
+| **二维码签到** | 半自动 | 收到后挂起并通知，扫码 / 相册识图后确认签到；可只选部分账号；二维码 10 分钟内有效 |
+| **普通签到** | 不代签 | 不提交、不提醒，留给你在学习通里签 |
+| **拍照 / 手势签到** | 不代签 | 本人拍摄与轨迹类无法自动完成 |
 
-> **手势/拍照签到**：检测到时会推送提醒，请在学习通 APP 中手动完成（轨迹/本人拍摄无法自动完成）。
+### 📡 检测方式：IM 实时推送
 
-### 📡 检测通道（IM / 轮询 / 课表）
+- 通过环信 token 直连，**每个账号一条独立长连接**，老师一发签到就收到
+- 不做定时轮询、不按课表触发；登录态失效时会自动尝试重新登录，仍失败会提醒你重新添加账号
+- 「我的 → 重新连接」可以手动重连所有账号的 IM
 
-- **IM 实时检测（新）**：通过环信 token 直连，老师一发签到就收到通知。v3.15.0 新恢复的通道，正在等真实课堂验证；验证前建议用默认的「混合」模式。
-- **轮询兜底（已验证）**：按配置的间隔定时拉取活动列表，是目前唯一经过验证的检测通道；课表填好后只扫当前时段的课。
-- **按课表签到**：按课表时间直接签到，适合签到时间固定的课。
-- 检测模式在软件内随时切换（混合 / 只 IM / 只轮询 / 按课表），不锁死。
+### 📍 位置签到
 
-### 智能防风控功能
+- 每门课可单独设「签到位置」（地图选点，默认落在你当前位置），也可加一个「常用位置」兜底
+- 提交时以老师发布的坐标为中心，在 10 米半径内生成签到点并做随机漂移，避免每次都是同一个点
+- 选点器内置高德地图（没配 key 时自动回落免 key 瓦片），手机上全屏显示
 
-- **模拟人类延迟**：检测到签到后不立刻提交，随机等待 30~300 秒（可配置）再签到，避免"老师刚发布你就秒签"被怀疑
-- **签到前确认**：检测到签到后先弹通知倒计时（默认 10 秒），可点击取消，超时自动签。适合"这门课今天想自己签"的场景
-- **智能轮询**：白天（默认 8:00-22:00）用配置的短间隔轮询，夜间自动切换为 3 倍长间隔，减少无效请求和被风控概率
-- **轮询抖动**：每次轮询叠加 0~抖动值的随机延迟，避免固定节奏被风控识别
+### 📷 扫码签到
 
-### 签到保障功能
+- 打开即出画面，不闪屏；取景框带绿色扫描线（与微信一致）
+- 识别成功后弹出确认卡，可勾选要签的账号；部分账号失败时凭证保留，可以换账号重试
+- 二维码里的 enc 只在内存里暂存，10 分钟过期
 
-- **签到后二次核对**：提交成功后再次查询学习通平台确认已签到，避免"显示成功实际没签上"
-- **失败自动重试**：签到失败自动重试（默认 3 次，间隔 5 秒），异常不影响后续签到
-- **课前预检查**：每天指定时间（默认早上 7 点）自动检查所有账号 Cookie 有效性和学习通网络连通性，有问题立即推送提醒，避免人到教室才发现登不上
-- **漏签预警**：每日签到日报中检查监听中的课程最近 3 天零签到，列出课程名单推送提醒
-- **看门狗监控**：持续监控 IM 连接和签到活动，超过 15 分钟无活动自动告警
+### 👥 多账号
 
-### 数据统计与可视化
+- 一台手机可挂多个学习通账号，各自独立统计
+- 一条推送会覆盖所有选了这门课的账号；没选这门课的账号不会去签，也不会刷失败通知
+- 可以给账号起别名，方便区分
 
-- **签到趋势图**：近 14 天签到成功/失败趋势，一目了然
-- **签到日历视图**：日历形式展示每天签到情况，绿色=成功，红色=失败
-- **课表页**：课程卡片网格，每门课显示老师、监听状态、签到成功/失败数，点击切换监听
-- **各账号独立统计**：总览页显示每个账号的成功数、失败数、成功率、最近签到时间
-- **每日签到日报**：每天指定时间（默认 22:00）推送当天签到汇总
-- **每周签到周报**：每周日推送本周签到统计
+### 🗓️ 课程课表
 
-### 实用工具
+- 「今日课表 / 全部课程」两段切换，显示课程封面、任课老师、班级群与签到记录
+- 点课程卡片可查看签到活动详情（时间、类型、账号、结果）
 
-- **课程备注**：给每门课加备注（如"老师爱点人""单周上课""周三在312"），课表页直接显示
-- **签到活动详情**：课表页点击「详情」查看某门课的所有签到记录（时间、类型、账号、结果）
-- **配置导入/导出**：一键导出配置（JSON，密码自动脱敏），换电脑或给同学用时一键迁移；并支持从文件导入还原
-- **网络诊断**：一键检测公网/登录域/课程接口/签到接口/IM 通道，失败给出原因和建议
-- **剪贴板识别**：开启 `web.watchClipboard` 后，复制或截图含签到二维码的图片即自动识别，无需手动拖入
-- **代理配置**：支持 HTTP 代理，网络受限环境下也能正常使用
-- **日志导出**：一键导出完整运行日志，方便排查问题
+### 🔔 通知与后台运行
 
-### 通知推送
+- 签到结果、二维码签到提醒、需要重新登录等都会发系统通知（可在「通用设置 → 签到通知」里关掉）
+- 首次启动会引导关闭电池优化，让 App 切到后台后仍能收到推送
+- 「通用设置」里还可以关掉触感反馈、开启连续扫码、折叠签到信息
 
-支持 **8 种**通知渠道，签到结果实时推送：
+### 🎨 外观
 
-- **钉钉机器人**：群机器人 Webhook
-- **Bark**：iOS 推送
-- **PushPlus**：微信推送
-- **邮件**：SMTP 邮件通知
-- **Telegram**：Bot 推送
-- **飞书**：群机器人 Webhook
-- **企业微信**：群机器人 Webhook
-- **Server酱**：微信推送
-- **桌面通知**：Windows 系统通知（默认开启）
+- 深色 / 浅色 / 跟随系统三态，另有纯黑档
+- 主题色可跟随系统强调色（Material You），也可在色板里选，或长按添加自定义色
+- 配色风格、液态玻璃、字体、文本缩放均可调；切换主题不再闪屏
 
-### 软件体验
+### 🔄 应用内更新
 
-- **自绘标题栏**：无边框自绘标题栏，去掉系统大黑边，标题栏与内置 UI 融为一体；顶栏常驻「运行模式 / 账号凭据 / 平台通道 / 待签提醒 / 更新」状态芯片，一眼看清全局健康度
-- **系统托盘**：关闭窗口最小化到托盘，后台继续运行；托盘菜单显示今日签到统计、最近签到记录
-- **免打扰时段**：可配置免打扰时间段，该时段内不推送桌面通知
-- **检查更新**：内置更新检测（基于 electron-updater）。**差分下载**——只下载发生变化的文件块（通常几 MB 到几十 MB，而非整个安装包）；下载完成后点「重启并更新」，软件**静默安装并自动重新打开**，全程无需重走安装向导。更新源自动探测国内镜像，失败时回退 GitHub 官方
-- **免责声明**：首次启动弹出免责声明，明确使用风险
+- 「关于」页可检查更新：先测速选最快的镜像源，再下载 APK 并直接调起安装
+- 校验值不对的包不会进入可安装状态；下载源失败会自动换下一个可信源
+
+### 🔒 数据与隐私
+
+- 账号、课程、课表、签到记录都存在应用私有区，卸载即清除
+- 密码不存明文：用系统安全存储里的密钥做 AES 加密
+- 不上传任何服务器；需要反馈问题时，用「诊断」里复制的诊断信息（不含账号密码）
 
 ---
-
-### 手机访问（局域网控制台）
-
-软件内置的控制台可以直接用手机浏览器打开，手机上也能看签到状态、临时补签、改配置。
-
-1. 在 `config.yaml` 里把 `web.host` 改成 `0.0.0.0`（允许局域网访问），并**务必设置 `web.token`**——否则同一网络下任何人都能打开你的控制台
-2. 重启软件，在电脑上执行 `ipconfig` 查到本机局域网 IP（形如 `192.168.1.100`）
-3. 手机连接同一个 Wi-Fi，浏览器访问 `http://192.168.1.100:3456/?token=你的token`
-4. 点浏览器菜单里的「**添加到主屏幕**」——界面是 PWA，添加后就像个独立 App（全屏、无地址栏）
-
-界面已按手机重新适配：**底部标签栏**（拇指可达区）、大号触控按钮、适配刘海屏与底部安全区。
-
-> ⚠️ **数据不出局域网**：手机只是"遥控器"，签到引擎始终运行在你的电脑上，账号凭据不会上传到任何服务器。
->
-> 📱 独立的**手机版 App** 已随 v3.15.0 发布（见上方「下载」表），与桌面版共用同一套签到引擎；上面说的局域网控制台仍可继续用。
-
-### 界面设计系统
-
-桌面端与手机上传页共用同一套 Design Tokens（源码：`src/server/voyra-ui.ts`，本软件唯一 UI 数值来源），
-所有颜色、字号、间距、圆角、阴影均可一处调整、全局生效。
-
-**气质定位：青绿工作台（Tactile Desk，四层表面 + 品牌青绿 + 克制动效的专业控制台）**，桌面端用这套语言；移动端自 v3.16.1 起换成靛蓝设计系统（3 Tab 导航），不再与桌面端共用。深色为默认档（近黑带一点青的画布，卡片靠 1px 发丝线 + 极轻阴影分层），浅色为对等档而非深色反转；品牌青绿（深色档 #80CEB9 / 浅色档 #196454）只用于导航激活、主按钮与关键点缀。
-**安静运作**：正常运行时主色收敛在中性灰阶之间，辅以低饱和品牌橙，不用跳跃色彩打扰；
-**异常显眼**：一旦发生异常（登录失效、课表未填满、连续扫描失败），用精准语义色（红/黄）在核心视线第一落点给出明确提示与一键修复入口。
-
-| 类别 | token | 规格 |
-|---|---|---|
-| 画布 / 表面 | `--bg-canvas` / `--bg-surface` / `--bg-surface-sub` | 深色默认：近黑画布 #0B0B0E + 面板 #131318 + 二级沉底 #1A1B20；浅色档 #F5F5F6 / #FFFFFF / #EFEFF1 |
-| 文字 | `--ink-primary` / `--ink-secondary` / `--ink-tertiary` | 深色档 15.8 / 8.5 / 5.1:1 三级对比；弱化档为核算下限，不再降 |
-| 描边 | `--line-dim` / `--line-strong` / `--line-focus` | 发丝线 rgba(255,255,255,.07) / 结构描边 .13 / 聚焦描边 2px |
-| 品牌色 | `--brand-50` ~ `--brand-700` | 超星暖橙；深色档主高亮 #F5884A、强调 #EF7429，浅色档沿用 #F78A46 / #EF7429 |
-| 语义色 | `--status-ok/warn/err/idle-*` | 每态 4 值（bg / line / ink / dot），深色档底色降彩度防发光 |
-| 字阶 | `--text-2xs` ~ `--text-2xl` | 8 档（11–28px，页标题 20 / 统计数字 24） |
-| 间距 | `--sp-1` ~ `--sp-10` | 8pt 网格（4/8/12/16/20/24/32/40） |
-| 圆角 | `--r-xs` ~ `--r-full` | 控件 8 / 卡片 12 / 浮层 16 / 胶囊 999px |
-| 阴影 | `--shadow-sm/md/lg/modal` | 中性阴影，仅浮层允许；卡片只靠发丝线 |
-| 动效 | `--dur-fast` / `--dur-base` / `--dur-slow` | 120 / 180 / 240ms，配 spring / out 曲线 |
-
-**主题系统**：支持深色 / 浅色 / 跟随系统三态（`html[data-theme]` 切换，偏好写入 `localStorage`，深色为默认档，侧栏底部一键循环切换），所有组件颜色均取自 token，不写死单组件内联色。
-**无障碍**：键盘焦点可见（`:focus-visible` 品牌聚焦环）、弹窗焦点闭环 + `Esc` 关闭、`prefers-reduced-motion` 全面降级。
-**零依赖自绘**：图表与进度环全部使用轻量内联 SVG 计算，不引入任何外部图表库，SSR 模板字符串架构不变。
-**语义色无障碍**：低对比度的 `--status-*-dot`（`#10B981` 约 2.3:1、`#F59E0B` 约 2.0:1，低于 WCAG AA 4.5:1）只用于色块 / 描边 / 圆点 / 图标 / SVG 填充，**不承载小字**；文字着色一律用深色高对比的 `--status-*-ink`。
-
-**与外部设计规范的有意偏离（6 处，按 Voyra 说明 §0.9 第 4 条登记）**：
-
-| # | 规范写法 | 本项目做法 | 原因 |
-|---|---|---|---|
-| 1 | 内联 `onclick=` | `addEventListener` + `data-*` 事件委托 | CSP 为 `script-src 'nonce-…'`，内联处理器会被静默拦死 |
-| 2 | `FormData` 上传 | 原始字节 `body: file` | 服务端按图片魔数校验原始字节，不解析 multipart |
-| 3 | `fill="var(…)"` 呈现属性 | 内联 `style="fill:var(…)"` | SVG 呈现属性对 `var()` 支持不稳 |
-| 4 | `id="topStatusStrip"` | 保留 `id="statusStrip"` | `scripts/validate-ui.js` 依赖旧 id 做门禁断言 |
-| 5 | `data-day` / `preserveAspectRatio="none"` | `data-dow` / 等比缩放 | 与既有实现一致；避免图表文字被拉伸 |
-| 6 | 课程页区分「已结课停用」 | 已实现（v3.11.0） | `/api/status` 已补 `isRetired`，课程卡带「已结课」徽标、状态胶囊区分「已结课停用」 |
-
-## 💻 界面介绍
-
-| 页面 | 功能 |
-|---|---|
-| **总览** | 4 个指标方块（监控课程 / 累计记录 / 签到成功 / 签到失败，含成功率等次级上下文）、近 14 天内联 SVG 走势图、账号运行卡片与最近活动流水、各账号独立统计 |
-| **课程清单** | 逐课管控：状态胶囊语义闭环（监控中 / 扫描异常(N) / 已手动暂停 / 已结课停用），开关即时生效并乐观回滚；Course ID / Class ID 收敛为次级可复制标签 |
-| **课表扫描** | 5 天 × 8 节网格 + 完整度进度条（未填满时明确提示当前走全天兜底轮询）；「智能推断填空」按历史签到时间生成建议并以金色描边高亮待核对；保存前对未填满的课表二次确认 |
-| **历史记录** | 签到日历（月历，点击查看当天明细）+ 紧凑流水表，支持「全部 / 成功 / 异常失败 / 二维码」即时筛选，导出 CSV、清空记录 |
-| **实时日志** | 按 DEBUG / INFO / WARN / ERROR 分级过滤；用户向上滚动时自动暂停滚屏锁定，并浮出「滚动至最新」按钮 |
-| **运行设置** | 分组卡片：扫描机制与防风控 / 钉钉群图通道 / 地理位置与网络 / 推送通知与免打扰 / 账号管理；危险操作独立成「数据与维护」危险区；时刻字段使用自绘滚轮选择器 |
-| **侧栏心跳** | 常驻展示引擎运行状态、账号在线数、监听端口与轮询周期；异常时指示灯转为黄色 |
-| **二维码签到** | 全局待办芯片（橙色脉冲）→ 拖入图片或手机同 Wi-Fi 打开带 token 的局域网上传地址 |
-
----
-
-## 🔧 配置文件（config.yaml）
-
-安装版位于 `%APPDATA%\学习通签到助手\config.yaml`（v3.10.1 之前装在程序目录，
-升级后首次启动会自动搬运过去；v3.17.8 改名后，旧目录 `%APPDATA%\学习通自动签到` 里的数据会在
-首次启动时整体复制到新目录，旧目录保留作备份）；从源码运行时位于项目根目录。首次运行自动生成。常用配置项：
-
-```yaml
-# 账号配置（密码 DPAPI 加密存储）
-accounts:
-  - username: 手机号
-    password: 加密后的密码
-
-# 监听配置
-listener:
-  mode: hybrid           # im = IM消息 | poll = 轮询 | hybrid = 两者
-  pollInterval: 30000    # 轮询间隔（毫秒）
-  pollJitter: 15000      # 轮询抖动（毫秒）
-
-# 签到配置
-checkin:
-  delay: { min: 15, max: 45 }      # 签到随机延迟（秒）
-  retry: { maxAttempts: 3, delayMs: 5000 }
-  verify: { enabled: true }          # 签到后二次核对
-  humanDelay: { enabled: false, minSeconds: 30, maxSeconds: 300 }  # 模拟人类延迟
-  confirmBefore: { enabled: false, waitSeconds: 10 }  # 签到前确认
-
-# 位置签到
-geo:
-  locationRadius: 10      # 位置签到半径（米）
-
-# 智能功能
-preCheck: { enabled: true, hour: 7 }       # 课前预检查
-smartPoll: { enabled: true, dayStart: 8, dayEnd: 22, nightMultiplier: 3 }  # 智能轮询
-report: { enabled: true, hour: 22, weekly: true }  # 每日/每周报告
-
-# 通知推送
-notify:
-  desktop: true            # 软件自带桌面弹窗，布尔值（false 关闭）；不是 {enabled: ...}
-  quiet: { enabled: false, start: "23:00", end: "07:00" }   # 免打扰时段，期间不弹桌面通知
-  channels:
-    - type: dingtalk      # 钉钉群机器人
-      enabled: false
-      config: { webhook: "", secret: "" }
-    - type: bark          # Bark iOS 推送
-      enabled: false
-      config: { url: "", key: "" }
-    - type: pushplus      # PushPlus 微信推送
-      enabled: false
-      config: { token: "" }
-    - type: email         # SMTP 邮件
-      enabled: false
-      config: { smtpHost: "", smtpPort: 465, from: "", password: "", to: "" }
-    - type: telegram      # Telegram Bot
-      enabled: false
-      config: { botToken: "", chatId: "" }
-    - type: feishu        # 飞书群机器人
-      enabled: false
-      config: { webhook: "" }
-    - type: wecom         # 企业微信群机器人
-      enabled: false
-      config: { webhook: "" }
-    - type: serverchan    # Server酱
-      enabled: false
-      config: { sendKey: "" }
-
-
-# 网络配置
-proxy: ""                 # HTTP 代理（可选）
-web:
-  port: 3456              # 控制台 / 上传页 / API 统一端口
-  host: 127.0.0.1         # 默认仅本机访问；改 0.0.0.0 可局域网访问（务必配 token）
-  watchClipboard: false   # 复制/截图含签到二维码时自动识别
-  token: ""               # 首次运行自动生成并写回；留空会导致控制台/上传页/API 全部 401
-
-# 手机可打开的上传页地址（二维码签到推送里给的链接）
-dingtalk:
-  publicUrl: ""           # 留空时自动用局域网 IP（需 web.host 非 127.0.0.1），同 Wi-Fi 下即可打开
-```
-
----
-
-## 📁 数据与备份
-
-安装版全部运行数据都在 `%APPDATA%\学习通签到助手\` 下（v3.17.8 改名，旧目录 `%APPDATA%\学习通自动签到` 的数据首次启动自动复制过来），卸载程序不会删除它们（重装数据还在）：
-
-| 文件 / 目录 | 作用 |
-|---|---|
-| `config.yaml` | 配置；账号密码与钉钉 AppSecret 为 DPAPI 加密串（绑定当前 Windows 用户，换机不可解密） |
-| `data/superstar-data.json` | 登录 Cookie、签到历史等键值 |
-| `data/superstar-data.json.corrupt-<时间>` | 数据文件损坏时自动保留的原件副本，出现即说明发生过一次容错重置 |
-| `data/history-backups/` | 每次「清空记录」前的历史备份，滚动保留最近 5 份 |
-| `data/sign-state.json` | 签到去重标记与失败计数（重启后不重复签到、不丢重试） |
-| `crash.log` | 未捕获异常记录；弹窗里会给出该文件路径 |
-| 日志文件 | 超过 10MB 自动轮转为同名 `.1` |
 
 ## 🔨 开发与验证
 
 ```bash
-npm run typecheck      # tsc --noEmit（已开启 strict + noImplicitAny）
-npm run build          # 编译到 build/ 并复制 SDK、生成内嵌配置
-npm test               # 61 条回归：纯逻辑 + 存储容错 + API 契约（真起 HTTP，无需网络/账号）
-npm run validate:ui    # 界面结构断言（无障碍语义、设计令牌、下载进度文案等）
-npm run security:check # 扫描暂存文件的敏感信息（同时由 pre-commit 钩子强制执行）
+npm install                       # 根依赖（共享签到引擎）
+npm --prefix mobile install       # 移动端依赖（Capacitor 与插件）
+
+npm run typecheck                 # 共享引擎类型检查（strict）
+npm run build                     # 编译共享引擎到 build/（测试用）
+npm test                          # 回归测试（不联网、不碰真实账号）
+npm --prefix mobile run build     # 移动端类型检查 + 打包 www/
+npm run security:check            # 扫描暂存文件的敏感信息（pre-commit 钩子也会跑）
 ```
 
-发布流程：改 `package.json` 版本 → 写 `docs/releases/vX.Y.Z.md` → 提交并打 tag 推送 →
-GitHub Actions 依次跑 build → **npm test（不过不打扰用户）** → electron-builder →
-发布 4 个 Windows 资产（带版本号的 exe、固定名 exe、`.blockmap`、`latest.yml`）；安卓 APK 由另一工作流挂载；iOS 已停止发布，各版本 Release 里的 IPA 已全部移除。
-自动更新只认 tag 与资产名，因此四者缺一即视为发布失败。
+发布：`node scripts/release.mjs <版本号> --notes <更新说明.md> --publish --yes --gh-user <账号>`
+（同步版本号 → 提交 / 打标签 / 推送 → CI 跑测试并创建 Release → 构建安卓 APK → 挂到 Release → 下载并核对 SHA-256）。
 
 ---
 
 ## 🧰 技术栈
 
-- **前端**：原生 HTML/CSS/JavaScript（服务端渲染单模板，无框架依赖）
-- **后端**：Node.js + TypeScript
-- **桌面壳**：Electron（自绘标题栏 + 系统托盘）
-- **打包**：electron-builder（NSIS 安装程序）
-- **签到引擎**：学习通 IM 实时通道 + 轮询兜底（混合模式）
-- **二维码识别**：jsQR（纯 JS 二维码解析）
-- **通知推送**：钉钉 / Bark / PushPlus / SMTP 邮件 / Telegram / 飞书 / 企业微信 / Server酱 / Windows 桌面通知
-- **数据存储**：YAML 配置 + JSON 历史记录与签到状态（`sign-state.json`，本地文件，无数据库）
-- **密码加密**：Windows DPAPI（数据保护 API）
+- **移动端壳**：Capacitor 7（安卓 WebView + 原生插件：相机、定位、本地通知、偏好存储、安全存储、键盘、状态栏）
+- **界面**：原生 HTML / CSS / JavaScript（无框架），样式拆成 tokens / themes / components 多份
+- **签到引擎**：TypeScript（`src/core`、`src/listeners`、`src/providers`），安卓与 iOS 共用同一份
+- **IM**：环信 Easemob SDK（每账号一条长连接）
+- **二维码识别**：jsQR
+- **地图**：高德地图（未配 key 时回落免 key 瓦片）
+- **打包**：esbuild 打 web 产物 → Gradle `assembleRelease` 出 APK
+- **存储**：应用私有区（Preferences 镜像文件系统）+ 系统安全存储里的 AES 密钥
 
 ---
 
@@ -1100,8 +892,8 @@ iOS Human Interface Guidelines 与 Design Tokens 规范，为桌面端与移动�
 
 ## 💬 反馈与贡献
 
-- 遇到问题或有新想法，请到 [Issues](https://github.com/liixnglinb/Superstar-checkin/issues) 提 issue，附上软件版本、系统版本和相关日志（`crash.log` 或实时日志页导出，**发之前去掉账号密码等敏感信息**）。
-- 欢迎提 PR：改代码前请先跑 `npm run typecheck && npm test && npm run validate:ui`，通过再提交。
+- 遇到问题或有新想法，请到 [Issues](https://github.com/liixnglinb/Superstar-checkin/issues) 提 issue，附上软件版本、系统版本和「我的 → 诊断」里复制的诊断信息（**发之前去掉账号密码等敏感信息**）。
+- 欢迎提 PR：改代码前请先跑 `npm run typecheck && npm test && npm --prefix mobile run build`，通过再提交。
 - 本项目使用 GPL-3.0 开源协议，详见 [LICENSE](LICENSE)。
 
 ## 📄 开源协议

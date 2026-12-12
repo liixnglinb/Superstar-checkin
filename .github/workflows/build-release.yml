@@ -1,16 +1,11 @@
 name: Build & Release
 
 # 触发方式
-#   1) 推送形如 v3.2.0 的标签  -> 自动构建 + 发布到同名 Release
+#   1) 推送形如 v3.2.0 的标签  -> 跑全量测试 + 创建同名 Release
 #   2) 手动触发（Actions 页 Run workflow）-> 输入版本号，效果相同
 #
-# 产物命名规则（务必保持）：
-#   下载页 https://lxlrwxs.top/checkin/ 使用 fixed 名
-#   releases/latest/download/SuperstarCheckin-Setup.exe ，
-#   软件内自动更新则取 Release 中第一个 .exe 资产。
-#   因此每次发布必须同时上传下面两个文件，且内容完全一致：
-#     SuperstarCheckin-Setup-<版本>.exe   带版本号，供存档/直链
-#     SuperstarCheckin-Setup.exe          固定名，供 latest 链接使用
+# 2026-12-12 起不再构建 Windows 安装包：桌面端已下线，分发只保留安卓 APK。
+# 安卓包由 build-android.yml 构建，再由 publish-mobile-stable-<版本>.yml 挂到这里的 Release 上。
 
 on:
   push:
@@ -31,9 +26,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-windows:
-    name: 构建 Windows 安装包
-    runs-on: windows-latest
+  create-release:
+    name: 测试并创建 Release
+    runs-on: ubuntu-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -70,24 +65,11 @@ jobs:
             exit 1
           fi
 
-      - name: 缓存 Electron 与 electron-builder 二进制
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/AppData/Local/electron/Cache
-            ~/AppData/Local/electron-builder/Cache
-          key: ${{ runner.os }}-electron-bin-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-electron-bin-
-
       - name: 安装依赖
         run: npm ci
 
       - name: 编译 TypeScript
         run: npm run build
-
-      - name: 验证界面结构
-        run: npm run validate:ui
 
       - name: 安装移动端依赖（测试要打 mobile 包）
         # v3.15.1 教训：beta.2/3/4 新加的移动端测试经 build-web.mjs 调
@@ -104,63 +86,23 @@ jobs:
           test -f node_modules/buffer/index.js || { echo "::error::mobile 依赖没装好：缺少 node_modules/buffer"; exit 1; }
 
       - name: 测试（node:test 全量）
-        # 测试不过就不打包：坏版本不该被装进用户机器
+        # 测试不过就不建 Release：坏版本不该被装进用户手机
         run: npm test
 
-      - name: 打包 NSIS 安装程序
-        # --publish never：electron-builder 检测到 CI 环境会自动触发隐式发布，
-        # 因无 GH_TOKEN 而失败（实测 v26）。发布统一交给下方 action-gh-release 步骤。
-        run: npx electron-builder --win nsis --x64 --publish never
-
-      - name: 准备发布资产
-        shell: bash
-        run: |
-          V="${{ steps.ver.outputs.version }}"
-          SRC="dist-electron/SuperstarCheckin-Setup-${V}.exe"
-          if [ ! -f "$SRC" ]; then
-            echo "::error::未找到打包产物 $SRC（artifactName 已改为 ASCII，请检查 package.json）"
-            ls -lh dist-electron/ || true
-            exit 1
-          fi
-          # 固定名副本：下载页 https://lxlrwxs.top/checkin/ 使用
-          # releases/latest/download/SuperstarCheckin-Setup.exe
-          cp "$SRC" "dist-electron/SuperstarCheckin-Setup.exe"
-          # latest.yml（版本清单）与 .blockmap（块指纹）是 electron-updater
-          # 差分更新的必需品，缺任一都会导致软件内更新失败
-          if [ ! -f "dist-electron/latest.yml" ]; then
-            echo "::error::缺少 latest.yml —— electron-updater 将无法工作"
-            exit 1
-          fi
-          if ! ls dist-electron/*.blockmap >/dev/null 2>&1; then
-            echo "::error::缺少 .blockmap —— 差分更新将退化为整包下载"
-            exit 1
-          fi
-          echo "--- 待上传资产 ---"
-          ls -lh dist-electron/*.exe dist-electron/latest.yml dist-electron/*.blockmap
-
-      - name: 校验更新资产一致性
-        run: node scripts/verify-release.js dist-electron "${{ steps.ver.outputs.version }}"
-
-      - name: 发布到 GitHub Release
+      - name: 创建 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: 学习通签到助手 v${{ steps.ver.outputs.version }}
-          files: |
-            dist-electron/SuperstarCheckin-Setup-${{ steps.ver.outputs.version }}.exe
-            dist-electron/SuperstarCheckin-Setup.exe
-            dist-electron/latest.yml
-            dist-electron/SuperstarCheckin-Setup-${{ steps.ver.outputs.version }}.exe.blockmap
-          fail_on_unmatched_files: true
           generate_release_notes: true
 
       - name: 输出摘要
         shell: bash
         run: |
           {
-            echo "### 构建完成"
+            echo "### Release 已创建"
             echo ""
             echo "- 版本：v${{ steps.ver.outputs.version }}"
-            echo "- 下载页固定链接：https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe"
-            echo "- 国内镜像链接：https://gh-proxy.com/https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-Setup.exe"
+            echo "- 安卓包固定链接：https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk"
+            echo "- 接下来：触发 Build Android → Publish Mobile Assets 把 APK 挂上来"
           } >> "$GITHUB_STEP_SUMMARY"

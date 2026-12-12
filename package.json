@@ -2,17 +2,12 @@
   "name": "chaoxing-auto-sign",
   "version": "3.21.15",
   "description": "Chaoxing (学习通) Auto Check-in System v3",
-  "main": "electron/main.js",
   "scripts": {
-    "dev": "ts-node src/index.ts",
-    "build": "tsc && node -e \"var fs=require('fs'),p=require('path');var s='src/sdk',d='build/sdk';fs.mkdirSync(d,{recursive:true});if(fs.existsSync(s))fs.readdirSync(s).forEach(f=>fs.copyFileSync(p.join(s,f),p.join(d,f)))\" && node embed-config.js",
-    "start": "node build/index.js",
+    "build": "tsc && node -e \"var fs=require('fs'),p=require('path');var s='src/sdk',d='build/sdk';fs.mkdirSync(d,{recursive:true});if(fs.existsSync(s))fs.readdirSync(s).forEach(f=>fs.copyFileSync(p.join(s,f),p.join(d,f)))\"",
     "typecheck": "tsc --noEmit",
-    "validate:ui": "node scripts/validate-ui.js",
     "test": "node --test \"tests/*.test.js\"",
     "security:check": "node scripts/check-secrets.js",
     "security:check:all": "node scripts/check-secrets.js --all",
-    "pack": "node build-sea.js",
     "dev:web": "npm --prefix mobile run dev",
     "build:web": "npm --prefix mobile run build",
     "sync:mobile": "npm --prefix mobile run build && npm --prefix mobile run sync"
@@ -31,10 +26,7 @@
     "chalk": "4",
     "cheerio": "1.0.0-rc.12",
     "crypto-js": "^4.2.0",
-    "dingtalk-stream": "^2.1.5",
-    "electron-updater": "^6.8.9",
     "jpeg-js": "^0.4.4",
-    "jsdom": "^24.0.0",
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
     "semver": "^7.8.5",
@@ -42,95 +34,17 @@
     "yaml": "^2.4.0"
   },
   "optionalDependencies": {
-    "nodemailer": "^10.0.2",
     "sharp": "^0.35.4"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0",
     "@types/crypto-js": "^4.2.0",
-    "@types/jsdom": "^21.0.0",
     "@types/node": "^20.0.0",
     "@types/pngjs": "^6.0.5",
     "@types/tough-cookie": "^4.0.5",
-    "@yao-pkg/pkg": "^6.22.0",
-    "electron": "^44.2.0",
-    "electron-builder": "^26.15.3",
     "esbuild": "^0.25.0",
-    "postject": "^1.0.0-alpha.6",
-    "resedit": "^3.1.0",
-    "ts-node": "^10.9.0",
     "typescript": "^5.4.0"
   },
   "engines": {
     "node": ">=18.0.0"
-  },
-  "productName": "学习通签到助手",
-  "build": {
-    "appId": "com.liixnglinb.chaoxing-checkin",
-    "productName": "学习通签到助手",
-    "directories": {
-      "output": "dist-electron",
-      "buildResources": "assets"
-    },
-    "files": [
-      "build/**/*",
-      "electron/**/*",
-      "assets/app-icon.ico",
-      "assets/app-icon.png",
-      "!node_modules/sharp/**",
-      "!node_modules/electron/**",
-      "!node_modules/**/*.md",
-      "!node_modules/**/*.txt",
-      "!node_modules/**/*.map",
-      "!node_modules/**/test/**",
-      "!node_modules/**/tests/**",
-      "!node_modules/**/.github/**",
-      "!node_modules/**/LICENSE*",
-      "!node_modules/**/CHANGELOG*",
-      "!node_modules/**/HISTORY*"
-    ],
-    "asar": true,
-    "npmRebuild": false,
-    "electronLanguages": [
-      "zh-CN",
-      "en-US"
-    ],
-    "win": {
-      "icon": "assets/app-icon.ico",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "artifactName": "SuperstarCheckin-Setup-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "学习通签到助手",
-      "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false,
-      "artifactName": "SuperstarCheckin-Setup-${version}.${ext}"
-    },
-    "asarUnpack": [
-      "node_modules/**/*.node"
-    ],
-    "compression": "normal",
-    "releaseInfo": {
-      "releaseNotes": "更新内容请在 GitHub Releases 页面查看；安装版会在软件内提示新版本并显示更新说明。"
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "liixnglinb",
-        "repo": "Superstar-checkin"
-      }
-    ]
   }
 }

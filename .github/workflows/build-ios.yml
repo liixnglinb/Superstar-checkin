@@ -4,7 +4,7 @@
 # 本工作流原样保留备用，发版流程不再触发它。
 # 正式版 v3.15.1 起：本工作流打出的 IPA 直接挂到正式版 Release 上
 # （见 publish-mobile-stable-3.16.1.yml），文件名用 -stable- 后缀。
-# Windows 正式版仍走 .github/workflows/build-release.yml（NSIS）。
+# 正式版 Release 由 .github/workflows/build-release.yml 创建（只建 Release，不出安装包）。
 # 本工作流打的是 DEBUG + CODE_SIGNING_ALLOWED=NO 的未签名包，
 # 需用 AltStore / Sideloadly 自签安装；免费 Apple ID 证书 7 天过期，
 # 到期重签一次。有 Apple Developer 账号后可改为签名打包。

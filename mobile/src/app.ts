@@ -116,8 +116,6 @@ let presetEdit: { courseId: string; courseName: string } | null = null
 /* 分享弹窗用的线性图标（24px，与全站图标同一套画法） */
 const ICON_SHARE_24 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
-const ICON_MONITOR_24 =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>'
 const ICON_PHONE_24 =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>'
 const ICON_GLOBE_24 =
@@ -3337,12 +3335,6 @@ const DOWNLOAD_PAGE_URL = 'https://lxlrwxs.top/checkin/'
 /** 复制出去发给朋友的一段话 */
 const SHARE_TEXT = `学习通签到助手｜自动监听课程签到（普通 / 位置 / 二维码），纯开源无广告。下载页：${DOWNLOAD_PAGE_URL}`
 const SHARE_LINKS = [
-  {
-    name: 'Windows 桌面版',
-    sub: '安装包 · 电脑端',
-    url: `${REPO_URL}/releases/latest/download/SuperstarCheckin-Setup.exe`,
-    icon: ICON_MONITOR_24,
-  },
   {
     name: '安卓版',
     sub: 'APK · 可直接覆盖安装',

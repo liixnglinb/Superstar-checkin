@@ -1,5 +1,4 @@
 import * as fs from 'fs'
-import * as path from 'path'
 import YAML from 'yaml'
 import { writeFileAtomic } from '../utils/fs'
 import type { AppConfig } from '../types'
@@ -7,13 +6,6 @@ import { DEFAULTS } from '../constants'
 import { logger } from '../utils/logger'
 import { decryptPassword, encryptPassword, isEncrypted } from '../utils/crypto'
 import { asTimeString } from '../utils/validate'
-
-/**
- * 打包为独立 exe 时，由 build-sea.js 通过 esbuild define 注入当前 config.yaml 的 base64。
- * 源码直接运行时该变量不存在（undefined），走内置默认配置。
- * 作用：用户拿到单个 exe 后首次双击，无需手动准备配置文件即可开箱即用。
- */
-declare const __EMBEDDED_CONFIG_B64__: string | undefined
 
 const DEFAULT_CONFIG: Partial<AppConfig> = {
   accounts: [],
@@ -159,8 +151,7 @@ export function defaultConfig(): AppConfig {
 }
 
 /**
- * 首次运行引导：无配置文件时生成一份。
- * 优先使用打包时内嵌的配置（含账号，开箱即用）；没有内嵌配置则用默认值生成空模板。
+ * 首次运行引导：无配置文件时用默认配置生成一份空模板（账号留空，用户在软件里添加）。
  */
 /** 免打扰时段容错：本软件写出的 `start: 23:00` 不带引号，YAML 1.1 工具（实测 PyYAML）会读成 1380 */
 function normalizeQuiet(config: AppConfig): void {
@@ -176,36 +167,7 @@ function normalizeQuiet(config: AppConfig): void {
 }
 
 function bootstrapConfig(filePath: string): AppConfig {
-  let embedded: any = null
-  if (typeof __EMBEDDED_CONFIG_B64__ !== 'undefined' && __EMBEDDED_CONFIG_B64__) {
-    try {
-      const text = Buffer.from(__EMBEDDED_CONFIG_B64__, 'base64').toString('utf-8')
-      embedded = YAML.parse(text)
-      logger.info('已载入内置配置（首次运行自动写入 config.yaml）')
-    } catch (e: any) {
-      logger.warn(`内置配置解析失败，使用默认模板: ${e.message}`)
-      embedded = null
-    }
-  }
-
-  // Electron 打包版：从 asar 内 build/embedded-config.json 读取内嵌配置
-  if (!embedded) {
-    try {
-      const ep = path.join(__dirname, '..', 'embedded-config.json')
-      if (fs.existsSync(ep)) {
-        const raw = JSON.parse(fs.readFileSync(ep, 'utf-8'))
-        if (raw && raw.b64) {
-          embedded = YAML.parse(Buffer.from(raw.b64, 'base64').toString('utf-8'))
-          logger.info('已载入 asar 内置配置（首次运行自动写入 config.yaml）')
-        }
-      }
-    } catch (e: any) {
-      logger.warn(`asar 内置配置读取失败，使用默认模板: ${e.message}`)
-      embedded = null
-    }
-  }
-
-  const merged = deepMerge(DEFAULT_CONFIG, embedded || {}) as AppConfig
+  const merged = deepMerge(DEFAULT_CONFIG, {}) as AppConfig
   if (!merged.accounts) merged.accounts = []
 
   writeFileAtomic(filePath, YAML.stringify(merged))

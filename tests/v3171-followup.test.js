@@ -1,5 +1,5 @@
 ﻿/**
- * v3.17.1 follow-up 回归测试（桌面 IM atype 74 / GPS 漂移常开 / 头像字段兼容 /
+ * v3.17.1 follow-up 回归测试（GPS 漂移常开 / 头像字段兼容 /
  * 二维码课名取回 / 移动端引擎接线）。
  *
  * 全部不联网、不碰真实账号：行为类用注入或纯函数，源码类直接读 src 断言
@@ -40,24 +40,6 @@ function makeConfig(antiDetect = {}) {
     notify: { channels: [], desktop: false },
   }
 }
-
-// ===================== 任务一：桌面端 IM 漏 atype 74 =====================
-
-test('src/index.ts：IM 回调复用 isImCheckinActivity，不再内联只认 atype 2 的判断', () => {
-  const source = readSource(src('index.ts'))
-  assert.ok(
-    source.includes('isImCheckinActivity'),
-    '应从 listeners/im-listener 引入并调用 isImCheckinActivity',
-  )
-  assert.ok(
-    source.includes('const isCheckin = isImCheckinActivity(att)'),
-    '签到判定应直接复用共用函数',
-  )
-  assert.ok(
-    !/att\.atype === 2 \|\|/.test(source),
-    '不应再保留只认 atype 2 的内联判断（会漏掉 atype 74）',
-  )
-})
 
 // ===================== 任务三：位置漂移无条件常开 =====================
 

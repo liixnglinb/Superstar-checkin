@@ -1,6 +1,6 @@
 # 移动端（Android / iOS）
 
-学习通签到助手的手机版：真正能装的原生壳 + 桌面端同款签到引擎。
+学习通签到助手的手机版：真正能装的原生壳 + 与仓库 `src/` 共用的同一套签到引擎。
 
 ## 技术路线决策：Capacitor（不是 Flutter 重写）
 
@@ -27,16 +27,12 @@
 └── src/app.ts —— 移动端 UI（签到/课程/扫码/我的，FlClash 风格深色界面）
 ```
 
-## 检测方式（三种可切换，不锁死）
+## 检测方式（只有 IM 实时推送）
 
-App 内「签到」页可切换，存在 Preferences `mob-mode`：
+App 不做定时轮询、不按课表触发：每个账号一条环信长连接（`src/listeners/im-listener.ts`），
+老师一发布签到就收到推送。登录态失效会自动尝试重新登录，仍失败时发通知提醒重新添加账号。
 
-- `hybrid`（默认，与桌面一致）：IM 推送 + 轮询兜底同时跑。
-- `im`：仅 IM 推送（环信直连，2026-12-06 刚恢复，**未经真实账号验证**，慎用）。
-- `poll`：仅轮询（唯一已验证通道，30s 间隔 + 抖动）。
-- `timetable`：课表定时触发（到上课时段才扫描课程活动，Kai 之前提的方向）。
-
-IM 未验证通过前，默认 hybrid，轮询始终兜底。
+> 历史模式名（`hybrid` / `im` / `poll` / `timetable`）只剩类型与文案兼容，界面不再提供切换。
 
 ## 账号凭据
 
@@ -85,13 +81,14 @@ npx cap open android   # Android Studio；或 npx cap open ios（需 macOS + Xco
   `SuperstarCheckin-3.15.2-stable-android.apk`（debug 包，可直接安装）。
 - `.github/workflows/build-ios.yml`：macOS runner，`xcodebuild` 不签名，
   产物 `SuperstarCheckin-3.15.2-stable-ios.ipa`（AltStore 侧载）。
-- 两个工作流都是 `workflow_dispatch` 手动触发；正式版发布仍走原有
-  `build-release.yml`（Windows NSIS）。
+- 两个工作流都是 `workflow_dispatch` 手动触发；正式版 Release 由
+  `build-release.yml` 创建（跑全量测试 + 只建 Release，不出安装包），
+  APK 再由 `publish-mobile-stable-<版本>.yml` 挂上去。
 
 ## 目录
 
-- `src/app.ts` —— UI 入口（4 个 Tab）
-- `src/engine.ts` —— 引擎接线（启动、三种检测、扫码签到、手动扫描）
+- `src/app.ts` —— UI 入口（3 个 Tab：签到 / 课程课表 / 我的）
+- `src/engine.ts` —— 引擎接线（启动、IM 监听、扫码签到、手动扫描）
 - `src/mobile-fs.ts` —— fs 镜像持久化（Preferences）
 - `src/secure-store.ts` —— AES 密钥管理 + 密码加密后端注册
 - `src/shims/` —— Node 专属依赖的浏览器替换（见 `ENGINE-AUDIT.md`）
