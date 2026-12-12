@@ -169,8 +169,9 @@ function readColorScheme(): ColorScheme {
 function readGlass(): GlassMode {
   const v = readStr(GLASS_KEY)
   if (v === 'none' || v === 'standard' || v === 'ultra') return v
-  // iOS 上 backdrop-filter 很贵：没选过就默认「无」，用户显式选了才启用
-  return isIOS() ? 'none' : 'standard'
+  // iOS 上 backdrop-filter 很贵：没选过就默认「无」，用户显式选了才启用。
+  // 自带内核的安卓预览版（构建时注入 window.__VOYRA_PREVIEW__）同样默认「无」：磨砂是页面上最贵的一笔
+  return isIOS() || (window as any).__VOYRA_PREVIEW__ ? 'none' : 'standard'
 }
 function readFont(): FontMode {
   const v = readStr(FONT_KEY)
@@ -462,6 +463,57 @@ function applyAppearance(): void {
   applyAccent()
 }
 applyAppearance()
+
+// —— 帧率浮层（诊断页开关）：rAF 实测帧数 + 屏幕刷新率，用来确认高刷是否真的生效 ——
+const FPS_METER_KEY = 'voyra-fps-meter'
+function readFpsMeter(): boolean {
+  return readStr(FPS_METER_KEY) === '1'
+}
+function writeFpsMeter(on: boolean): void {
+  writeStr(FPS_METER_KEY, on ? '1' : '')
+}
+let fpsEl: HTMLElement | null = null
+let fpsRaf = 0
+let fpsHz = 0
+function setFpsMeter(on: boolean): void {
+  if (!on) {
+    if (fpsRaf) cancelAnimationFrame(fpsRaf)
+    fpsRaf = 0
+    fpsEl?.remove()
+    fpsEl = null
+    return
+  }
+  if (fpsEl) return
+  const el = document.createElement('div')
+  el.className = 'fps-meter'
+  el.textContent = '… fps'
+  document.body.appendChild(el)
+  fpsEl = el
+  // 屏幕刷新率问原生插件（没有插件的浏览器 / iOS 静默跳过）
+  try {
+    void (window as any).Capacitor?.Plugins?.Display?.getInfo?.()
+      ?.then((r: any) => {
+        fpsHz = Number(r?.refreshRate || 0)
+      })
+      ?.catch?.(() => {})
+  } catch {
+    /* 插件不可用：只显示实测帧数 */
+  }
+  let frames = 0
+  let last = performance.now()
+  const tick = (now: number): void => {
+    frames++
+    if (now - last >= 500) {
+      const fps = (frames * 1000) / (now - last)
+      el.textContent = `${fps.toFixed(0)} fps${fpsHz ? ` · 屏幕 ${fpsHz.toFixed(0)}Hz` : ''}`
+      frames = 0
+      last = now
+    }
+    fpsRaf = requestAnimationFrame(tick)
+  }
+  fpsRaf = requestAnimationFrame(tick)
+}
+setFpsMeter(readFpsMeter())
 
 /** 下拉箭头（设置分组行用，展开时转 180°） */
 const ICON_CHEV_DOWN =
@@ -2547,6 +2599,10 @@ function renderSettingsPage(): void {
         <div class="grow-main"><div class="grow-t">诊断信息</div><div class="grow-s">${data.getDiagnostics().length} 条</div></div>
         <button class="btn-text" id="btn-copy-diag" aria-label="复制诊断信息">复制</button>
       </div>
+      <div class="set-line set-line-plain">
+        <div class="grow-main"><div class="grow-t">显示帧率</div><div class="grow-s">左上角实时显示帧数与屏幕刷新率</div></div>
+        <button class="switch ${readFpsMeter() ? 'is-on' : ''}" type="button" role="switch" aria-checked="${readFpsMeter()}" data-fps-meter aria-label="显示帧率"></button>
+      </div>
       <details class="diag-details">
         <summary><div class="grow-main"><div class="grow-t">运行日志</div><div class="grow-s">最近 ${logs.length} 条</div></div><span class="chev">${ICON_CHEV_16}</span></summary>
         <div class="diag-body"><div class="log">${logs.map((l: any) => `<div><b>${fmtTime(l.at)}</b> ${esc(l.text)}</div>`).join('') || '—'}</div></div>
@@ -2641,7 +2697,7 @@ function renderAboutPage(): void {
   <div class="group">
     <div class="set-line set-line-plain">
       ${ICON_SET_ABOUT}
-      <div class="grow-main"><div class="grow-t">签名 7 天到期</div><div class="grow-s">由 AltStore / SideStore 自动续签；续签失败时打开签名工具点「刷新」</div></div>
+      <div class="grow-main"><div class="grow-t">签名 7 天到期</div><div class="grow-s is-wrap">由 AltStore / SideStore 自动续签；续签失败时打开签名工具点「刷新」</div></div>
     </div>
     <button class="set-line set-line-btn" type="button" id="btn-about-source">
       ${ICON_SET_CHANNEL}
@@ -3403,11 +3459,25 @@ const IOS_GUIDE_URL = 'https://lxlrwxs.top/checkin/ios.html'
 const ALTSTORE_SOURCE_URL = 'https://lxlrwxs.top/checkin/altstore-source.json'
 /** 复制出去发给朋友的一段话 */
 const SHARE_TEXT = `学习通签到助手｜自动监听课程签到（普通 / 位置 / 二维码），纯开源无广告。下载页：${DOWNLOAD_PAGE_URL}`
+/** 预览版（自带 Chromium 内核）的下载地址：GitHub 预发布，发新版时一起改 */
+const PREVIEW_APK_URL = `${REPO_URL}/releases/download/v3.21.16-preview.4/SuperstarCheckin-3.21.16-preview.4-openwebview.apk`
 const SHARE_LINKS = [
   {
-    name: '安卓版',
+    name: '安卓正式版',
     sub: 'APK · 可直接覆盖安装',
     url: `${REPO_URL}/releases/latest/download/SuperstarCheckin-stable-android.apk`,
+    icon: ICON_PHONE_24,
+  },
+  {
+    name: '安卓预览版',
+    sub: '自带 Chromium 内核 · 高刷',
+    url: PREVIEW_APK_URL,
+    icon: ICON_PHONE_24,
+  },
+  {
+    name: 'iOS 版',
+    sub: '未签名 IPA · 需自签',
+    url: IOS_GUIDE_URL,
     icon: ICON_PHONE_24,
   },
   {
@@ -3434,7 +3504,7 @@ function openShare(): void {
       <span class="share-badge" aria-hidden="true">${ICON_SHARE_24}</span>
       <h3 class="share-title">分享给朋友</h3>
       <p class="share-text">如果觉得这个软件好用，<br>就把它分享给你的朋友吧。</p>
-      <p class="share-hint">任选一个链接发给他们，点开就能下载</p>
+      <p class="share-hint">任选一个入口发给他们，点开就能下载</p>
       <div class="share-links">${rows}</div>
       <div class="share-star">
         <p class="share-star-text"><span class="share-star-ico" aria-hidden="true">${ICON_STAR_24}</span>对你有帮助的话，请去 GitHub 上点个星，这对我的意义重大</p>
@@ -4557,6 +4627,15 @@ function bindPanels(): void {
       notify.desktop = notify.desktop === false
       engine.saveConfig()
       setSwitch(b, notify.desktop)
+    }),
+  )
+  // 诊断：帧率浮层开关（就地切换，不整页重绘）
+  q('[data-fps-meter]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const on = !readFpsMeter()
+      writeFpsMeter(on)
+      setSwitch(b, on)
+      setFpsMeter(on)
     }),
   )
   // 我的：诊断（复制诊断信息；剪贴板不可用时退化为选中原文手动复制）

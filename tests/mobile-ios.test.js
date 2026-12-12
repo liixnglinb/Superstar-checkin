@@ -177,7 +177,10 @@ test('mobile/src/app.ts：关于页有 iOS 签名说明、复制源地址与安�
 test('mobile/src/app.ts：账号输入用数字键盘；iOS 默认关闭液态玻璃', () => {
   const source = readSource(mobileSrc('app.ts'))
   assert.ok(source.includes('id="acc-user" placeholder="学习通账号" inputmode="numeric"'), '手机号弹数字键盘')
-  assert.ok(source.includes("return isIOS() ? 'none' : 'standard'"), 'iOS 上 backdrop-filter 很贵：默认「无」')
+  assert.ok(
+    source.includes("return isIOS() || (window as any).__VOYRA_PREVIEW__ ? 'none' : 'standard'"),
+    'iOS 与自带内核的安卓预览版默认「无」（backdrop-filter 很贵）',
+  )
 })
 
 test('mobile/src/engine.ts：图片请求先试 WebView 自身 UA，失败再退到已验证的兜底 UA', () => {

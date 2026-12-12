@@ -44,6 +44,9 @@
 	</dict>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- 高刷：允许 iPhone 上的 Core Animation 超过 60 帧（ProMotion 机型可到 120Hz），WebView 的滚动与动画跟着屏幕刷新率走 -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

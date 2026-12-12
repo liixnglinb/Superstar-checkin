@@ -25,7 +25,8 @@
     root.setAttribute('data-nav', get('voyra-nav-style', 'floating') === 'docked' ? 'docked' : 'floating');
     root.setAttribute('data-tab-anim', get('voyra-tab-anim', 'fade') === 'slide' ? 'slide' : 'fade');
     root.setAttribute('data-black', get('voyra-black-mode', 'standard') === 'pure' ? 'pure' : 'standard');
-    var glass = get('voyra-glass', 'standard');
+    // 自带内核的安卓预览版（构建时注入 window.__VOYRA_PREVIEW__）默认关掉磨砂：流畅优先
+    var glass = get('voyra-glass', window.__VOYRA_PREVIEW__ ? 'none' : 'standard');
     root.setAttribute('data-glass', glass === 'none' || glass === 'ultra' ? glass : 'standard');
     var font = get('voyra-font', 'default');
     root.setAttribute('data-font', font === 'serif' || font === 'mono' ? font : 'default');

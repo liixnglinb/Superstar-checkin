@@ -117,3 +117,20 @@ button,
     transition-duration: 0.01ms !important;
   }
 }
+
+/* —— 帧率浮层（诊断页开关）：只读显示，不拦触摸、不参与布局 —— */
+.fps-meter {
+  position: fixed;
+  top: calc(var(--safe-top, 0px) + 56px);
+  left: calc(var(--safe-left, 0px) + 12px);
+  z-index: 999;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #ffffff;
+  font: 600 11px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

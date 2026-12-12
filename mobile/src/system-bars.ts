@@ -16,7 +16,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { isIOS } from './platform'
 
 interface SystemBarsPlugin {
-  setStyle(options: { background: string; darkIcons: boolean }): Promise<{ top?: number; bottom?: number }>
+  setStyle(options: { background: string; darkIcons: boolean }): Promise<{ top?: number; bottom?: number; left?: number; right?: number }>
 }
 
 const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
@@ -58,9 +58,14 @@ export function applySystemBars(theme: 'light' | 'dark', pure = false): void {
       const clamp = (v: number, max: number) => Math.min(Math.max(0, Math.round(v / dpr)), max)
       const top = clamp(Number(r?.top || 0), 64)
       const bottom = clamp(Number(r?.bottom || 0), 48)
+      // 横屏时挖孔 / 导航栏在左右两侧：同样要留出内边距，否则内容会被刘海盖住
+      const left = clamp(Number(r?.left || 0), 64)
+      const right = clamp(Number(r?.right || 0), 64)
       const el = document.documentElement
       if (top > 0) el.style.setProperty('--safe-top', `${top}px`)
       if (bottom > 0) el.style.setProperty('--safe-bottom', `${bottom}px`)
+      if (left > 0) el.style.setProperty('--safe-left', `${left}px`)
+      if (right > 0) el.style.setProperty('--safe-right', `${right}px`)
     })
     .catch(() => {
       /* 插件不可用（旧包）时静默跳过：系统栏颜色只是外观，不影响功能 */

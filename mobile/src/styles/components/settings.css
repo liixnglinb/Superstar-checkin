@@ -25,6 +25,11 @@ button.set-line:active { background: var(--bg-surface-alt); }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 说明性副标题（不是地址）：允许折行，别把关键信息省略掉 */
+.set-line .grow-s.is-wrap {
+  white-space: normal;
+  overflow: visible;
+}
 .set-line .chev,
 .set-line .ext {
   width: 18px;

@@ -72,18 +72,27 @@ public class SystemBarsPlugin extends Plugin {
                     }
                 }
 
-                // WebView 的 env(safe-area-inset-*) 在安卓上不含状态栏 / 导航栏高度，所以自己量
+                // WebView 的 env(safe-area-inset-*) 在安卓上不含状态栏 / 导航栏高度，所以自己量。
+                // 挖孔（displayCutout）也要算进来：横屏时内容会画到挖孔下面，不留边就被刘海盖住。
                 int top = 0;
                 int bottom = 0;
+                int left = 0;
+                int right = 0;
                 WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(window.getDecorView());
                 if (insets != null) {
-                    Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+                    Insets sys = insets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                    );
                     top = sys.top;
                     bottom = sys.bottom;
+                    left = sys.left;
+                    right = sys.right;
                 }
                 JSObject ret = new JSObject();
                 ret.put("top", top);
                 ret.put("bottom", bottom);
+                ret.put("left", left);
+                ret.put("right", right);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("设置系统栏失败：" + e.getMessage());
