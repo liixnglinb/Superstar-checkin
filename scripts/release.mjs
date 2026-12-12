@@ -175,6 +175,12 @@ async function main() {
   edit('mobile/package.json', (t) => t.replace(`"version": "${from}"`, `"version": "${version}"`))
   edit('mobile/src/version.ts', (t) => t.replace(`APP_VERSION = '${from}'`, `APP_VERSION = '${version}'`))
   edit('mobile/version.json', nextVersionCode)
+  // iOS 工程里的版本号也要跟着走（tests/mobile-ios.test.js 会核对它与 APP_VERSION / versionCode 一致）
+  edit('mobile/ios/App/App.xcodeproj/project.pbxproj', (t) =>
+    t
+      .replace(/MARKETING_VERSION = [\d.]+;/g, `MARKETING_VERSION = ${version};`)
+      .replace(/CURRENT_PROJECT_VERSION = \d+;/g, `CURRENT_PROJECT_VERSION = ${JSON.parse(read('mobile/version.json')).versionCode};`),
+  )
   for (const f of VERSION_TESTS) edit(f, (t) => bumpText(t, from, version))
   edit('.github/workflows/build-android.yml', (t) => bumpText(t, from, version))
   // 2) 新的发布工作流：复制上一版
