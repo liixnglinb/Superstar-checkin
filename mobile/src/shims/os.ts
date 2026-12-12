@@ -1,10 +1,13 @@
 /**
- * os 最小替代（移动端）：chalk → supports-color 会动态 require('os')；
- * 桌面 index.ts 的 getLanIp 也用 require('os')（移动端不进包，留着兜底）。
+ * os 最小替代（移动端）：chalk → supports-color 会动态 require('os')。
+ *
+ * platform() 给真实平台（iOS / Android），浏览器预览仍按旧的 'android' 兜底，
+ * 避免 chalk 之类按平台字符串判断的依赖行为变化。
  */
+import { platform as appPlatform } from '../platform'
 
 export function platform(): string {
-  return 'android'
+  return appPlatform() === 'ios' ? 'ios' : 'android'
 }
 
 export function release(): string {

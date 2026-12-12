@@ -7,7 +7,12 @@
 }
 
 /* 文本缩放的唯一入口：根字号 = 16px × --ts，全站字阶一律写 rem（100% 时 1rem = 16px，与旧 px 值逐一对应） */
-html { font-size: calc(16px * var(--ts)); }
+html {
+  font-size: calc(16px * var(--ts));
+  /* iOS 横屏时别让系统自动放大字号 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 html, body {
   margin: 0;
@@ -16,6 +21,10 @@ html, body {
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
+  /* iOS：长按不弹选词 / 放大镜 / 分享菜单（像原生 App）；输入框与需要复制的文本在下面单独放开 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 body {
   background-color: var(--bg-canvas);
@@ -32,6 +41,13 @@ button, input, select, textarea {
   color: inherit;
 }
 button { cursor: pointer; }
+
+/* 需要用户选中 / 复制的区域：输入框与诊断原文 */
+input, textarea, select, #diag-text {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
 
 /* —————————————————————————— 壳层 —————————————————————————— */
 .app-shell {

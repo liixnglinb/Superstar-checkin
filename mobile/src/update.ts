@@ -105,7 +105,7 @@ export function compareVersion(a: string, b: string): number {
 }
 
 // —— 更新内容条目（按条展示，每条带一个标签）——
-// 解析规则与桌面端共用同一份：src/utils/release-notes.ts（那边把函数源码嵌进页面脚本）
+// 解析规则统一用 src/utils/release-notes.ts（安卓与 iOS 共用同一份）
 import { parseNoteItems, type NoteItem, type NoteTag } from '../../src/utils/release-notes'
 export { parseNoteItems }
 export type { NoteItem, NoteTag }

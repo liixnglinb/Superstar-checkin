@@ -48,6 +48,7 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { applySystemBars } from './system-bars'
 import { fetchSystemAccent } from './system-accent'
+import { isIOS } from './platform'
 import type { LocationPickerHandle } from './location-picker'
 import { bindMobileShellNavigation, hapticLight, hapticSelection, hapticSuccess, hapticError, hapticsEnabled, setHapticsEnabled, type MainTab } from './ui-navigation'
 import { bindOnce } from './bind-once'
@@ -55,6 +56,7 @@ import {
   startKeepAlive,
   isIgnoringBatteryOptimizations,
   requestIgnoreBatteryOptimizations,
+  requestScreenWakeLock,
 } from './keep-alive'
 import { SLOTS, WEEKDAYS } from '../../src/providers/timetable'
 import { wgs84ToGcj02 } from '../../src/utils/gcj'
@@ -166,7 +168,9 @@ function readColorScheme(): ColorScheme {
 }
 function readGlass(): GlassMode {
   const v = readStr(GLASS_KEY)
-  return v === 'none' || v === 'ultra' ? v : 'standard'
+  if (v === 'none' || v === 'standard' || v === 'ultra') return v
+  // iOS 上 backdrop-filter 很贵：没选过就默认「无」，用户显式选了才启用
+  return isIOS() ? 'none' : 'standard'
 }
 function readFont(): FontMode {
   const v = readStr(FONT_KEY)
@@ -1847,6 +1851,8 @@ function formatEta(sec: number): string {
  * 任何环节失败都回落「系统浏览器下载」，不让用户卡在更新上。
  */
 async function runInAppUpdate(url: string, dlg: NonNullable<ModalState>, base: string): Promise<void> {
+  // iOS 没有 APK 安装器：即便将来插件存在也不走这条路
+  if (isIOS()) return
   if (updateDownloading) return
   updateDownloading = true
   // 点了「立即更新」必须立刻有反馈：按钮禁用 + 弹窗原地显示状态 + 一条提示。
@@ -2057,7 +2063,30 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
   const r = await checkForUpdate()
   updateChecking = false
   updateResult = r
-  if (r.status === 'new') {
+  if (r.status === 'new' && isIOS()) {
+    // iOS 没有应用内安装：IPA 也要重新签名，交给下载页与签名工具（AltStore / SideStore）
+    const current = buildMeta?.version || APP_VERSION
+    const latestVer = String(r.latest || '')
+    const head = versionHeadHtml(latestVer, current)
+    let notes: ReleaseNote[] = []
+    try {
+      notes = await fetchReleaseNotesSince(current, 6)
+    } catch {
+      /* 拿不到就只显示版本信息 */
+    }
+    const items = notes.find((n) => n.version === latestVer)?.items || []
+    updateStatusText = `发现新版本 ${latestVer}（iOS 需重新签名安装）`
+    openConfirm({
+      title: '发现新版本',
+      msg: '',
+      html: `${head}<div class="upd-status">iOS 版需要重新签名安装：请到下载页获取最新 IPA，用 AltStore / SideStore 自签后安装。</div>${items.length ? `<div class="upd-notes"><div class="upd-notes-title">本次更新</div>${noteListHtml(items)}</div>` : ''}`,
+      confirmLabel: '前往下载页',
+      danger: false,
+      onConfirm: () => {
+        void openExternal(IOS_GUIDE_URL)
+      },
+    })
+  } else if (r.status === 'new') {
     updateStatusText = `发现新版本 ${r.latest}`
     const current = buildMeta?.version || APP_VERSION
     const asset = r.apkUrl
@@ -2606,6 +2635,28 @@ function renderAboutPage(): void {
     </div>
   </div>
 
+  ${
+    isIOS()
+      ? `<div class="group-title">iOS 签名</div>
+  <div class="group">
+    <div class="set-line set-line-plain">
+      ${ICON_SET_ABOUT}
+      <div class="grow-main"><div class="grow-t">签名 7 天到期</div><div class="grow-s">由 AltStore / SideStore 自动续签；续签失败时打开签名工具点「刷新」</div></div>
+    </div>
+    <button class="set-line set-line-btn" type="button" id="btn-about-source">
+      ${ICON_SET_CHANNEL}
+      <div class="grow-main"><div class="grow-t">复制源地址</div><div class="grow-s">在签名工具里「添加源」后粘贴</div></div>
+      <span class="chev">${ICON_CHEV_16}</span>
+    </button>
+    <button class="set-line set-line-btn" type="button" id="btn-about-ios-guide">
+      ${ICON_GLOBE_20}
+      <div class="grow-main"><div class="grow-t">安装向导</div><div class="grow-s">怎么装签名工具、怎么加源</div></div>
+      <span class="ext">${ICON_EXT}</span>
+    </button>
+  </div>`
+      : ''
+  }
+
   <div class="group-title">更多</div>
   <div class="group">
     <button class="set-line set-line-btn" type="button" id="btn-about-project">
@@ -2646,6 +2697,20 @@ function bindAbout(): void {
   )
   body.querySelector('[data-about-site]')?.addEventListener('click', () => void openExternal(SITE_URL))
   body.querySelector('[data-about-log]')?.addEventListener('click', () => void openExternal(RELEASES_URL))
+  // iOS：复制 AltStore / SideStore 源地址、打开安装向导
+  body.querySelector('#btn-about-source')?.addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(ALTSTORE_SOURCE_URL)
+        toast('源地址已复制，去签名工具里「添加源」粘贴')
+        return
+      }
+      throw new Error('clipboard unavailable')
+    } catch {
+      toast(`源地址：${ALTSTORE_SOURCE_URL}`, 'error')
+    }
+  })
+  body.querySelector('#btn-about-ios-guide')?.addEventListener('click', () => void openExternal(IOS_GUIDE_URL))
   bindStarBanner(body)
 }
 function openAbout(): void {
@@ -3332,6 +3397,10 @@ function openAddAccount(): void {
 
 // —— 分享给朋友（顶栏右上角的分享按钮）——
 const DOWNLOAD_PAGE_URL = 'https://lxlrwxs.top/checkin/'
+/** iOS 安装向导页（签名工具怎么装、源怎么加） */
+const IOS_GUIDE_URL = 'https://lxlrwxs.top/checkin/ios.html'
+/** AltStore / SideStore 源地址（发版后由站点同步脚本更新版本与体积） */
+const ALTSTORE_SOURCE_URL = 'https://lxlrwxs.top/checkin/altstore-source.json'
 /** 复制出去发给朋友的一段话 */
 const SHARE_TEXT = `学习通签到助手｜自动监听课程签到（普通 / 位置 / 二维码），纯开源无广告。下载页：${DOWNLOAD_PAGE_URL}`
 const SHARE_LINKS = [
@@ -3448,12 +3517,28 @@ function prefetchDevicePosition(): void {
  * 用户诉求：后台被清理后也要能收到签到推送（像 QQ 那样）。
  */
 const KEEPALIVE_ASKED_KEY = 'voyra-keepalive-asked'
+/** iOS 的前台常驻引导只问一次 */
+const FOREGROUND_ASKED_KEY = 'voyra-ios-foreground-asked'
 let keepAliveStarted = false
 /** 弹层开着（首次启动会先弹「添加账号」）时先不打扰，等用户处理完再问 */
 let keepAliveAskTries = 0
 function askKeepAlive(): void {
   if (sheetState || modalState || menuState) {
     if (keepAliveAskTries++ < 30) window.setTimeout(askKeepAlive, 2000)
+    return
+  }
+  if (isIOS()) {
+    // iOS 没有前台服务与电池优化：只能靠「保持在前台 + 屏幕常亮」
+    openConfirm({
+      title: '保持在前台运行',
+      msg: 'iOS 版没有后台常驻：App 切到后台后系统会挂起它，签到推送会暂停，回到前台会自动重连。建议把「设置 → 显示与亮度 → 自动锁定」设为「永不」，并让 App 留在前台。',
+      confirmLabel: '知道了',
+      danger: false,
+      onConfirm: async () => {
+        const ok = await requestScreenWakeLock()
+        if (!ok) toast('当前系统不支持自动常亮，请到「设置 → 显示与亮度 → 自动锁定」里选「永不」')
+      },
+    })
     return
   }
   openConfirm({
@@ -3469,6 +3554,24 @@ function askKeepAlive(): void {
 function ensureKeepAlive(): void {
   if (keepAliveStarted) return
   keepAliveStarted = true
+  if (isIOS()) {
+    // iOS：先申请屏幕常亮（失败就算了），再按「只问一次」的规矩弹前台引导
+    void requestScreenWakeLock()
+    let asked = false
+    try {
+      asked = localStorage.getItem(FOREGROUND_ASKED_KEY) === '1'
+    } catch {
+      /* 读不到就当没问过 */
+    }
+    if (asked) return
+    try {
+      localStorage.setItem(FOREGROUND_ASKED_KEY, '1')
+    } catch {
+      /* 存不了就下次再问 */
+    }
+    askKeepAlive()
+    return
+  }
   void startKeepAlive()
   void isIgnoringBatteryOptimizations().then((ignoring) => {
     if (ignoring) return
@@ -3556,7 +3659,7 @@ function sheetHtml(s: SheetState): string {
         <h3>添加账号</h3>
         <p>学习通账号密码，登录后自动开始监听签到</p>
         <label for="acc-user">手机号 / 学号</label>
-        <input id="acc-user" placeholder="学习通账号" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" />
+        <input id="acc-user" placeholder="学习通账号" inputmode="numeric" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" />
         <label for="acc-pass">密码</label>
         <div class="input-affix">
           <input id="acc-pass" type="password" placeholder="学习通密码" autocomplete="current-password" enterkeyhint="go" />

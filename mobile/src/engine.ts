@@ -1015,15 +1015,53 @@ function stopGroupScanLoop(): void {
   }
 }
 
-// 切回前台时立刻补扫一次（后台期间定时器会被系统掐掉）
+/**
+ * 回到前台：补扫班级群 + IM 断了就自动重连。
+ *
+ * iOS 切到后台后系统会挂起进程，WebSocket 必然断；安卓有前台服务所以一般不断。
+ * 以前回前台只补扫班级群，IM 要用户手动点「重新连接」——iOS 上等于签到推送一直停着。
+ * 这里用「重新握手」（restartListeners）而不是 reconnectIm()：后者会先刷新登录态（等于密码重登），
+ * 学习通对密码登录有风控；会话真死了的话，监听器自己的 session-invalid 诊断会自动恢复。
+ */
+let lastResumeAt = 0
+const RESUME_RECONNECT_COOLDOWN_MS = 30 * 1000
+async function onAppForeground(): Promise<void> {
+  if (!accountManager || !imListeners.size) return
+  void scanClassGroups().catch((e: any) => {
+    pushLog(`班级群前台补扫异常: ${e?.message || e}`)
+  })
+  if (Date.now() - lastResumeAt < RESUME_RECONNECT_COOLDOWN_MS) return
+  let disconnected = false
+  for (const listener of imListeners.values()) {
+    if (!listener.isConnected()) disconnected = true
+  }
+  if (!disconnected) return
+  lastResumeAt = Date.now()
+  pushLog('回到前台：IM 连接已断开，正在自动重连')
+  try {
+    await restartListeners()
+  } catch (e: any) {
+    pushLog(`回到前台自动重连失败: ${e?.message || e}`)
+  }
+}
+
+// 切回前台时立刻补扫一次（后台期间定时器会被系统掐掉）；iOS 还要把断掉的 IM 重连上
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
-    if (!accountManager || !imListeners.size) return
-    void scanClassGroups().catch((e: any) => {
-      pushLog(`班级群前台补扫异常: ${e?.message || e}`)
-    })
+    void onAppForeground()
   })
+}
+// Capacitor 的 resume 事件在 iOS 上比 visibilitychange 更可靠（锁屏再解锁也会发）
+const capApp = typeof window !== 'undefined' ? (window as any).Capacitor?.Plugins?.App : null
+if (capApp && typeof capApp.addListener === 'function') {
+  try {
+    void capApp.addListener('resume', () => {
+      void onAppForeground()
+    })
+  } catch {
+    /* 插件不可用（浏览器预览 / 旧包）：只靠 visibilitychange */
+  }
 }
 
 /**
@@ -1357,22 +1395,30 @@ export async function fetchImageDataUrl(url: string): Promise<string | null> {
   if (cached) return cached
   const httpsUrl = key.replace(/^http:\/\//i, 'https://')
   const candidates = httpsUrl !== key ? [httpsUrl, key] : [key]
+  // 先用 WebView 自己的 UA；超星 CDN 只放行带浏览器 UA 的请求（iOS 的 UA 没实测过），
+  // 失败再退到已验证可用的 Chrome Mobile UA。
+  const own = imageUserAgent()
+  const uas = own === FALLBACK_IMAGE_UA ? [own] : [own, FALLBACK_IMAGE_UA]
   for (const candidate of candidates) {
-    const dataUrl = await requestImageAsDataUrl(candidate)
-    if (!dataUrl) continue
-    if (imageDataUrlCache.size > 100) imageDataUrlCache.clear()
-    imageDataUrlCache.set(key, dataUrl)
-    return dataUrl
+    for (const ua of uas) {
+      const dataUrl = await requestImageAsDataUrl(candidate, ua)
+      if (!dataUrl) continue
+      if (imageDataUrlCache.size > 100) imageDataUrlCache.clear()
+      imageDataUrlCache.set(key, dataUrl)
+      return dataUrl
+    }
   }
   return null
 }
 
+/** 已验证可用的兜底 UA（超星 CDN 只放行带浏览器 UA 的请求；iOS 的 WebView UA 没实测过） */
+const FALLBACK_IMAGE_UA =
+  'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36'
+
 /** 图片请求的 UA：直接用 WebView 自己的（与官方 App 里网页取图完全一致），拿不到再退回固定值 */
 function imageUserAgent(): string {
   const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : ''
-  return ua.length > 20
-    ? ua
-    : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36'
+  return ua.length > 20 ? ua : FALLBACK_IMAGE_UA
 }
 
 /** 图片取失败时记一条诊断（只记前 3 条，别把 50 条的启动诊断环形日志挤掉） */
@@ -1390,10 +1436,11 @@ function noteImageFailure(target: string, why: string): void {
 }
 
 /** 单次请求：原生 HTTP 拉图，状态 2xx 且 content-type 是 image/* 才算成功 */
-async function requestImageAsDataUrl(target: string): Promise<string | null> {
+async function requestImageAsDataUrl(target: string, ua: string = imageUserAgent()): Promise<string | null> {
+  const uaTag = ua === FALLBACK_IMAGE_UA ? 'fallback' : 'webview'
   const cap = (window as any).Capacitor?.Plugins?.CapacitorHttp
   if (!cap || typeof cap.request !== 'function') {
-    noteImageFailure(target, 'no-native-http')
+    noteImageFailure(target, `no-native-http ua=${uaTag}`)
     return null
   }
   const meta = accountManager
@@ -1401,7 +1448,7 @@ async function requestImageAsDataUrl(target: string): Promise<string | null> {
     .map((a) => accountManager!.getMeta(a.username))
     .find((m) => !!m?.cookie)
   // Cookie 有就带上（封面 / 群图个别情况下要登录态），没有也照发——实测带 UA 就够
-  const headers: Record<string, string> = { 'User-Agent': imageUserAgent() }
+  const headers: Record<string, string> = { 'User-Agent': ua }
   const cookie = meta?.cookie || ''
   if (cookie) headers.Cookie = cookie
   try {
@@ -1418,7 +1465,7 @@ async function requestImageAsDataUrl(target: string): Promise<string | null> {
     // style="background-image:url('…')" 整条声明被 CSS 解析器丢掉——图就永远贴不上（2026-12-11 定位）
     const b64 = (typeof (res as any)?.data === 'string' ? (res as any).data : '').replace(/\s+/g, '')
     if (status < 200 || status >= 300 || !b64) {
-      noteImageFailure(target, `status=${status}`)
+      noteImageFailure(target, `status=${status} ua=${uaTag}`)
       return null
     }
     const headers2 = (res as any)?.headers || {}
@@ -1426,12 +1473,12 @@ async function requestImageAsDataUrl(target: string): Promise<string | null> {
       .split(';')[0]
       .trim() || guessImageMime(target)
     if (!type.startsWith('image/')) {
-      noteImageFailure(target, `content-type=${type}`)
+      noteImageFailure(target, `content-type=${type} ua=${uaTag}`)
       return null
     }
     return `data:${type};base64,${b64}`
   } catch (e: any) {
-    noteImageFailure(target, `error=${String(e?.message || e).slice(0, 80)}`)
+    noteImageFailure(target, `error=${String(e?.message || e).slice(0, 80)} ua=${uaTag}`)
     return null
   }
 }

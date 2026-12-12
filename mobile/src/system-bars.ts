@@ -6,9 +6,14 @@
  * 顶栏和底栏就会各有一条白边（2026-12-08 用户截图反馈）。
  * 这里在每次主题变化时把两个系统栏与窗口背景刷成当前主题的画布色。
  *
+ * iOS 没有 SystemBars 插件：状态栏风格交给官方 StatusBar 插件（内容压在状态栏下面），
+ * 安全区由 CSS 的 env(safe-area-inset-*) 提供（见 styles/tokens.css），
+ * 所以这里只设风格，**不写** --safe-top / --safe-bottom。
+ *
  * 插件实现见 android/.../SystemBarsPlugin.java；非原生环境（浏览器预览）静默跳过。
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { isIOS } from './platform'
 
 interface SystemBarsPlugin {
   setStyle(options: { background: string; darkIcons: boolean }): Promise<{ top?: number; bottom?: number }>
@@ -29,6 +34,19 @@ export const CANVAS_BLACK = '#000000'
 export function applySystemBars(theme: 'light' | 'dark', pure = false): void {
   if (!Capacitor.isNativePlatform()) return
   const background = theme === 'dark' ? (pure ? CANVAS_BLACK : CANVAS_DARK) : CANVAS_LIGHT
+
+  if (isIOS()) {
+    // StatusBar 插件的 style：DARK = 深色内容（配浅色背景），LIGHT = 浅色内容（配深色背景）
+    const sb = (window as any).Capacitor?.Plugins?.StatusBar
+    try {
+      void sb?.setOverlaysWebView?.({ overlay: true })?.catch?.(() => {})
+      void sb?.setStyle?.({ style: theme === 'light' ? 'DARK' : 'LIGHT' })?.catch?.(() => {})
+    } catch {
+      /* 插件不可用：只是外观，不影响功能 */
+    }
+    return
+  }
+
   // 浅色画布配深色图标；深色画布配浅色图标
   void SystemBars.setStyle({ background, darkIcons: theme === 'light' })
     .then((r) => {
@@ -45,6 +63,6 @@ export function applySystemBars(theme: 'light' | 'dark', pure = false): void {
       if (bottom > 0) el.style.setProperty('--safe-bottom', `${bottom}px`)
     })
     .catch(() => {
-      /* 插件不可用（iOS / 旧包）时静默跳过：系统栏颜色只是外观，不影响功能 */
+      /* 插件不可用（旧包）时静默跳过：系统栏颜色只是外观，不影响功能 */
     })
 }

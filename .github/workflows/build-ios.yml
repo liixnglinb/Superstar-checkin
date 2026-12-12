@@ -1,30 +1,20 @@
-# iOS 未签名 IPA（workflow_dispatch 手动触发，AltStore 侧载）
+# iOS 未签名 IPA（workflow_dispatch 手动触发）
 #
-# 2026-12-07 起：iOS 不再随正式版发布（未签名 IPA 必须自签才能安装），
-# 本工作流原样保留备用，发版流程不再触发它。
-# 正式版 v3.15.1 起：本工作流打出的 IPA 直接挂到正式版 Release 上
-# （见 publish-mobile-stable-3.16.1.yml），文件名用 -stable- 后缀。
-# 正式版 Release 由 .github/workflows/build-release.yml 创建（只建 Release，不出安装包）。
-# 本工作流打的是 DEBUG + CODE_SIGNING_ALLOWED=NO 的未签名包，
-# 需用 AltStore / Sideloadly 自签安装；免费 Apple ID 证书 7 天过期，
-# 到期重签一次。有 Apple Developer 账号后可改为签名打包。
-# 2026-12-06：与 Android 工作流同批触发——setup-android 在 ubuntu-latest 上
-# 因 `sdkmanager tools` 包已下架而失败，已改为直接用 runner 自带的 SDK。
+# 产物是**未签名**的 IPA：iOS 不允许直接安装未签名的包，用户要用自己的 Apple ID
+# 通过 AltStore / SideStore 自签安装（免费 Apple ID 7 天到期，签名工具会自动续签）。
+# 所以这里只负责出包 + 挂到同名 Release，签名与续签都由用户的签名工具完成；
+# App 自己不能给自己续签（iOS 不允许），我们也不持有用户的 Apple ID。
+#
+# 2026-12-12 起重新启用（之前只留作备用）：版本号、产物名都从仓库里读，不再写死；
+# 改用 Release 配置；构建后校验 bundle id / 版本 / 权限文案 / ATS；并把 IPA 挂到 v<版本> Release。
 name: Build iOS (unsigned)
 
 on:
   workflow_dispatch:
-  # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
-  # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
-  push:
-    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4, release/v3.15.1, release/v3.16.0]
-    paths:
-      - 'mobile/**'
-      - '.github/workflows/build-ios.yml'
-      - 'src/**'
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   build-ios:
@@ -59,7 +49,7 @@ jobs:
           test -s www/app.js
           ls -la www/
 
-      - name: 生成 iOS 原生工程（未提交进仓库，CI 现场生成）
+      - name: 同步 iOS 原生工程（工程已入库，缺了才现场生成）
         working-directory: mobile
         run: |
           if [ ! -d ios ]; then
@@ -67,63 +57,129 @@ jobs:
           fi
           npx cap sync ios
 
-      # D5：把版本号写进 Info.plist（cap add 生成的默认是 1.0 / 1）。
-      # versionName 从 mobile/src/version.ts 的 APP_VERSION 取，
-      # version（build 号）从 mobile/version.json 的 versionCode 取。
-      - name: 写入版本号（versionName + build 号）
+      - name: 读取版本号
+        id: ver
         working-directory: mobile
         run: |
           VERSION=$(grep -o "APP_VERSION = '[^']*'" src/version.ts | cut -d"'" -f2)
           CODE=$(node -p "require('./version.json').versionCode")
           test -n "$VERSION" || { echo "::error::读不到 APP_VERSION"; exit 1; }
           test -n "$CODE" || { echo "::error::读不到 versionCode"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "iOS 版本: $VERSION (build $CODE)"
+
+      # 版本号既写进 Info.plist（Capacitor 默认用 $(MARKETING_VERSION) 变量），
+      # 也作为 xcodebuild 的构建设置传进去，两处保持一致。
+      - name: 写入版本号（versionName + build 号）
+        working-directory: mobile
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CODE: ${{ steps.ver.outputs.code }}
+        run: |
           PLIST=ios/App/App/Info.plist
           test -f "$PLIST" || { echo "::error::找不到 $PLIST"; exit 1; }
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST" || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CODE" "$PLIST" || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $CODE" "$PLIST"
-          echo "iOS 版本: $VERSION (build $CODE)"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"
 
       # 注意：必须加 -derivedDataPath，否则产物进
-      # ~/Library/Developer/Xcode/DerivedData/App-*/Build/Products/，
-      # 下一步按 ios/App/build/Debug-iphoneos/App.app 找不到（实测 2026-12-06）。
-      # 用 -derivedDataPath build 后，产物在 ios/App/build/Build/Products/Debug-iphoneos/。
+      # ~/Library/Developer/Xcode/DerivedData/App-*/Build/Products/，下一步按固定路径找不到。
       - name: Xcode 构建（不签名）
         working-directory: mobile/ios/App
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CODE: ${{ steps.ver.outputs.code }}
         run: |
           xcodebuild \
             -workspace App.xcworkspace \
             -scheme App \
-            -configuration Debug \
+            -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$(pwd)/build" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$CODE" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY='' \
             build
 
-      - name: 打包 IPA
+      - name: 校验产物并打包 IPA
         working-directory: mobile
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CODE: ${{ steps.ver.outputs.code }}
         run: |
-          APP=ios/App/build/Build/Products/Debug-iphoneos/App.app
-          test -d "$APP"
-          ls -la "$APP"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
-          rm -rf Payload SuperstarCheckin-3.16.1-stable-ios.ipa
+          APP=ios/App/build/Build/Products/Release-iphoneos/App.app
+          test -d "$APP" || { echo "::error::找不到 $APP"; exit 1; }
+          PLIST="$APP/Info.plist"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
+          SHORT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")
+          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")
+          echo "bundle id: $BUNDLE_ID / 版本: $SHORT (build $BUILD)"
+          test "$BUNDLE_ID" = "com.liixnglinb.chaoxingcheckin" || { echo "::error::bundle id 不对：$BUNDLE_ID"; exit 1; }
+          test "$SHORT" = "$VERSION" || { echo "::error::版本号不对：$SHORT ≠ $VERSION"; exit 1; }
+          test "$BUILD" = "$CODE" || { echo "::error::build 号不对：$BUILD ≠ $CODE"; exit 1; }
+          # 权限文案与 ATS 例外必须真的进了包：漏了会在真机上直接崩，或者头像 / 封面全空
+          for key in NSCameraUsageDescription NSPhotoLibraryUsageDescription NSLocationWhenInUseUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Print :$key" "$PLIST" >/dev/null || { echo "::error::Info.plist 缺 $key"; exit 1; }
+          done
+          /usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSExceptionDomains:chaoxing.com:NSTemporaryExceptionAllowsInsecureHTTPLoads' "$PLIST" | grep -q true \
+            || { echo "::error::Info.plist 缺 chaoxing.com 的 ATS 例外"; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST"
+
+          IPA="SuperstarCheckin-${VERSION}-stable-ios.ipa"
+          rm -rf Payload "$IPA" SuperstarCheckin-stable-ios.ipa
           mkdir -p Payload
           cp -r "$APP" Payload/
-          zip -r SuperstarCheckin-3.16.1-stable-ios.ipa Payload
-          ls -la SuperstarCheckin-3.16.1-stable-ios.ipa
-          unzip -l SuperstarCheckin-3.16.1-stable-ios.ipa | head -20
+          zip -qr "$IPA" Payload
+          cp "$IPA" SuperstarCheckin-stable-ios.ipa
+          rm -rf Payload
+          ls -la "$IPA" SuperstarCheckin-stable-ios.ipa
+          unzip -l "$IPA" | head -20
+          shasum -a 256 "$IPA" SuperstarCheckin-stable-ios.ipa
 
-      - name: 上传 IPA
+      - name: 上传 IPA（Actions 产物）
         uses: actions/upload-artifact@v4
         with:
-          name: SuperstarCheckin-3.16.1-stable-ios
-          path: mobile/SuperstarCheckin-3.16.1-stable-ios.ipa
+          name: SuperstarCheckin-${{ steps.ver.outputs.version }}-stable-ios
+          path: |
+            mobile/SuperstarCheckin-${{ steps.ver.outputs.version }}-stable-ios.ipa
+            mobile/SuperstarCheckin-stable-ios.ipa
           if-no-files-found: error
+
+      # 正式版 Release 由 build-release.yml 创建；这里只把 IPA 挂上去（没有对应 Release 就跳过，不算失败）
+      - name: 挂到 Release
+        working-directory: mobile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if ! gh release view "v$VERSION" --repo liixnglinb/Superstar-checkin >/dev/null 2>&1; then
+            echo "::notice::没有 v$VERSION 的 Release，跳过挂载（先跑 build-release.yml 或发版脚本）"
+            exit 0
+          fi
+          gh release upload "v$VERSION" \
+            "SuperstarCheckin-${VERSION}-stable-ios.ipa" \
+            SuperstarCheckin-stable-ios.ipa \
+            --repo liixnglinb/Superstar-checkin --clobber
+          echo "--- v$VERSION 资产清单 ---"
+          gh release view "v$VERSION" --repo liixnglinb/Superstar-checkin --json assets --jq '.assets[] | "\(.name)  \(.size) bytes"'
+
+      - name: 输出摘要
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CODE: ${{ steps.ver.outputs.code }}
+        run: |
+          {
+            echo "### iOS 未签名 IPA 已构建"
+            echo ""
+            echo "- 版本：v$VERSION（build $CODE）"
+            echo "- 带版本号：SuperstarCheckin-${VERSION}-stable-ios.ipa"
+            echo "- 固定名：SuperstarCheckin-stable-ios.ipa"
+            echo "- 安装：用 AltStore / SideStore 自签（免费 Apple ID 7 天，工具自动续签）"
+            echo "- 站点源 JSON 记得同步：https://lxlrwxs.top/checkin/altstore-source.json"
+          } >> "$GITHUB_STEP_SUMMARY"

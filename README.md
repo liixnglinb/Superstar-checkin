@@ -48,12 +48,13 @@
 | 端 | 下载 | 说明 |
 |---|---|---|
 | 🤖 安卓 | [**SuperstarCheckin-3.21.16-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.16-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🍎 iOS | [**SuperstarCheckin-stable-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-ios.ipa) | **未签名 IPA**，要用自己的 Apple ID 通过 AltStore / SideStore 自签安装（见下方「iOS（需自签）」） |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
 > 🖥️ Windows 桌面版已停止发布：v3.21.16 起不再提供安装包，历史版本仍可在 Releases 里下载。
 >
-> 🍎 iOS 版暂未发布：仓库保留 `build-ios.yml`（macOS runner 出未签名 IPA），需要自签后安装。
+> 🍎 iOS 版提供**未签名 IPA**：iOS 不允许直接安装未签名包，也不允许 App 自己续签——签名与续签都由签名工具用你自己的 Apple ID 完成（免费 Apple ID 7 天到期，工具自动续签）。步骤见 [iOS 安装向导](https://lxlrwxs.top/checkin/ios.html)。
 
 ---
 
@@ -93,6 +94,17 @@
 3. 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒
 
 > 老版本直接覆盖安装即可，账号、课程与位置设置都保留。
+
+### iOS（需自签）
+
+iOS 不允许直接安装未签名的包，所以给的是**未签名 IPA**，由你自己的 Apple ID 签名：
+
+1. 在 iPhone 上装 **AltStore**（电脑装 AltServer，手机连同一个 Wi‑Fi）或 **SideStore**（初次配对后不需要电脑）
+2. 用自己的 Apple ID 登录（建议用小号并开启双重验证）
+3. 添加源 `https://lxlrwxs.top/checkin/altstore-source.json`，在源里点「安装」
+4. 签名 7 天到期，签名工具会自动续签；续签失败时打开签名工具点「刷新」
+
+> 完整步骤与常见问题见 [iOS 安装向导](https://lxlrwxs.top/checkin/ios.html)。免费签名每台设备最多 3 个 App、每个 Apple ID 每周最多 10 个 App ID；App 自己不能续签，我们也不会拿到你的 Apple ID。
 
 ---
 
@@ -202,17 +214,20 @@ npm run security:check            # 扫描暂存文件的敏感信息（pre-comm
 发布：`node scripts/release.mjs <版本号> --notes <更新说明.md> --publish --yes --gh-user <账号>`
 （同步版本号 → 提交 / 打标签 / 推送 → CI 跑测试并创建 Release → 构建安卓 APK → 挂到 Release → 下载并核对 SHA-256）。
 
+iOS 包（未签名 IPA）单独手动触发：Actions → **Build iOS (unsigned)**，跑完会挂到同名 Release；
+之后把版本号与体积同步到站点源 JSON `public/checkin/altstore-source.json`。
+
 ---
 
 ## 🧰 技术栈
 
-- **移动端壳**：Capacitor 7（安卓 WebView + 原生插件：相机、定位、本地通知、偏好存储、安全存储、键盘、状态栏）
+- **移动端壳**：Capacitor 7；安卓跑系统 WebView（Chromium），iOS 跑系统 WebView（WKWebView = WebKit + JavaScriptCore，均为开源）；原生插件：相机、定位、本地通知、偏好存储、安全存储、键盘、状态栏
 - **界面**：原生 HTML / CSS / JavaScript（无框架），样式拆成 tokens / themes / components 多份
 - **签到引擎**：TypeScript（`src/core`、`src/listeners`、`src/providers`），安卓与 iOS 共用同一份
 - **IM**：环信 Easemob SDK（每账号一条长连接）
 - **二维码识别**：jsQR
 - **地图**：高德地图（未配 key 时回落免 key 瓦片）
-- **打包**：esbuild 打 web 产物 → Gradle `assembleRelease` 出 APK
+- **打包**：esbuild 打 web 产物 → Gradle `assembleRelease` 出 APK；iOS 由 macOS runner 的 `xcodebuild -configuration Release` 出未签名 IPA
 - **存储**：应用私有区（Preferences 镜像文件系统）+ 系统安全存储里的 AES 密钥
 
 ---
