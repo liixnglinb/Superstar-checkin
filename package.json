@@ -27,6 +27,7 @@
     "cheerio": "1.0.0-rc.12",
     "crypto-js": "^4.2.0",
     "jpeg-js": "^0.4.4",
+    "jsdom": "^24.0.0",
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
     "semver": "^7.8.5",
@@ -38,6 +39,7 @@
   },
   "devDependencies": {
     "@types/crypto-js": "^4.2.0",
+    "@types/jsdom": "^21.0.0",
     "@types/node": "^20.0.0",
     "@types/pngjs": "^6.0.5",
     "@types/tough-cookie": "^4.0.5",
