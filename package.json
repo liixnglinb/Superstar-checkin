@@ -1,6 +1,6 @@
 {
   "name": "chaoxing-auto-sign",
-  "version": "3.21.16",
+  "version": "3.21.17",
   "description": "Chaoxing (学习通) Auto Check-in System v3",
   "scripts": {
     "build": "tsc && node -e \"var fs=require('fs'),p=require('path');var s='src/sdk',d='build/sdk';fs.mkdirSync(d,{recursive:true});if(fs.existsSync(s))fs.readdirSync(s).forEach(f=>fs.copyFileSync(p.join(s,f),p.join(d,f)))\"",

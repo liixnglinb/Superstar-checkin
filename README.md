@@ -47,12 +47,12 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓 | [**SuperstarCheckin-3.21.16-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.16-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.17-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.17-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 | 🍎 iOS | [**SuperstarCheckin-stable-ios.ipa**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-ios.ipa) | **未签名 IPA**，要用自己的 Apple ID 通过 AltStore / SideStore 自签安装（见下方「iOS（需自签）」） |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
-> 🖥️ Windows 桌面版已停止发布：v3.21.16 起不再提供安装包，历史版本仍可在 Releases 里下载。
+> 🖥️ Windows 桌面版已停止发布：v3.21.17 起不再提供安装包，历史版本仍可在 Releases 里下载。
 >
 > 🍎 iOS 版提供**未签名 IPA**：iOS 不允许直接安装未签名包，也不允许 App 自己续签——签名与续签都由签名工具用你自己的 Apple ID 完成（免费 Apple ID 7 天到期，工具自动续签）。步骤见 [iOS 安装向导](https://lxlrwxs.top/checkin/ios.html)。
 
@@ -237,6 +237,17 @@ iOS 包（未签名 IPA）单独手动触发：Actions → **Build iOS (unsigned
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.17（2026-12-12，高帧率、三端分享与安全区适配）
+
+当前最新正式版，发布页：[v3.21.17](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.17)。
+
+- perf: 启动时向系统申请屏幕支持的最高刷新率（60 / 90 / 120Hz），高刷屏不再只跑 60 帧
+- perf: iOS 允许超过 60 帧（ProMotion 机型）
+- feat: 诊断页新增「显示帧率」，实时显示帧数与屏幕刷新率
+- feat: 分享面板新增安卓预览版与 iOS 入口
+- feat: 横屏时内容延伸到挖孔区并留出安全边距
+- fix: 关于页 iOS 签名说明不再被截断
 
 ### v3.21.16（2026-12-12，移除 Windows 桌面端，仓库与发版只保留安卓）
 
