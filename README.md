@@ -47,11 +47,11 @@
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓 | [**SuperstarCheckin-3.21.15-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.15-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
+| 🤖 安卓 | [**SuperstarCheckin-3.21.16-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.21.16-stable-android.apk) | 正式版（release）包，可直接安装；老版本可直接覆盖安装 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。另有下载页：https://lxlrwxs.top/checkin/
 >
-> 🖥️ Windows 桌面版已停止发布：v3.21.15 起不再提供安装包，历史版本仍可在 Releases 里下载。
+> 🖥️ Windows 桌面版已停止发布：v3.21.16 起不再提供安装包，历史版本仍可在 Releases 里下载。
 >
 > 🍎 iOS 版暂未发布：仓库保留 `build-ios.yml`（macOS runner 出未签名 IPA），需要自签后安装。
 
@@ -222,6 +222,13 @@ npm run security:check            # 扫描暂存文件的敏感信息（pre-comm
 完整且持续更新的变更历史见 **[CHANGELOG.md](CHANGELOG.md)**（含 v3.8.0 ~ v3.14.0 与尚未发版的
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
+
+### v3.21.16（2026-12-12，移除 Windows 桌面端，仓库与发版只保留安卓）
+
+当前最新正式版，发布页：[v3.21.16](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.21.16)。
+
+- feat: 分享弹窗去掉「Windows 桌面版」入口，只留安卓版与下载页
+- chore: 彻底删除桌面端代码与打包配置，发版不再构建 Windows 安装包（历史版本仍可在 Releases 下载）
 
 ### v3.21.15（2026-12-11，通用设置重整：去掉空开关，补上触感反馈与签到通知）
 
