@@ -28,7 +28,9 @@ concurrency:
 jobs:
   create-release:
     name: 测试并创建 Release
-    runs-on: ubuntu-latest
+    # 必须跑在 Windows 上：回归测试里有依赖 DPAPI 的用例（storage / crypto 往返），
+    # 换到 Linux runner 会因为拿不到 PowerShell 而降级成明文落盘，断言直接失败。
+    runs-on: windows-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
