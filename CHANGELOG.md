@@ -3,6 +3,14 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## v3.26.4（正式版，2026-12-17，手势签到确认后执行 + 提交修复）
+
+- 手势签到不再自动提交：检测到后只发提醒并挂起待确认卡片，用户点「开始手势签到」后才执行；失败后卡片保留，由用户点「继续签到」决定是否再试（不自动重试，避免消耗签到机会）。
+- 修复手势签到提交：补上 `courseId` 与稳定非空 `deviceCode`，提交流程改为先 `preSign`（含 analysis / analysis2，修复分析码解析）→ 同会话请求微信端取加密 `signCode` 并合并其 Set-Cookie → `checkSignCode` 预校验（不通过不提交）→ 精简字段提交。
+- 新增 `pendingGesture` 持久化待确认队列与 `signPendingGesture` 手动确认入口；界面待确认卡片/详情支持「开始手势签到 / 继续签到 / 正在签到」状态，删除卡片会撤掉待确认项。
+- 状态卡、关于页、免责声明、README 文案同步改为「手势签到需确认后执行」。
+- 版本号 3.26.4，versionCode 86。
+
 ## v3.26.3（正式版，2026-12-17，手势签到自动完成）
 
 - 手势签到（`otherId=3`）恢复自动支持：先请求微信端 `mobilewx.chaoxing.com/widget/weixin/sign/stuSignController/preSign` 获取加密 `signCode`，再走正常 `preSign` + `pptSign/stuSignajax` 提交。
