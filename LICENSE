@@ -1,0 +1,24 @@
+学习通签到助手（Superstar Checkin）专有软件许可协议
+Copyright (c) 2026 liixnglinb. All Rights Reserved.
+
+本软件（含安装包、前端代码、原生代码、图标及相关文档）为作者 liixnglinb 的专有软件，受著作权法及相关法律保护。
+
+一、授权范围
+1. 允许个人免费下载、安装并使用本软件，仅限个人学习与自动化技术研究。
+2. 未经作者书面许可，任何单位或个人不得：
+   (1) 复制、修改、翻译、反编译、反汇编、逆向工程或以其他方式尝试获取本软件源代码；
+   (2) 二次打包、重新签名、去除或绕过签名校验、完整性校验、运行环境检测等任何保护措施；
+   (3) 以任何形式出售、出租、转售、有偿分发、传播本软件或其衍生版本；
+   (4) 将本软件用于商业用途，或提供付费代签、代挂、代刷等商业服务；
+   (5) 删除、隐藏或篡改本软件中的版权声明、许可声明或作者标识。
+
+二、历史版本说明
+v3.23.20 及更早版本曾以 GPL-3.0 协议发布，该协议仅适用于对应历史版本；本协议仅适用于 v3.24.0 及之后发布的版本。
+
+三、免责声明
+本软件按“现状”提供，不附带任何明示或暗示的担保。作者不对使用本软件产生的任何直接或间接后果承担责任。
+
+四、其他
+本协议未尽事宜，适用中华人民共和国相关法律法规。如本协议任何条款被认定无效，不影响其余条款的效力。
+
+English summary: This is proprietary software. Personal, non-commercial use is permitted. Redistribution, resale, modification, decompilation, repackaging, or bypassing protection mechanisms without written permission is prohibited. Versions up to v3.23.20 were released under GPL-3.0; this license applies to v3.24.0 and later.

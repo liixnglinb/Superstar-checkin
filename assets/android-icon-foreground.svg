@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 自适应图标前景层：透明底，图形缩到安全区内（108dp 画布的中间 72dp 可见） -->
+  <g transform="translate(256 256) scale(0.9) translate(-256 -256)">
+    <g transform="rotate(-90 256 256)">
+      <circle cx="256" cy="256" r="150" fill="none" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="10" stroke-linecap="round" stroke-dasharray="204 738.5"/>
+    </g>
+    <circle cx="403" cy="225" r="9" fill="#FFFFFF" fill-opacity="0.72"/>
+    <path d="M176 262 L236 322 L342 206" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
