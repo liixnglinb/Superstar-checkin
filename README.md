@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.2-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.3-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.3-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -197,14 +197,13 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 完整更新日志见 [CHANGELOG.md](CHANGELOG.md)，当前版本号与安装包信息见 [version.json](version.json)。
 
-### v3.26.2（2026-12-17，打赏收款码内置 + 长按保存到相册）
+### v3.26.3（2026-12-17，手势签到自动完成）
 
-当前最新正式版，发布页：[v3.26.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.2)。
+当前最新正式版，发布页：[v3.26.3](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.3)。
 
-- 支付宝、微信打赏收款码直接内置在安装包内，不依赖网络，弱网或离线也能正常显示
-- 长按收款码即可保存到相册（Android 10+ 无需存储权限；旧系统会申请存储权限）
-- 支付宝与微信收款码卡片外框高度统一，视觉更整齐
-- 「我的」页设置入口只保留右上角按钮，移除「更多」里重复的设置入口
+- 新增手势签到自动完成：通过微信端签到页获取加密 `signCode` 后自动提交，不需要手动画手势
+- 老师发布时禁止了微信签到的活动会提醒你在官方学习通 App 内手动完成
+- 历史记录详情支持显示「手势签到」；界面文案同步更新
 
 ---
 

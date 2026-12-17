@@ -3,6 +3,13 @@
 本文件是变更历史的唯一权威来源，按版本倒序。v3.7.0 及更早的用户向说明见 `README.md` 的「更新日志」一节。
 每条都对应仓库里可核对的提交；标注「实测」的条目有对应的验证过程。
 
+## v3.26.3（正式版，2026-12-17，手势签到自动完成）
+
+- 手势签到（`otherId=3`）恢复自动支持：先请求微信端 `mobilewx.chaoxing.com/widget/weixin/sign/stuSignController/preSign` 获取加密 `signCode`，再走正常 `preSign` + `pptSign/stuSignajax` 提交。
+- 活动详情 `openCheckWeChatFlag=1`（老师禁止通过微信签到）时提前提醒用户在学习通 App 内手动完成，不自动提交。
+- 引擎新增手势签到分支：自动签到成功触发打赏提示与系统通知，失败允许有限重试；UI 状态卡 / 关于页 / 免责声明 / 历史详情文案同步支持「手势签到」。
+- 版本号 3.26.3，versionCode 85。
+
 ## v3.26.2（正式版，2026-12-17，打赏收款码内置与交互修复）
 
 - 打赏收款码改为随安装包内置（`assets/donate-alipay.jpg` / `assets/donate-wechat.jpg`，构建时拷贝进 www，纳入 guard-manifest 校验），不再走网络图片。
