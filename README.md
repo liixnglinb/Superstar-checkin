@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.24.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.24.0-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.24.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.24.1-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -95,7 +95,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 2. 用文件管理器打开，按系统提示允许「安装未知来源的应用」
 3. 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒
 
-> v3.24.0 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
+> v3.24.1 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
 
 ---
 
@@ -195,14 +195,14 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 以下为当前最新版本的更新说明；历史版本说明见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。
 
-### v3.24.0（2026-12-17，安全加固：全新签名、防篡改与运行环境防护）
+### v3.24.1（2026-12-17，原生 .so 防护层：独立校验 APK 签名与资源完整性）
 
-当前最新正式版，发布页：[v3.24.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.24.0)。
+当前最新正式版，发布页：[v3.24.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.24.1)。
 
-- 更换全新正式签名密钥，安装包新增原生完整性校验（签名证书 + 全部前端资源哈希），被篡改或二次打包的安装包无法运行
-- 新增运行环境检测：root / 模拟器 / 调试器 / Frida / Xposed 等环境会被拦截并提示从官方渠道下载正版
-- 前端代码全面混淆并生成资源完整性清单，显著提高逆向与二次打包门槛
-- **升级注意**：由于签名密钥更换，v3.23.20 及更早版本必须先在手机上卸载旧版，再安装 v3.24.0；卸载会清空本机保存的账号、课程位置与签到记录
+- 新增原生防护库 libguard.so（arm64-v8a / armeabi-v7a）：直接从 APK 文件本身解析 v2/v3 签名块与 v1 签名证书并比对期望指纹，自行解压校验 guard-manifest.json 与全部前端资源 SHA-256
+- 运行环境检测下沉原生层：调试器、Frida/Xposed/LSPosed/Substrate 注入、root/Magisk/KernelSU/APatch、解锁 Bootloader、模拟器检测
+- 多处独立调用原生检测、关闭 WebView 远程调试与 Android 自动备份、前端混淆强度提升
+- 签名密钥与 v3.24.0 相同，可直接覆盖安装；v3.23.20 及更早版本仍须先卸载旧版（签名已更换）
 
 ---
 
