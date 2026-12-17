@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.25.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.25.0-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.0-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.0-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -95,7 +95,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 2. 用文件管理器打开，按系统提示允许「安装未知来源的应用」
 3. 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒
 
-> v3.25.0 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
+> v3.26.0 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
 
 ---
 
@@ -195,14 +195,14 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 以下为当前最新版本的更新说明；历史版本说明见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。
 
-### v3.25.0（2026-12-17，会员与试用：3 次免费试用 + 6 元/30 天月卡可叠加）
+### v3.26.0（2026-12-17，全功能免费 + 打赏作者）
 
-当前最新正式版，发布页：[v3.25.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.25.0)。
+当前最新正式版，发布页：[v3.26.0](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.0)。
 
-- 免费试用 3 次成功签到（位置自动签到 / 扫码确认，同一签到活动多账号只计 1 次）；用完后自动签到与二维码确认锁定，其余功能仍可用
-- 月卡 6 元 / 30 天：购买卡密后在「我的 → 会员与续费」输入兑换；每次兑换在原有到期时间上顺延 30 天，可叠加，过期后从兑换时起算
-- 新增云端授权服务：按设备记录试用与到期时间，卡密一码一机、一次性核销；管理后台可生成卡密、人工补天数、查看统计
-- 成功签到后自动扣减试用（离线补报、同一活动去重）；设备标识由 ANDROID_ID 哈希生成，重装不重置试用
+- 取消会员与试用限制：不再限制 3 次签到，所有功能恢复免费使用，移除所有购买/卡密/会员入口
+- 设置新增「打赏作者」分组：展示支付宝、微信两张收款码，打赏完全自愿、不影响任何功能
+- 每次签到成功（位置自动签到 / 扫码确认）后，App 顶部弹出小提示「如果觉得好用，可以给作者打赏个鸡腿」，点击直接跳到设置里的打赏页面，9 秒自动收起
+- 收款码走网站图片（lxlrwxs.top/checkin/pay-alipay.jpg 与 pay-wechat.png），换码只需替换网站图片
 
 ---
 
