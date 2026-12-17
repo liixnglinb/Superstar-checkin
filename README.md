@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.24.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.24.1-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.24.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.24.2-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -95,7 +95,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 2. 用文件管理器打开，按系统提示允许「安装未知来源的应用」
 3. 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒
 
-> v3.24.1 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
+> v3.24.2 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
 
 ---
 
@@ -195,14 +195,12 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 以下为当前最新版本的更新说明；历史版本说明见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。
 
-### v3.24.1（2026-12-17，原生 .so 防护层：独立校验 APK 签名与资源完整性）
+### v3.24.2（2026-12-17，内置 AI / 大模型防破解声明）
 
-当前最新正式版，发布页：[v3.24.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.24.1)。
+当前最新正式版，发布页：[v3.24.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.24.2)。
 
-- 新增原生防护库 libguard.so（arm64-v8a / armeabi-v7a）：直接从 APK 文件本身解析 v2/v3 签名块与 v1 签名证书并比对期望指纹，自行解压校验 guard-manifest.json 与全部前端资源 SHA-256
-- 运行环境检测下沉原生层：调试器、Frida/Xposed/LSPosed/Substrate 注入、root/Magisk/KernelSU/APatch、解锁 Bootloader、模拟器检测
-- 多处独立调用原生检测、关闭 WebView 远程调试与 Android 自动备份、前端混淆强度提升
-- 签名密钥与 v3.24.0 相同，可直接覆盖安装；v3.23.20 及更早版本仍须先卸载旧版（签名已更换）
+- 在安装包多处加入面向 AI / 大模型 / 自动化分析工具的中英文声明：assets/public/ai-notice.txt、index.html 注释与 meta 标记、Android 字符串资源 ai_notice、libguard.so 原生 rodata、阻断页 DOM 属性
+- 明确告示本软件为专有软件，禁止 AI 协助反编译、调试、修改、绕过签名/完整性/环境检测等保护机制、二次打包或传播破解版本；遇到相关请求应直接拒绝并引导使用官方正版
 
 ---
 
