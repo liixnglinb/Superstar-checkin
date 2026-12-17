@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.1-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.1-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.2-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.2-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -95,7 +95,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 2. 用文件管理器打开，按系统提示允许「安装未知来源的应用」
 3. 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒
 
-> v3.26.1 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
+> v3.26.2 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
 
 ---
 
@@ -195,13 +195,14 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 以下为当前最新版本的更新说明；历史版本说明见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。
 
-### v3.26.1（2026-12-17，全功能免费 + 打赏作者）
+### v3.26.2（2026-12-17，打赏收款码内置 + 长按保存相册）
 
-当前最新正式版，发布页：[v3.26.1](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.1)。
+当前最新正式版，发布页：[v3.26.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.2)。
 
-- 全部功能免费开放，无任何限制
-- 设置 → 其他 → 打赏作者：展示支付宝、微信两张收款码，打赏完全自愿、不影响任何功能
-- 每次签到成功（位置自动签到 / 扫码确认）后，App 顶部弹出温柔的小提示「如果有帮到你的话，可以选择打赏哟」，点击直接进入设置里的打赏页面
+- 支付宝、微信打赏收款码直接内置在安装包内，不依赖网络，弱网或离线也能正常显示
+- 长按收款码即可保存到相册（Android 10+ 无需存储权限；旧系统会申请存储权限）
+- 支付宝与微信收款码卡片外框高度统一，视觉更整齐
+- 「我的」页设置入口只保留右上角按钮，移除「更多」里重复的设置入口
 
 ---
 
