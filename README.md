@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.5-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.5-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.6-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.6-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -197,15 +197,15 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 完整更新日志见 [CHANGELOG.md](CHANGELOG.md)，当前版本号与安装包信息见 [version.json](version.json)。
 
-### v3.26.5（2026-12-17，手势签到改为全自动完成）
+### v3.26.6（2026-12-18，手势签到改为确认后自动完成）
 
-当前最新正式版，发布页：[v3.26.5](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.5)。
+当前最新正式版，发布页：[v3.26.6](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.6)。
 
-- 手势签到改为全自动：直接读取活动详情里的明文手势序列，校验通过后自动提交，不用再手动画手势
-- 修复此前误用微信端加密 signCode 导致校验失败并扣签到次数的问题
-- 活动刚发布时手势码偶尔为空会自动补查重试；读取或提交失败时保留卡片，可点「继续签到」重试
-- 清理排查用的临时手势诊断日志，状态卡 / 关于页 / 免责声明文案同步改为「手势签到自动完成」
-- 版本号 3.26.5，versionCode 87，签名密钥不变，可直接覆盖安装
+- 手势签到检测到后先发通知并在「最近签到」挂起卡片，由你点「开始手势签到 / 继续签到」确认后再执行，不再静默全自动提交
+- 确认后自动读取活动详情里的明文手势序列，校验通过后自动提交；活动刚发布时手势码偶尔为空会自动补查重试
+- 失败不自动重试，卡片保留并由你决定是否「继续签到」；请确认「设置 → 关于」显示 3.26.6（3.26.4 旧版仍走已失效的加密 signCode 流程）
+- 状态卡 / 关于页 / 免责声明 / 下载页介绍同步改为「手势需确认后自动完成」
+- 版本号 3.26.6，versionCode 88，签名密钥不变，可直接覆盖安装
 
 ---
 

@@ -1,12 +1,12 @@
 {
   "name": "学习通签到助手",
   "packageName": "com.liixnglinb.chaoxingcheckin",
-  "versionName": "3.26.5",
-  "versionCode": 87,
-  "apkFile": "SuperstarCheckin-3.26.5-stable-android.apk",
-  "apkSize": 4970892,
-  "apkSha256": "46e754491d42d98efec4a97728f02cfcbb6cd2b6406c30b94eb3f0652c8fd0eb",
-  "downloadUrl": "https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.5-stable-android.apk",
-  "releaseUrl": "https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.5",
-  "syncedAt": "2026-12-17T15:51:57.384Z"
+  "versionName": "3.26.6",
+  "versionCode": 88,
+  "apkFile": "SuperstarCheckin-3.26.6-stable-android.apk",
+  "apkSize": 4974811,
+  "apkSha256": "59c2c9c32a2a968375e952b24d12fd1f23c79c646a4d5bf2a21a3921754b7e74",
+  "downloadUrl": "https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.6-stable-android.apk",
+  "releaseUrl": "https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.6",
+  "syncedAt": "2026-12-17T16:21:27.498Z"
 }
