@@ -195,7 +195,9 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 以下为当前最新版本的更新说明；历史版本说明见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。
 
-### v3.26.2（2026-12-17，打赏收款码内置 + 长按保存相册）
+完整更新日志见 [CHANGELOG.md](CHANGELOG.md)，当前版本号与安装包信息见 [version.json](version.json)。
+
+### v3.26.2（2026-12-17，打赏收款码内置 + 长按保存到相册）
 
 当前最新正式版，发布页：[v3.26.2](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.2)。
 
