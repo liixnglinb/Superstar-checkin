@@ -49,7 +49,7 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.8-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.8-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.9-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.9-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -197,14 +197,15 @@ ChaoXing Auto Sign · Android 正式版 / 预览版 · 老师一发布签到，�
 
 完整更新日志见 [CHANGELOG.md](CHANGELOG.md)，当前版本号与安装包信息见 [version.json](version.json)。
 
-### v3.26.8（2026-12-18，手势签到支持手动输入手势兜底）
+### v3.26.9（2026-12-18，手势/二维码支持位置要求与 UI/性能稳定性优化）
 
-当前最新正式版，发布页：[v3.26.8](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.8)。
+当前最新正式版，发布页：[v3.26.9](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.9)。
 
-- 普通学生账号读不到明文手势码时，可在手势待确认卡片或详情里点「手动输入手势」，按老师大屏展示的手势在九宫格依次点选（至少 4 个点），确认后先用 `checkSignCode` 预校验再提交
-- 仍优先自动读取手势码：已登录账号里有教师 / 助手账号时无需手动输入；读不到手势码时的通知与卡片提示补充「手动输入手势」指引
-- 手势签到保持「检测到先挂卡片提醒 → 用户确认 / 手动输入 → 才执行」，失败不自动重试，卡片保留可重新输入
-- 版本号 3.26.8，versionCode 90，签名密钥不变，可直接覆盖安装
+- 手势签到与二维码签到支持老师开启「同时要求位置」：自动复用课程预设位置与定位签名链提交，卡片详情同步显示老师指定地址与范围
+- 优化手势确认体验：去掉读不到手势码时干等 12 秒的问题，快速响应并直接弹出手势输入；多账号手势预校验失败/锁定时立刻熔断，并修复手势签完后卡片残留「手动输入手势」按钮的问题
+- 全面修复数据与资源隐患：本地快照异常保护与切后台即时落盘、扫码相机/Worker 防泄漏、增删账号定时器清理、地图拖拽中断恢复、全部记录快照防误删、空弹层防锁死与诊断日志就地刷新不折叠
+- 渲染与网络优化：修复旧版 WebView 液态玻璃兜底并让「无玻璃」档真正免除 `backdrop-filter` 开销，图片请求去重 + 失败冷却，空闲守护减少无意义重绘，优化更新线路测速
+- 版本号 3.26.9，versionCode 91，签名密钥不变，可直接覆盖安装
 
 ---
 
