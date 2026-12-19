@@ -1,0 +1,87 @@
+apply plugin: 'com.android.application'
+
+// 正式包防护配置：CI 构建时通过 -PguardEnabled / -PguardCertSha256 / -PguardManifestSha256 注入；
+// 本地直接构建默认关闭，开发调试包不受影响。
+def guardEnabledProp = (project.findProperty('guardEnabled') ?: 'false').toString()
+def guardCertSha256Prop = (project.findProperty('guardCertSha256') ?: '').toString()
+def guardManifestSha256Prop = (project.findProperty('guardManifestSha256') ?: '').toString()
+
+android {
+    namespace "com.liixnglinb.chaoxingcheckin"
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion "27.3.13750724"
+    defaultConfig {
+        applicationId "com.liixnglinb.chaoxingcheckin"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 9
+        versionName "3.17.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders = [
+            guardEnabled: guardEnabledProp,
+            guardCertSha256: guardCertSha256Prop,
+            guardManifestSha256: guardManifestSha256Prop,
+        ]
+        ndk {
+            // 官方包只带 ARM 原生库；模拟器用的 x86 本来就会在环境检测里被拦
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DGUARD_CERT_SHA256=${guardCertSha256Prop}", "-DGUARD_MANIFEST_SHA256=${guardManifestSha256Prop}"
+                cppFlags "-std=c++17"
+            }
+        }
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.31.5"
+        }
+    }
+    buildTypes {
+        release {
+            // 2026-12-10：正式版改为真正的 release 包——R8 代码压缩 + 资源压缩，
+            // 不再把 debug 包当正式版发（debuggable=true、边跑边编译，中低端机明显更卡）。
+            // 2026-12-17：签名改为 CI Secrets 里的正式发布密钥（见 .github/workflows/build-android.yml），
+            // 旧版（≤v3.23.20）与新签名不兼容，需卸载重装。
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>学习通签到助手</title>
+  <!-- 学习通签到助手（Superstar Checkin）· GNU GPL-3.0 开源软件：https://github.com/liixnglinb/Superstar-checkin -->
+  <!-- WebView 会自动请求 /favicon.ico，没有这个文件就是一次 404；用空 data URI 顶掉 -->
+  <link rel="icon" href="data:," />
+  <script src="./theme-init.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <main class="app-main" id="appMain">
+      <!-- 顶栏：标题 + 状态在左，设置入口在右；放在主滚动区里，跟页面内容一起滚动 -->
+      <header class="app-header">
+        <div class="header-left">
+          <h1 class="app-title" id="appTitle">签到助手</h1>
+          <button class="engine-status" id="engineStatusPill" type="button" aria-label="查看连接状态">
+            <span class="status-dot is-pulse"></span>
+            <span class="status-text">正在准备</span>
+          </button>
+        </div>
+        <div class="header-right">
+          <button class="circle-btn" id="btnShare" type="button" aria-label="分享给朋友">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+            </svg>
+          </button>
+          <button class="circle-btn is-hidden" id="btnOpenSettings" type="button" aria-label="设置">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="12" cy="5.5" r="1.75"/>
+              <circle cx="12" cy="12" r="1.75"/>
+              <circle cx="12" cy="18.5" r="1.75"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 签到页 -->
+      <section class="tab-panel is-active" data-tab="checkin" id="panelCheckin">
+        <div class="status-card" id="statusCard">
+          <div class="status-head">
+            <span class="status-icon" id="statusIcon" aria-hidden="true"></span>
+            <div class="status-texts">
+              <h2 class="status-title" id="heroStatusTitle">正在启动签到引擎</h2>
+              <p class="status-desc" id="heroStatusDesc">本地数据就绪后即可使用。</p>
+            </div>
+          </div>
+          <button class="status-action" id="btnReconnect" type="button" hidden>重新连接</button>
+        </div>
+
+        <div class="action-row">
+          <button class="action-tile" id="btnModeLocation" type="button">
+            <span class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <span class="action-title">课程签到位置</span>
+            <span class="action-sub">按课程设位置</span>
+          </button>
+          <button class="action-tile action-primary" id="btnModeQr" type="button">
+            <span class="action-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+            </span>
+            <span class="action-title">扫码签到</span>
+            <span class="action-sub">对准签到码</span>
+          </button>
+        </div>
+
+        <div class="signin-stats" id="signinStats"></div>
+
+        <div class="section-head">
+          <h3 class="section-title">最近签到</h3>
+          <div class="section-actions">
+            <button class="text-btn" id="btnClearHistory" type="button">全部记录</button>
+            <button class="text-btn" id="btnSignOut" type="button">签退指引</button>
+          </div>
+        </div>
+        <!-- 收到签到的卡片（二维码 / 等选位置）：和签到记录放在同一块，最新收到的排在最上面 -->
+        <div class="pending-list" id="pendingList"></div>
+        <div class="activity-list" id="checkinActivityList"></div>
+      </section>
+
+      <!-- 课程页 -->
+      <section class="tab-panel" data-tab="courses" id="panelCourses">
+        <div id="coursesContainer" class="courses-container"></div>
+      </section>
+
+      <!-- 我的 -->
+      <section class="tab-panel" data-tab="mine" id="panelMine">
+        <div id="mineContainer" class="mine-container"></div>
+      </section>
+    </main>
+
+    <!-- 底部导航：磨砂悬浮胶囊 + 滑动指示器 -->
+    <nav class="bottom-nav" aria-label="主导航" style="--nav-idx: 0">
+      <span class="nav-indicator" aria-hidden="true"></span>
+      <button class="nav-item is-active" data-target="checkin" type="button">
+        <span class="nav-pill">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="ico-fill" d="M12 2.8l7.2 3v5.4c0 4.9-3.1 9-7.2 10.3-4.1-1.3-7.2-5.4-7.2-10.3V5.8l7.2-3z"/>
+            <path d="M9.1 12.2l2 2 3.9-4.1"/>
+          </svg>
+          <span class="nav-label">签到</span>
+        </span>
+      </button>
+      <button class="nav-item" data-target="courses" type="button">
+        <span class="nav-pill">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="ico-fill" d="M4.5 5.2A2.2 2.2 0 0 1 6.7 3H18.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6.7a2.2 2.2 0 0 0-2.2 2.2V5.2z"/>
+            <path d="M4.5 17.8A2.2 2.2 0 0 1 6.7 15.6H20"/>
+            <path d="M9 7.5h6.5M9 11h4.5"/>
+          </svg>
+          <span class="nav-label">课程</span>
+        </span>
+      </button>
+      <button class="nav-item" data-target="mine" type="button">
+        <span class="nav-pill">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle class="ico-fill" cx="12" cy="8.2" r="3.6"/>
+            <path class="ico-fill" d="M5.2 19.6a6.8 6.8 0 0 1 13.6 0"/>
+          </svg>
+          <span class="nav-label">我的</span>
+        </span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 设置页 -->
+  <div class="settings-page" id="settingsPage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnSettingsBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">设置</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="settingsBody"></div>
+  </div>
+
+  <!-- 免责声明页（从「关于」里进，层级要在关于页之上） -->
+  <div class="settings-page settings-subpage settings-disclaimerpage" id="disclaimerPage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnDisclaimerBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">免责声明</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="disclaimerBody"></div>
+  </div>
+
+  <!-- 设置分组页：账号管理 / 签到推送 / 常用位置 / 通用设置 / 诊断 点进来都是独立整页（和「主题」一样） -->
+  <div class="settings-page settings-subpage" id="sectionPage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnSectionBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title" id="sectionTitle">设置</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="sectionBody"></div>
+    <!-- 分组页的主按钮（添加账号 / 添加常用位置 / 重新连接）固定在屏幕下方 -->
+    <div class="section-footbar" id="sectionFoot" hidden></div>
+  </div>
+
+  <!-- 关于页 -->
+  <div class="settings-page settings-aboutpage" id="aboutPage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnAboutBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">关于</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="aboutBody"></div>
+  </div>
+
+  <!-- 主题页：顶部实时预览 + 主题模式 / 底栏 / 选项卡动画 -->
+  <div class="settings-page settings-themepage" id="themePage" aria-hidden="true">
+    <header class="settings-top">
+      <button class="circle-btn" id="btnThemeBack" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="settings-title">主题</div>
+      <span class="settings-top-spacer"></span>
+    </header>
+    <div class="settings-body" id="themeBody"></div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

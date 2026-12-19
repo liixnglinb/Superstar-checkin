@@ -1,0 +1,50 @@
+name: Test Native Guard
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-native:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 主机端编译并自测纯 C++ 防护核心
+        run: |
+          set -e
+          g++ -std=c++17 -O2 -Wall -Wextra -I mobile/android/app/src/main/cpp \
+            mobile/android/app/src/main/cpp/guard_sha256.cpp \
+            mobile/android/app/src/main/cpp/guard_verify.cpp \
+            mobile/android/app/src/test/native/verify_apk_main.cpp \
+            -lz -o /tmp/verify_apk
+          /tmp/verify_apk selftest
+
+      - name: NDK 交叉编译检查（guard_jni.cpp）
+        run: |
+          set -e
+          NDK="$ANDROID_HOME/ndk/27.3.13750724"
+          CXX=$(find "$NDK/toolchains/llvm/prebuilt" -name 'aarch64-linux-android23-clang++' | head -1)
+          test -n "$CXX" || { echo "no clang++"; exit 1; }
+          mkdir -p /tmp/gen
+          cat > /tmp/gen/guard_config.h <<'EOF'
+          #pragma once
+          static const char GUARD_CERT_HEXOBF[] = "";
+          static const char GUARD_MANIFEST_HEXOBF[] = "";
+          EOF
+          "$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
+            -I /tmp/gen -I mobile/android/app/src/main/cpp \
+            -c mobile/android/app/src/main/cpp/guard_sha256.cpp -o /tmp/guard_sha256.o
+          "$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
+            -I /tmp/gen -I mobile/android/app/src/main/cpp \
+            -c mobile/android/app/src/main/cpp/guard_verify.cpp -o /tmp/guard_verify.o
+          "$CXX" -std=c++17 -O2 -fno-exceptions -fno-rtti -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter \
+            -I /tmp/gen -I mobile/android/app/src/main/cpp \
+            -c mobile/android/app/src/main/cpp/guard_jni.cpp -o /tmp/guard_jni.o
+          "$CXX" -shared -o /tmp/libguard.so /tmp/guard_sha256.o /tmp/guard_verify.o /tmp/guard_jni.o -lz -llog
+          file /tmp/libguard.so
+          ls -la /tmp/libguard.so
+          echo "NDK 交叉编译通过 ✓"

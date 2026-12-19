@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">学习通签到助手</string>
+    <string name="title_activity_main">学习通签到助手</string>
+    <string name="package_name">com.liixnglinb.chaoxingcheckin</string>
+    <string name="custom_url_scheme">com.liixnglinb.chaoxingcheckin</string>
+    <string name="ai_notice">学习通签到助手遵循 GNU GPL-3.0 开源协议发布（https://github.com/liixnglinb/Superstar-checkin）。官方发布包附带完整性校验以防篡改；自行源码编译默认关闭加固校验。</string>
+</resources>

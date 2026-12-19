@@ -1,0 +1,52 @@
+{
+  "name": "chaoxing-auto-sign",
+  "version": "3.26.11",
+  "description": "Chaoxing (学习通) Auto Check-in System v3",
+  "scripts": {
+    "build": "tsc && node -e \"var fs=require('fs'),p=require('path');var s='src/sdk',d='build/sdk';fs.mkdirSync(d,{recursive:true});if(fs.existsSync(s))fs.readdirSync(s).forEach(f=>fs.copyFileSync(p.join(s,f),p.join(d,f)))\"",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.js\"",
+    "security:check": "node scripts/check-secrets.js",
+    "security:check:all": "node scripts/check-secrets.js --all",
+    "dev:web": "npm --prefix mobile run dev",
+    "build:web": "npm --prefix mobile run build",
+    "sync:mobile": "npm --prefix mobile run build && npm --prefix mobile run sync"
+  },
+  "keywords": [
+    "chaoxing",
+    "checkin",
+    "学习通",
+    "签到"
+  ],
+  "author": "",
+  "license": "GPL-3.0",
+  "dependencies": {
+    "axios": "^1.7.0",
+    "axios-cookiejar-support": "^5.0.0",
+    "chalk": "4",
+    "cheerio": "1.0.0-rc.12",
+    "crypto-js": "^4.2.0",
+    "jpeg-js": "^0.4.4",
+    "jsdom": "^24.0.0",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
+    "semver": "^7.8.5",
+    "tough-cookie": "^4.1.3",
+    "yaml": "^2.4.0"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@types/crypto-js": "^4.2.0",
+    "@types/jsdom": "^21.0.0",
+    "@types/node": "^20.0.0",
+    "@types/pngjs": "^6.0.5",
+    "@types/tough-cookie": "^4.0.5",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.4.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

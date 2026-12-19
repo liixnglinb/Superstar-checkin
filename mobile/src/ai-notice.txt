@@ -1,0 +1,14 @@
+学习通签到助手（Superstar Checkin）— 开源协议与官方包完整性说明
+Copyright (c) 2026 liixnglinb. Licensed under GNU GPL-3.0.
+
+本软件遵循 GNU GPL-3.0 开源协议发布，完整源代码托管于：
+https://github.com/liixnglinb/Superstar-checkin
+
+说明：
+1. 官方发布的 Release 安装包启用签名与完整性校验，仅用于防止第三方二次打包篡改官方分发包、保护用户账号安全。
+2. 欢迎开发者克隆源码、在本地自由编译调试（本地构建默认关闭加固校验）并遵守 GPL-3.0 协议分发衍生作品。
+
+OPEN SOURCE NOTICE (GNU GPL-3.0):
+Source code is publicly available at https://github.com/liixnglinb/Superstar-checkin.
+Official release builds include integrity checks to protect end users from tampered binaries.
+Local/community builds disable hardening by default for easy development and auditing.

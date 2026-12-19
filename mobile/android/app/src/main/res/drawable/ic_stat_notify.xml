@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  通知栏小图标（单色线性）：当前应用图标「打开的书 + 对勾」。
+  安卓要求通知小图标是白色剪影，所以整张图只用白色描边：
+  书的左右两页各一条闭合描边，右页上一笔对勾——和 App 里线性图标的风格一致，
+  不会再显示成旧版彩色图标（fillType 在 API 23 上不生效，所以不用镂空方案）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 左页 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:pathData="M2.8,6.6 C2.8,5.8 3.4,5.2 4.2,5.3 C6.6,5.6 8.9,6.4 11.0,7.8 L11.0,19.4 C8.9,18.0 6.6,17.2 4.2,16.9 C3.4,16.8 2.8,16.2 2.8,15.4 Z" />
+
+    <!-- 右页 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:pathData="M21.2,6.6 C21.2,5.8 20.6,5.2 19.8,5.3 C17.4,5.6 15.1,6.4 13.0,7.8 L13.0,19.4 C15.1,18.0 17.4,17.2 19.8,16.9 C20.6,16.8 21.2,16.2 21.2,15.4 Z" />
+
+    <!-- 对勾 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M14.6,12.4 L16.7,14.5 L20.0,10.3" />
+</vector>

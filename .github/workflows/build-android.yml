@@ -1,0 +1,313 @@
+# Android 正式版 APK（workflow_dispatch 手动触发；2026-12-10 起跑 assembleRelease）
+#
+# 正式版 v3.15.1 起：本工作流打出的 APK 直接挂到正式版 Release 上
+# （见 publish-mobile-stable-3.26.11.yml），文件名用 -stable- 后缀。
+# 正式版 Release 由 .github/workflows/build-release.yml 创建（只建 Release，不出安装包）。
+#
+# 包名与桌面端 appId 保持一致：com.liixnglinb.chaoxingcheckin
+# （桌面 appId 是 com.liixnglinb.chaoxing-checkin，但 Android 包名段不允许连字符，
+# Capacitor 也要求 appId 无连字符，故移动端统一用去连字符版，见
+# mobile/capacitor.config.ts），工作流里会校验合并后的 Manifest，不一致即失败。
+#
+# 防呆：versionCode 从 mobile/version.json 取（每次发版 +1）。
+# 签名使用正式发布密钥（PKCS12，存于 GitHub Secrets：ANDROID_KEYSTORE_BASE64 /
+# ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD），
+# 私钥不进仓库。构建开启正式包加固（GUARD_BUILD=1：JS 混淆 + guard-manifest，
+# 并把签名证书指纹与清单指纹注入 Manifest，供原生 GuardCore 启动校验）。
+# 构建后校验 APK 签名指纹、清单指纹与版本号，对不上就失败。
+name: Build Android
+
+on:
+  workflow_dispatch:
+  # 测试分支便利：workflow_dispatch 的 API 只认默认分支上的文件，
+  # 新 workflow 合进 main 之前靠 push 到本测试分支触发。合进 main 后可删掉这段。
+  push:
+    branches: [release/v3.15.0-test, feat/mobile-beta2, feat/mobile-beta4, release/v3.15.1, release/v3.16.0]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/build-android.yml'
+      - 'src/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: 构建 Android 包
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # 注意：必须是 JDK 21。Capacitor 7 的 android 库以 source release 21 编译，
+      # JDK 17 会报 `error: invalid source release: 21`（实测 2026-12-06）。
+      - name: 配置 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 注意：不要用 android-actions/setup-android@v3。
+      # 该 action 会跑 `sdkmanager tools`，而 `tools` 包早已从 SDK 仓库下架，
+      # 在新版 cmdline-tools（16.0）上必失败（exit code 1，实测 2026-12-06）。
+      # ubuntu-latest 自带 Android SDK（ANDROID_HOME 已设），直接用即可。
+      - name: 确认 Android SDK（runner 自带）
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          test -n "$ANDROID_HOME" || { echo "::error::runner 未预装 Android SDK"; exit 1; }
+          test -d "$ANDROID_HOME/cmdline-tools" || { echo "::error::缺少 cmdline-tools"; exit 1; }
+          ls "$ANDROID_HOME"
+          "$ANDROID_HOME/platform-tools/adb" version || true
+
+      - name: 安装根依赖（引擎打包用，prod 即可）
+        run: npm ci --omit=dev
+
+      - name: 安装移动端依赖
+        working-directory: mobile
+        run: npm ci
+
+      - name: 打包 Web 产物（引擎 bundle + UI，正式包开启混淆与完整性清单）
+        working-directory: mobile
+        # 高德地图 key / 安全密钥从仓库 Secrets 注入；没配就回落免 key 瓦片地图
+        # GUARD_BUILD=1：混淆全部 JS 并生成 www/guard-manifest.json（原生 GuardCore 校验用）
+        env:
+          GUARD_BUILD: '1'
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+        run: |
+          npm run build:web
+          test -f www/guard-manifest.json || { echo "::error::缺少 www/guard-manifest.json（GUARD_BUILD 未生效）"; exit 1; }
+          test -s www/guard-manifest.json
+          # D5 防呆：www 三件套必须齐全（build-web.mjs 里也有一道检查，这里再明着验一次）
+          test -f www/index.html
+          test -f www/styles.css
+          test -f www/app.js
+          test -s www/index.html
+          test -s www/styles.css
+          test -s www/app.js
+          ls -la www/
+
+      - name: 生成 Android 原生工程（未提交进仓库，CI 现场生成）
+        working-directory: mobile
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      # D5：versionCode / versionName 写进 build.gradle（android/ 不进仓库，
+      # 现场生成的值默认是 1 / "1.0"，不改就发一个版本号错误的包）。
+      - name: 写入版本号（versionCode 递增 + versionName）
+        working-directory: mobile
+        run: node scripts/set-android-version.mjs
+
+      # 图标按密度各给一份（48dp 启动图标 / 108dp 自适应图层），不再把 512px 原图
+      # 复制到 5 个密度目录 —— 那样包里有 20 份全尺寸 PNG，白占约 1 MB。
+      - name: 写入应用图标（四层：旧版 / 圆形 / 自适应前景 / 自适应背景）
+        working-directory: mobile
+        run: |
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p android/app/src/main/res/mipmap-$d
+            cp ../assets/android-icons/$d/ic_launcher.png            android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cp ../assets/android-icons/$d/ic_launcher_round.png      android/app/src/main/res/mipmap-$d/ic_launcher_round.png
+            cp ../assets/android-icons/$d/ic_launcher_foreground.png android/app/src/main/res/mipmap-$d/ic_launcher_foreground.png
+            cp ../assets/android-icons/$d/ic_launcher_background.png android/app/src/main/res/mipmap-$d/ic_launcher_background.png
+          done
+          # Android 8.0+ 走自适应图标：Capacitor 生成的 v26 XML 指向 @color/ic_launcher_background
+          # （白色）与默认前景，必须一起覆盖，否则新系统桌面显示的还是默认图标。
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+          for f in ic_launcher ic_launcher_round; do
+            cat > "android/app/src/main/res/mipmap-anydpi-v26/$f.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@mipmap/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+          done
+          cat > android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#4F46E5</color>
+          </resources>
+          XML
+
+      # 正式签名密钥来自 GitHub Secrets（不进公开仓库）：
+      # 解码到 runner 临时目录，计算证书 SHA-256 与 guard-manifest.json 的 SHA-256，
+      # 这两个指纹会注入 Manifest，原生层启动时拿它们逐个校验。
+      - name: 准备正式签名密钥与防护指纹
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::缺少 Secret: ANDROID_KEYSTORE_BASE64"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::缺少 Secret: ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::缺少 Secret: ANDROID_KEY_ALIAS"; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::缺少 Secret: ANDROID_KEY_PASSWORD"; exit 1; }
+          KS="$RUNNER_TEMP/release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KS"
+          test -s "$KS" || { echo "::error::签名密钥解码失败"; exit 1; }
+          CERT_SHA256=$(keytool -list -v -keystore "$KS" -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" 2>/dev/null | grep 'SHA256:' | head -1 | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          MANIFEST_SHA256=$(sha256sum mobile/www/guard-manifest.json | awk '{print $1}')
+          test -n "$CERT_SHA256" || { echo "::error::读取签名证书指纹失败（密钥/口令/别名不对？）"; exit 1; }
+          test -n "$MANIFEST_SHA256" || { echo "::error::读取 guard-manifest 指纹失败"; exit 1; }
+          echo "GUARD_CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
+          echo "GUARD_MANIFEST_SHA256=$MANIFEST_SHA256" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "证书指纹: $CERT_SHA256"
+          echo "清单指纹: $MANIFEST_SHA256"
+
+      - name: 构建 release APK（正式密钥签名 + 开启原生防护）
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -s "$ANDROID_KEYSTORE_FILE" || { echo "::error::找不到签名密钥文件"; exit 1; }
+          ./gradlew assembleRelease --stacktrace \
+            -Pandroid.injected.signing.store.file="$ANDROID_KEYSTORE_FILE" \
+            -Pandroid.injected.signing.store.type=PKCS12 \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD" \
+            -Pandroid.injected.signing.v1.signing.enabled=true \
+            -Pandroid.injected.signing.v2.signing.enabled=true \
+            -Pandroid.injected.signing.v3.signing.enabled=true \
+            -PguardEnabled=true \
+            -PguardCertSha256="$GUARD_CERT_SHA256" \
+            -PguardManifestSha256="$GUARD_MANIFEST_SHA256"
+
+      # 原生防护核心（guard_sha256/guard_verify）是纯 C++，先在主机上用 g++ 编一份，
+      # 直接拿刚打出来的 APK 跑校验：通过时 rc=0，错误证书/错误清单必须被拒。
+      - name: 主机侧校验原生防护核心（g++ 直接读 APK）
+        working-directory: mobile
+        run: |
+          APK=$(find android/app/build/outputs/apk -name 'app-release.apk' | head -1)
+          test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; exit 1; }
+          g++ -std=c++17 -O2 -I android/app/src/main/cpp \
+            android/app/src/main/cpp/guard_sha256.cpp \
+            android/app/src/main/cpp/guard_verify.cpp \
+            android/app/src/test/native/verify_apk_main.cpp \
+            -lz -o "$RUNNER_TEMP/verify_apk"
+          "$RUNNER_TEMP/verify_apk" selftest
+          "$RUNNER_TEMP/verify_apk" "$APK" "$GUARD_CERT_SHA256" "$GUARD_MANIFEST_SHA256"
+          BAD_CERT_OUT=$("$RUNNER_TEMP/verify_apk" "$APK" "0000000000000000000000000000000000000000000000000000000000000000" "$GUARD_MANIFEST_SHA256" || true)
+          echo "错误证书测试: $BAD_CERT_OUT"
+          echo "$BAD_CERT_OUT" | grep -q 'verify rc=2' || { echo "::error::错误证书没有被原生校验拒绝（期望 rc=2）"; exit 1; }
+          BAD_MANIFEST_OUT=$("$RUNNER_TEMP/verify_apk" "$APK" "$GUARD_CERT_SHA256" "0000000000000000000000000000000000000000000000000000000000000000" || true)
+          echo "错误清单测试: $BAD_MANIFEST_OUT"
+          echo "$BAD_MANIFEST_OUT" | grep -q 'verify rc=4' || { echo "::error::错误清单没有被原生校验拒绝（期望 rc=4）"; exit 1; }
+          echo "原生校验主机自测通过 ✓"
+
+      - name: 校验包名、版本、签名与防护配置
+        working-directory: mobile
+        run: |
+          # 注意：合并后的 Manifest 路径随 AGP 版本变（merged_manifests/merged_manifest
+          # 等），不要硬编码；用 find 定位。实测 2026-12-06：AGP 8.x 下
+          # android/app/build/intermediates/merged_manifest/debug/AndroidManifest.xml
+          # 不存在，导致 test -f 静默失败。
+          MANIFEST=$(find android/app/build/intermediates -name AndroidManifest.xml -path '*merged_manifest*' | head -1)
+          test -n "$MANIFEST" || { echo "::error::找不到合并后的 AndroidManifest.xml"; find android/app/build/intermediates -maxdepth 3 -type d | head -20; exit 1; }
+          echo "Manifest: $MANIFEST"
+          grep -o 'package="[^"]*"' "$MANIFEST"
+          grep -q 'package="com.liixnglinb.chaoxingcheckin"' "$MANIFEST" || {
+            echo "::error::包名不是 com.liixnglinb.chaoxingcheckin"
+            exit 1
+          }
+          APK=$(find android/app/build/outputs/apk -name 'app-release.apk' | head -1)
+          test -n "$APK" && test -f "$APK" || { echo "::error::找不到 APK"; find android/app/build/outputs -name '*.apk' | head; exit 1; }
+          ls -la "$APK"
+          unzip -l "$APK" | head -30
+          cp "$APK" SuperstarCheckin-3.26.11-stable-android.apk
+          # D5：版本号必须是对的（否则覆盖安装被系统拒绝）
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          test -n "$AAPT2" || { echo "::error::找不到 aapt2"; exit 1; }
+          EXPECT_CODE=$(node -p "require('./version.json').versionCode")
+          "$AAPT2" dump badging "$APK" | grep -E "package: name='com.liixnglinb.chaoxingcheckin' versionCode='$EXPECT_CODE' versionName='3.26.11'" || {
+            echo "::error::APK 包名/versionCode/versionName 不对（期望 versionCode=$EXPECT_CODE versionName=3.26.11）"
+            "$AAPT2" dump badging "$APK" | head -2
+            exit 1
+          }
+          # 正式版必须是 release 包：debuggable 会让系统跳过深度优化（v3.20.4 之前一直是这样发的）
+          if "$AAPT2" dump badging "$APK" | grep -q 'application-debuggable'; then
+            echo "::error::APK 是 debuggable 的（不是 release 包）"
+            exit 1
+          fi
+          echo "debuggable=false ✓"
+          # 签名必须是正式发布密钥的指纹（证书指纹已由构建步骤写进 GUARD_CERT_SHA256）
+          # 注意：keytool 输出带冒号大写（如 89:D1:…），apksigner 输出小写无冒号，先归一化再比；
+          # apksigner 的证书信息走 stderr，必须 2>&1 合并进来，否则 grep 永远是空；
+          # 证书行格式随 build-tools 版本变（旧版 "Signer #1 certificate …"，
+          # 新版 "V2 Signer: certificate …"），只 grep 不变的 "certificate SHA-256 digest:"。
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$APKSIGNER" || { echo "::error::找不到 apksigner"; exit 1; }
+          "$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | head -30
+          EXPECTED="$GUARD_CERT_SHA256"
+          ACTUAL=$("$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 | grep 'certificate SHA-256 digest:' | head -1 | awk '{print $NF}' | tr 'A-F' 'a-f')
+          echo "期望签名指纹: $EXPECTED"
+          echo "实际签名指纹: $ACTUAL"
+          test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL" || {
+            echo "::error::APK 签名指纹与正式发布密钥不一致"
+            exit 1
+          }
+          # 防护自检 1：APK 里的 guard-manifest.json 与构建产物完全一致
+          APK_MANIFEST_HASH=$(unzip -p "$APK" assets/public/guard-manifest.json | sha256sum | awk '{print $1}')
+          echo "APK 内清单指纹: $APK_MANIFEST_HASH"
+          test "$APK_MANIFEST_HASH" = "$GUARD_MANIFEST_SHA256" || {
+            echo "::error::APK 内 guard-manifest.json 与构建产物不一致"
+            exit 1
+          }
+          # 防护自检 2：Manifest 里 guard.enabled 必须为 true（否则原生防护不会生效）
+          # 注意：不要用 grep -q 接在管道末尾 —— Actions 默认开启 pipefail，grep -q 提前关闭管道
+          # 会让上游 aapt2 收到 SIGPIPE，整条管道被判失败（实测 2026-12-17）。
+          GUARD_META=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml | grep -A3 'guard.enabled' || true)
+          echo "$GUARD_META"
+          # aapt2 dump xmltree 对布尔型 meta-data 输出的是 `value(0x...) = true`（无引号），
+          # 旧版/字符串型则是 `Raw: "true"`，两种都认。
+          echo "$GUARD_META" | grep -E 'Raw: "true"|=true[[:space:]]*$' > /dev/null || {
+            echo "::error::APK 未启用原生防护（guard.enabled != true）"
+            exit 1
+          }
+          # 防护自检 3：原生库（arm64 + armv7）与 v1 签名文件都必须在 APK 里
+          unzip -l "$APK" > "$RUNNER_TEMP/apk-list.txt"
+          grep -q 'lib/arm64-v8a/libguard.so' "$RUNNER_TEMP/apk-list.txt" || {
+            echo "::error::APK 缺少 arm64-v8a/libguard.so"
+            exit 1
+          }
+          grep -q 'lib/armeabi-v7a/libguard.so' "$RUNNER_TEMP/apk-list.txt" || {
+            echo "::error::APK 缺少 armeabi-v7a/libguard.so"
+            exit 1
+          }
+          grep -qE 'META-INF/.*\.(RSA|EC|DSA)$' "$RUNNER_TEMP/apk-list.txt" || {
+            echo "::error::APK 缺少 v1 签名文件（原生证书校验需要）"
+            exit 1
+          }
+          echo "原生防护配置 ✓"
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperstarCheckin-3.26.11-stable-android
+          path: mobile/SuperstarCheckin-3.26.11-stable-android.apk
+          if-no-files-found: error
+
+      # 每次正式构建成功后，自动更新仓库根目录的 version.json（版本号、APK 体积与 SHA-256），
+      # 供应用内检查更新与下载页核对使用。
+      - name: 更新 version.json
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLIC_REPO: ${{ github.repository }}
+        run: |
+          APK=$(find mobile -maxdepth 1 -name 'SuperstarCheckin-*-stable-android.apk' | head -1)
+          test -n "$APK" || { echo "::error::找不到 APK，无法更新 version.json"; exit 1; }
+          node scripts/sync-public.mjs --apk "$APK" --prefer-release --version-only

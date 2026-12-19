@@ -1,0 +1,172 @@
+/* ==========================================================================
+   打赏作者：签到成功后的顶部小提示 + 设置页打赏分组（支付宝 / 微信收款码）
+   ========================================================================== */
+
+/* 顶部小提示：固定在安全区下方，出现 9 秒后自动收起（点击跳到设置 → 打赏作者） */
+.donate-tip {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  width: calc(100% - 24px);
+  max-width: 560px;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 16px;
+  background: var(--accent-gradient);
+  color: var(--accent-on-gradient);
+  box-shadow: var(--shadow-float);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  transform: translate(-50%, -160%);
+  opacity: 0;
+  transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.26s ease;
+}
+.donate-tip.is-show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+.donate-tip.is-hiding {
+  transform: translate(-50%, -160%);
+  opacity: 0;
+}
+.donate-tip:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.donate-tip-ico {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+}
+.donate-tip-ico svg {
+  width: 17px;
+  height: 17px;
+}
+.donate-tip-text {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.donate-tip-go {
+  flex: none;
+  padding: 5px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.donate-tip-close {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.16);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* 设置页「打赏作者」分组 */
+.donate-hero {
+  padding: 20px 16px 8px;
+  text-align: center;
+}
+.donate-hero-icon {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 10px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.donate-hero-icon svg {
+  width: 28px;
+  height: 28px;
+}
+.donate-hero-title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.donate-hero-sub {
+  margin: 6px auto 0;
+  max-width: 300px;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.donate-qrs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+  padding: 14px 16px 6px;
+}
+.donate-qr-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 10px 8px 12px;
+  text-align: center;
+}
+.donate-qr-card img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  height: auto;
+  max-height: 270px;
+  object-fit: contain;
+  display: block;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.donate-qr-title {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.donate-qr-sub {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.donate-qr-missing {
+  min-height: 130px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface-alt);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  text-align: center;
+}
+.donate-note {
+  padding: 10px 16px 16px;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
