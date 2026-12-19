@@ -67,7 +67,7 @@ ChaoXing Auto Sign · 安卓学习通签到助手
 
 | 端 | 下载 | 说明 |
 |---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.9-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.9-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
+| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.10-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.10-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
 | 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
 
 > 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
@@ -86,15 +86,15 @@ ChaoXing Auto Sign · 安卓学习通签到助手
 
 完整更新日志见 [CHANGELOG.md](CHANGELOG.md)，当前版本号与安装包信息见 [version.json](version.json)。
 
-### v3.26.9（2026-12-18，手势/二维码支持位置要求与 UI/性能稳定性优化）
+### v3.26.10（2026-12-19，手势签到体验优化 + README 应用截图与功能说明）
 
-当前最新正式版，发布页：[v3.26.9](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.9)。
+当前最新正式版，发布页：[v3.26.10](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.10)。
 
-- 手势签到与二维码签到支持老师开启「同时要求位置」：自动复用课程预设位置与定位签名链提交，卡片详情同步显示老师指定地址与范围
-- 优化手势确认体验：去掉读不到手势码时干等 12 秒的问题，快速响应并直接弹出手势输入；多账号手势预校验失败/锁定时立刻熔断，并修复手势签完后卡片残留「手动输入手势」按钮的问题
-- 全面修复数据与资源隐患：本地快照异常保护与切后台即时落盘、扫码相机/Worker 防泄漏、增删账号定时器清理、地图拖拽中断恢复、全部记录快照防误删、空弹层防锁死与诊断日志就地刷新不折叠
-- 渲染与网络优化：修复旧版 WebView 液态玻璃兜底并让「无玻璃」档真正免除 `backdrop-filter` 开销，图片请求去重 + 失败冷却，空闲守护减少无意义重绘，优化更新线路测速
-- 版本号 3.26.9，versionCode 91，签名密钥不变，可直接覆盖安装
+- 手势签到（开发中）继续完善：活动详情读不到明文手势码时，新增微信端 preSign 页兜底读取（仅老师未禁止微信签到且内容为 1~9 不重复明文序列时采用；加密令牌直接丢弃，取到后仍需通过 `checkSignCode` 预校验）
+- 手动输入手势弹层点「确认并签到」改为先向服务端预校验：通过才关闭弹层并提交（跳过重复校验），不通过或被锁定则留在弹层提示重画
+- 检测时记录可读取该活动的账号，手势预校验只使用这些账号，避免用到无关账号的登录态
+- README 参照开源项目排版改版：新增 4 张应用截图，明确当前进度（位置签到、二维码签到已完成可用；手势签到、签到码签到开发中；普通签到、拍照签到请自行在学习通内完成）
+- 版本号 3.26.10，versionCode 92，签名密钥不变，可直接覆盖安装
 
 ---
 
