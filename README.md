@@ -33,6 +33,15 @@ ChaoXing Auto Sign · 安卓学习通签到助手
 >
 > **无广告 · 无会员** —— 全部功能免费，不接任何广告与付费项。
 
+## 📸 应用截图
+
+<p align="center">
+  <img src="assets/screenshots/01-checkin.jpg" alt="签到页" width="23%">
+  <img src="assets/screenshots/02-courses.jpg" alt="课程页" width="23%">
+  <img src="assets/screenshots/03-mine.jpg" alt="我的" width="23%">
+  <img src="assets/screenshots/04-settings.jpg" alt="设置" width="23%">
+</p>
+
 ## 使用
 
 - 前往 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 或 [下载页](https://lxlrwxs.top/checkin/) 下载最新 APK，安装时按系统提示允许「安装未知来源的应用」。
