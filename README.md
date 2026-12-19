@@ -6,77 +6,162 @@
 
 **签到这件小事，不必再费心。**
 
-ChaoXing Auto Sign · 安卓学习通签到助手
+**装在手机上的原生级学习通自动签到 App · 环信 IM 毫秒级直推 · 零配置即用 · 永久免费无广告**
 
 [![Release](https://custom-icon-badges.demolab.com/github/v/release/liixnglinb/Superstar-checkin?style=flat-square&logo=tag&label=%E6%9C%80%E6%96%B0%E7%89%88&labelColor=0d1117&color=2da44e)](https://github.com/liixnglinb/Superstar-checkin/releases)
-[![Platform](https://img.shields.io/badge/platform-Android-2da44e?style=flat-square)](https://github.com/liixnglinb/Superstar-checkin/releases)
+[![Downloads](https://img.shields.io/github/downloads/liixnglinb/Superstar-checkin/total?style=flat-square&label=%E6%80%BB%E4%B8%8B%E8%BD%BD&labelColor=0d1117&color=2da44e)](https://github.com/liixnglinb/Superstar-checkin/releases)
 [![Stars](https://custom-icon-badges.demolab.com/github/stars/liixnglinb/Superstar-checkin?style=flat-square&logo=star&label=Stars&labelColor=0d1117&color=f4a340)](https://github.com/liixnglinb/Superstar-checkin/stargazers)
-[![Last Commit](https://custom-icon-badges.demolab.com/github/last-commit/liixnglinb/Superstar-checkin?style=flat-square&logo=git&label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4&labelColor=0d1117&color=5898ff)](https://github.com/liixnglinb/Superstar-checkin/commits)
+[![Platform](https://img.shields.io/badge/Android-6.0%2B-2da44e?style=flat-square&labelColor=0d1117)](https://github.com/liixnglinb/Superstar-checkin/releases)
+[![Free](https://img.shields.io/badge/%E8%B4%B9%E7%94%A8-%E6%B0%B8%E4%B9%85%E5%85%8D%E8%B4%B9%20%C2%B7%20%E6%97%A0%E5%B9%BF%E5%91%8A-5898ff?style=flat-square&labelColor=0d1117)](https://lxlrwxs.top/checkin/)
+[![Last Commit](https://custom-icon-badges.demolab.com/github/last-commit/liixnglinb/Superstar-checkin?style=flat-square&logo=git&label=%E6%9C%80%E8%BF%91%E6%9B%B4%E6%96%B0&labelColor=0d1117&color=5898ff)](https://github.com/liixnglinb/Superstar-checkin/commits)
 
 <br>
 
-[**下载安卓版**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk) &nbsp;·&nbsp; [**使用介绍**](https://lxlrwxs.top/checkin/intro.html) &nbsp;·&nbsp; [**下载页**](https://lxlrwxs.top/checkin/) &nbsp;·&nbsp; [**更新日志**](#-更新日志)
+[**⬇️ 立即下载最新版 APK**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk) &nbsp;·&nbsp; [**🌐 网页高速下载站**](https://lxlrwxs.top/checkin/) &nbsp;·&nbsp; [**📖 图文使用介绍**](https://lxlrwxs.top/checkin/intro.html) &nbsp;·&nbsp; [**🚀 3 分钟上手**](#-3-分钟极速上手) &nbsp;·&nbsp; [**📝 更新日志**](#-更新日志)
 
 </div>
 
-> [!IMPORTANT]
-> **当前功能进度**
+<br>
+
+> [!TIP]
+> **不需要电脑、不需要服务器、不需要配 Python / 青龙面板、不需要手动抓 Cookie。**
 >
-> - ✅ **位置签到、二维码签到**：已经制作完成，均可正常使用（上课最常用的两种签到方式）。
-> - 🛠️ **手势签到、签到码签到**：目前正在开发中，暂未正式开放；遇到这两类签到请先在学习通 App 内手动签到，也可以先让班级同学互相转告。
-> - 📝 **普通签到、拍照签到**：本软件不代签、不提醒，**请自行在学习通 App 内签到即可**。
+> 直接在安卓手机上装好 App、登录账号、给每门课点一次地图位置，接下来放进后台即可：**老师一发位置签到，毫秒级收到推送并自动完成；遇到二维码签到，点卡片扫码或选相册图即可确认提交**——全部本地直连、系统安全存储加密、**无广告、无会员、永久免费**。
+
+---
+
+## ⚡ 为什么它比同类学习通签到工具更好？
+
+网上常见的学习通签到方案，大多是**命令行脚本、青龙面板/Docker 定时轮询，或是带广告收费的粗糙套壳**。本项目针对真实上课场景打磨了 **90+ 个版本**，核心体验完全不在一个量级：
+
+| 对比维度 | ✨ 学习通签到助手（本项目） | 传统 Python / 青龙面板脚本 | 普通第三方壳 App |
+|---|---|---|---|
+| **上手门槛** | **装 APK 登录即用，3 分钟跑通**，全程可视化地图选点 | 需要服务器/电脑挂机、配环境、抓 Cookie、改 JSON | 常需关注公众号、看广告或填邀请码 |
+| **监听机制** | **环信 IM 长连接实时直推**，老师发签毫秒级到达，辅以班级群漫游补扫 | 定时轮询（延迟 30~60 秒），既容易漏签又频繁刷接口 | 轮询为主，切后台容易断连漏签 |
+| **位置签到真实度** | **GCJ-02 ⇄ BD-09 精准换算 + 10 米随机漂移 + 完整客户端定位签名链（`locationResult`）+ 二次核对补交**，并自动在地图标出老师参考点 | 多数裸传固定坐标，易触发定位异常或距离校验失败 | 坐标偏移不准，缺定位签名链 |
+| **二维码带位置** | **扫码 / 相册识图双通道**，老师开启「同时要求位置」时自动补全课程预设位置与定位签名，支持多账号批量签 | 往往无法方便扫码，或开启位置限制后直接失败 | 多数只支持纯扫码 |
+| **多账号能力** | **单机多账号独立 IM 长连接**，各自只签自己选的课，单号失败互不牵连 | 多账号配置繁琐，极易串课或混用会话 | 多数单账号或需付费解锁多开 |
+| **隐私与费用** | **账号密码仅存手机系统 Keystore（AES 加密）**，直连学习通零中转；**永久免费 · 无广告 · 无会员** | 自行部署较安全，但维护成本高 | 部分收集账号 Cookie 或弹窗收费 |
+| **界面与更新** | **Material You 动态取色 + 液态玻璃 + 纯黑深色主题 + 应用内多镜像自动测速更新** | 黑框命令行 / 无界面 | 界面简陋，更新靠加群找包 |
+
+---
+
+## 🎯 签到支持范围（清晰透明，做强核心）
+
+我们不做花哨却不可靠的「伪功能」，也不替用户乱试错消耗签到机会，而是把**大学课堂最高频、最核心的两种签到**做到极致稳定：
+
+| 签到类型 | 处理方式 | 实际体验说明 |
+|---|---|---|
+| 📍 **位置签到** | ✅ **全自动完成** | 每门课预设一次位置，老师发签后自动在 10 米范围内自然漂移 + 定位签名提交，并推送系统通知；未设位置时挂起卡片并标出老师定位参考点，一键对准补签 |
+| 📷 **二维码签到** | ✅ **扫码 / 相册确认** | 收到推送立刻通知并挂起卡片，支持现场拍照扫码或直接选同学发来的相册二维码；支持老师开启**同时要求位置**，支持勾选指定账号批量提交 |
+| 📝 **普通 / 拍照 / 手势 / 签到码** | ↩️ **官方学习通完成** | 本应用不代签、不打扰、不误触消耗签到机会，遇到时直接回官方学习通 App 完成即可 |
+
+---
+
+## 📸 真实界面预览
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/01-checkin.jpg" alt="签到页" width="100%"><br>
+      <sub><b>签到主页</b><br>守护状态 · 待处理卡片 · 实时记录</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/02-courses.jpg" alt="课程页" width="100%"><br>
+      <sub><b>课程与课表</b><br>今日课表 · 一键地图预设位置</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/03-mine.jpg" alt="我的" width="100%"><br>
+      <sub><b>我的与多账号</b><br>多账号独立守护 · 签到统计</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/04-settings.jpg" alt="设置" width="100%"><br>
+      <sub><b>外观与设置</b><br>Material You · 液态玻璃 · 测速更新</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🚀 3 分钟极速上手
+
+按照下面 4 步走，**不用折腾任何命令行**，马上就能开始自动守护：
+
+1. **下载安装 APK**
+   - 直接点上方 [**⬇️ 立即下载最新版 APK**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk)；如果 GitHub 直连较慢，推荐使用 [**🌐 网页高速下载站（自动测速镜像）**](https://lxlrwxs.top/checkin/)。
+   - 安装时按系统提示允许「安装未知来源的应用」。
+2. **登录账号并开启后台保活（最关键一步）**
+   - 首次启动按引导登录学习通账号（支持添加多个账号）。
+   - 按提示允许 **通知权限** 与 **忽略电池优化 / 允许后台运行**，并在系统最近任务里给 App 上锁——这样锁屏切后台时，环信长连接也能稳稳在线、不错过任何一条推送。
+3. **给每门课设置一次「签到位置」**
+   - 进入「课程」页（或「签到 → 位置签到」）在地图上选一次教室位置即可长期生效。
+   - 💡 **小技巧**：不知道教室精确经纬度？**等老师发一次位置签到时，App 会把老师发布的定位直接标在地图上**，点一下「对准老师位置」即可精准设好，之后这门课就全自动了。
+4. **放进后台，安心上课**
+   - 位置签到全自动完成并弹通知；二维码签到收到提醒后点卡片「扫码 / 相册选图」确认即可。所有签到结果、距离误差与多账号明细都能在「最近签到」里随时点开复查。
+
+> 📖 想要更细致的图文讲解与保活指引？直接查看 [**图文使用介绍页**](https://lxlrwxs.top/checkin/intro.html)。
+
+---
+
+## ✨ 核心特性一览
+
+- **⚡ 环信 IM 毫秒级推送 + 断线漫游补扫**：每个账号独立维护环信长连接，零定时轮询；切网或重连时自动漫游补扫班级群，尽量避免漏签。
+- **🛰️ 完整的定位签名链与防异常细节**：内置 GCJ-02 ⇄ BD-09 坐标互转、5~30 米自然漂移（默认 10 米）、RSA 设备凭据与 `locationResult` 签名提交、10~30 秒随机延迟防扎堆，并在提交后自动二次核对、异常自动补交。
+- **📷 二维码全场景支持**：原生相机 + jsQR Web Worker 离线快速识图，支持相册选图；老师开启「二维码同时要求位置」时自动补带课程预设位置与定位签名。
+- **👥 真正隔离的多账号守护**：一台手机可挂多个学习通账号，按各自课程独立匹配、独立连接，一个账号密码失效或签到失败绝不拖累其他账号。
+- **🔒 本地加密直连，隐私零上传**：账号凭据通过手机系统安全存储（Keystore）生成 AES 密钥本地加密保存，网络请求全部直连学习通官方接口，不经过任何作者自建中转服务器。
+- **🎨 原生级高定外观**：深色 / 浅色 / 跟随系统、纯黑（AMOLED 省电）、Material You 动态取色与自定义主题色、可调液态玻璃分级、字体与字阶调节。
+- **🚀 应用内多源测速更新**：内置 GitHub 与多条高速镜像自动测速，选最快线路一键下载覆盖安装，账号与课程位置无损保留。
+
+---
+
+## 📱 下载与版本选择
+
+| 版本 | 下载入口 | 适用人群与说明 |
+|---|---|---|
+| 🤖 **安卓正式版（推荐）** | [**SuperstarCheckin-3.26.11-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.11-stable-android.apk)<br><sub>备用固定链接：[SuperstarCheckin-stable-android.apk](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk)</sub> | **绝大多数用户首选** · 体积约 4.8 MB · 正式签名 release 包 · Android 6.0+ · 支持直接覆盖升级并保留全部数据 |
+| 🌐 **网页高速下载站** | [**lxlrwxs.top/checkin**](https://lxlrwxs.top/checkin/) | **国内网络推荐** · 自动测速选最快镜像源下载，无需科学上网 |
+| 🧪 **安卓预览版** | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 内置独立 Chromium 内核 · 高刷体验 · 独立包名可与正式版共存（适合系统 WebView 过旧的机型） |
 
 > [!NOTE]
-> 学习通签到助手是一款面向学生的 Android 学习通（超星）签到工具。App 装在手机上常驻后台，通过 **IM 实时推送** 监听老师发布的签到：**位置签到自动完成**、**二维码签到扫码确认**。
->
-> 支持多账号、课程列表、地图选点、主题外观与应用内更新；只提供 Android 正式版与自带 Chromium 内核的 Android 预览版（Android 6.0+），不支持 iPhone、iPad、鸿蒙 NEXT 与 Windows。
->
-> **无广告 · 无会员** —— 全部功能免费，不接任何广告与付费项。
+> **平台与升级说明**
+> - **支持平台**：仅支持 **Android 6.0+**；不支持 iPhone / iPad（iOS 已下线）、鸿蒙 NEXT 与 Windows（桌面版已于 v3.23.14 停止发布，历史包仍留存于 Releases）。
+> - **覆盖升级**：**v3.26.2 及之后版本均采用同一签名密钥，直接覆盖安装即可，账号、预设位置与签到记录全部保留**；若你仍停留在 v3.23.20 及更早版本，因签名更换需先卸载旧版再装新版。
 
-## 📸 应用截图
+---
 
-<p align="center">
-  <img src="assets/screenshots/01-checkin.jpg" alt="签到页" width="23%">
-  <img src="assets/screenshots/02-courses.jpg" alt="课程页" width="23%">
-  <img src="assets/screenshots/03-mine.jpg" alt="我的" width="23%">
-  <img src="assets/screenshots/04-settings.jpg" alt="设置" width="23%">
-</p>
+## ❓ 常见问题速查
 
-## 使用
+<details>
+<summary><b>1. 锁屏或切到后台后收不到签到提醒怎么办？</b></summary>
 
-- 前往 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases) 或 [下载页](https://lxlrwxs.top/checkin/) 下载最新 APK，安装时按系统提示允许「安装未知来源的应用」。
-- 首次启动按引导登录学习通账号，并允许**通知**与**后台运行**（关闭电池优化），这样切到后台也能收到签到提醒。
-- **位置签到**：在「课程」或「签到」里给每门课设置一次「签到位置」（地图选点），老师发布位置签到时会自动完成。
-- **二维码签到**：收到提醒后打开 App 点「扫码」，拍二维码或从相册选图，确认后完成。
-- **普通签到 / 拍照签到**：打开学习通 App 自行签到即可；**手势签到 / 签到码签到**正在开发中，也请先在学习通 App 内完成。
+安卓各家厂商（小米 / 华为 / OPPO / vivo / 一加等）默认会清理后台长连接。请在系统设置中为「学习通签到助手」完成三项授权：
+1. **允许通知**（开启横幅与锁屏通知）；
+2. **电池优化设为「无限制 / 不优化」**，并允许「后台高耗电 / 自启动」；
+3. 在系统最近任务界面**下拉或点右上角给 App 加锁**。
 
-## 功能
+</details>
 
-- **位置签到（已完成 · 可用）**：每门课设一次预设位置，老师发布后自动在 10 米范围内随机漂移提交，签完发系统通知；没设位置时会提醒你选一次。
-- **二维码签到（已完成 · 可用）**：收到后挂起卡片并提醒，扫码 / 相册识图后确认签到；可只签指定账号，二维码 10 分钟内有效。
-- **IM 实时推送**：每个账号一条环信长连接，老师一发布签到手机立刻收到，不靠定时轮询。
-- **多账号**：一台手机挂多个学习通账号，各自只签自己选的课，失败互不影响。
-- **普通签到 / 拍照签到**：不代签、不提醒，请自行在学习通 App 内签到即可。
-- **手势签到 / 签到码签到**：正在开发中，暂未正式开放；可先让班级同学互相转告，遇到请在学习通 App 内手动签到。
-- **课程课表**：今日课表 / 全部课程两段切换，课程封面、任课老师、班级群与签到记录一目了然。
-- **外观可调**：深色 / 浅色 / 跟随系统、纯黑、主题色（Material You 与自定义色）、液态玻璃、字体与字阶。
-- **应用内更新**：检查更新 → 测速选最快镜像源 → 下载安装，老版本直接覆盖。
-- **隐私安全**：账号密码在手机本地加密存储，不上传任何服务器；无广告、无会员。
+<details>
+<summary><b>2. 账号密码安全吗？会不会上传到第三方服务器？</b></summary>
 
-## 📱 下载
+**绝对不会。** 你的账号密码与会话 Cookie 仅通过手机系统安全存储（Android Keystore）AES 加密后保存在本机应用私有目录，所有签到与课程请求均由手机**直接访问学习通官方接口**，不存在任何中转或收集服务器。
 
-| 端 | 下载 | 说明 |
-|---|---|---|
-| 🤖 安卓正式版 | [**SuperstarCheckin-3.26.10-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.10-stable-android.apk) | 正式版（release）包，体积最小、最推荐；可直接安装；从 v3.23.20 及以前升级须先卸载旧版（签名已更换） |
-| 🤖 安卓预览版 | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 自带 Chromium 内核 · 高刷；从预发布 Release 下载 |
+</details>
 
-> 全部版本见 [Releases](https://github.com/liixnglinb/Superstar-checkin/releases)。网页下载页：[lxlrwxs.top/checkin](https://lxlrwxs.top/checkin/) · 图文使用介绍：[lxlrwxs.top/checkin/intro.html](https://lxlrwxs.top/checkin/intro.html)
->
-> 🖥️ Windows 桌面版已停止发布：v3.23.14 起不再提供安装包，历史版本仍可在 Releases 里下载。
->
-> 🍎 iOS 版已下线，不再提供 iPhone / iPad 安装包。
->
-> **升级提示**：v3.26.2 起后续新版本可直接覆盖安装；从 v3.23.20 及更早版本升级必须先卸载旧版（签名密钥已更换），卸载会清空本地账号、位置与签到记录。
+<details>
+<summary><b>3. 为什么不支持手势签到、拍照签到或签到码签到？</b></summary>
+
+学习通服务端对普通学生账号不下发明文手势码与签到码（仅教师 / 助教 / 课程创建者可见），在没有老师权限的前提下无法实现真正意义上的全自动；拍照签到同样依赖现场实拍。为了避免误触消耗签到机会，本应用专注把**位置签到（自动）**与**二维码签到（扫码/相册确认）**做到最稳，其他类型直接回官方学习通完成即可。
+
+</details>
+
+<details>
+<summary><b>4. 遇到问题怎么高效反馈？</b></summary>
+
+进入 App 右上角「设置 → 诊断与日志」复制脱敏后的诊断信息（提交前请再次确认不含个人账号密码），连同软件版本号和安卓机型一起提交到 [Issues](https://github.com/liixnglinb/Superstar-checkin/issues)，便于快速定位修复。
+
+</details>
 
 ---
 
@@ -86,15 +171,14 @@ ChaoXing Auto Sign · 安卓学习通签到助手
 
 完整更新日志见 [CHANGELOG.md](CHANGELOG.md)，当前版本号与安装包信息见 [version.json](version.json)。
 
-### v3.26.10（2026-12-19，手势签到体验优化 + README 应用截图与功能说明）
+### v3.26.11（2026-12-19，下线手势签到，聚焦位置与二维码签到）
 
-当前最新正式版，发布页：[v3.26.10](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.10)。
+当前最新正式版，发布页：[v3.26.11](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.11)。
 
-- 手势签到（开发中）继续完善：活动详情读不到明文手势码时，新增微信端 preSign 页兜底读取（仅老师未禁止微信签到且内容为 1~9 不重复明文序列时采用；加密令牌直接丢弃，取到后仍需通过 `checkSignCode` 预校验）
-- 手动输入手势弹层点「确认并签到」改为先向服务端预校验：通过才关闭弹层并提交（跳过重复校验），不通过或被锁定则留在弹层提示重画
-- 检测时记录可读取该活动的账号，手势预校验只使用这些账号，避免用到无关账号的登录态
-- README 参照开源项目排版改版：新增 4 张应用截图，明确当前进度（位置签到、二维码签到已完成可用；手势签到、签到码签到开发中；普通签到、拍照签到请自行在学习通内完成）
-- 版本号 3.26.10，versionCode 92，签名密钥不变，可直接覆盖安装
+- **下线手势签到功能**：因学习通服务端仅对教师 / 助教 / 课程创建者下发明文手势码、普通学生账号无法自动读取，彻底移除核心引擎与移动端的手势签到逻辑、微信端取码接口、待确认卡片及九宫格输入弹层，代码与安装包更轻更稳
+- **聚焦位置签到与二维码签到**：完整保留位置签到全自动（课程预设位置 + 百度 BD-09 换算 + 10 米随机漂移 + 客户端定位签名链）与二维码签到（扫码/相册识图确认，支持老师开启「同时要求位置」）；普通 / 拍照 / 手势 / 签到码均不代签、不打扰
+- **全面重构仓库首页介绍**：新增与传统脚本/壳 App 的对比矩阵、清晰的签到支持范围表、3 分钟极速上手指南、核心特性拆解与常见问题速查
+- 版本号 3.26.11，versionCode 93，签名密钥不变，可直接覆盖安装
 
 ---
 
@@ -122,6 +206,6 @@ ChaoXing Auto Sign · 安卓学习通签到助手
 
 <div align="center">
 
-**如果这个软件帮到了你，欢迎点个 [Star](https://github.com/liixnglinb/Superstar-checkin/stargazers) ⭐**
+**如果这个软件真切帮到了你，欢迎点个 [Star](https://github.com/liixnglinb/Superstar-checkin/stargazers) ⭐ 支持持续维护，也欢迎分享给身边的同学**
 
 </div>
