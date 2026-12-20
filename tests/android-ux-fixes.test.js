@@ -142,6 +142,13 @@ test('P3：小字号 / 主题预览 / 分享触控 / Toast 停留 / 分享入口
   assert.ok(app.includes('el.onclick = () =>'), 'Toast 应支持点击收起')
   assert.ok(app.includes("setHeaderVisible(shareBtn, next === 'checkin')"), '分享按钮只保留在签到页')
   assert.ok(app.includes("aria-pressed"), '色板应同步 aria-pressed')
+  // 右上角分享：每次打开实时同步最新安卓正式版链接，分享文案去掉「纯开源无广告」
+  assert.ok(app.includes('fetchLatestStableApk()'), '分享弹窗每次打开应实时拉取最新正式版安卓包直链')
+  assert.ok(app.includes('data-share-stable="1"'), '分享弹窗应就地更新安卓正式版下载链接')
+  assert.ok(!app.includes('纯开源无广告'), '复制分享文案不应再包含「纯开源无广告」')
+  const updateTs = read('mobile/src/update.ts')
+  assert.ok(updateTs.includes('export async function fetchLatestStableApk'), 'update.ts 应导出最新安卓包链接拉取方法')
+  assert.ok(updateTs.includes('VERSION_JSON_URL'), '拉取最新安卓包链接应支持 version.json 限流兜底')
 })
 
 test('排版复查：分组页切回不串内容、签到时间不拆行、长说明不省略', () => {

@@ -3,7 +3,7 @@
  * 把更新日志、版本信息与 README 最新更新说明同步到公开仓库（30 颗星的 Superstar-checkin）。
  *
  * 用法（在仓库根目录执行）：
- *   PUBLIC_REPO_TOKEN=xxx node scripts/sync-public.mjs --apk mobile/SuperstarCheckin-3.26.11-stable-android.apk
+ *   PUBLIC_REPO_TOKEN=xxx node scripts/sync-public.mjs --apk mobile/SuperstarCheckin-3.26.12-stable-android.apk
  *   或者不传 APK，直接指定已有安装包信息：--size 4968326 --sha <sha256>
  *
  * CI 在构建校验通过后自动调用本脚本；每次成功构建都会在公开仓库留下一次文档/版本信息提交，

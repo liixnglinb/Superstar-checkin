@@ -230,6 +230,61 @@ export async function checkForUpdate(current: string = APP_VERSION): Promise<Upd
   }
 }
 
+const VERSION_JSON_URL = `https://raw.githubusercontent.com/${REPO}/main/version.json`
+
+/** 带超时的 JSON 拉取，避免分享弹窗长时间等待 */
+async function fetchJsonWithTimeout(url: string, headers: Record<string, string>, timeoutMs = 5000): Promise<any | null> {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
+  try {
+    const res = await fetch(url, {
+      headers,
+      cache: 'no-store',
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    })
+    if (!res.ok) return null
+    return await res.json()
+  } catch {
+    return null
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * 拉取最新正式版安卓包直链（给右上角分享面板实时同步用）：
+ * 优先查 GitHub Releases latest 拿带版本号的正式包直链；接口限流/失败时回退读仓库 version.json。
+ */
+export async function fetchLatestStableApk(): Promise<{ version: string; url: string } | null> {
+  const data = await fetchJsonWithTimeout(LATEST_API, { Accept: 'application/vnd.github+json' })
+  if (data) {
+    const version = String(data?.tag_name || '').replace(/^v/i, '').trim()
+    const assets: any[] = Array.isArray(data?.assets) ? data.assets : []
+    const apks = assets.filter((a) => typeof a?.name === 'string' && a.name.endsWith('.apk'))
+    const versioned = version
+      ? apks.find((a) => a.name === `SuperstarCheckin-${version}-stable-android.apk`)
+      : null
+    const fixed = apks.find((a) => a.name === FIXED_APK_NAME)
+    const picked = versioned || fixed || apks[0]
+    const url = typeof picked?.browser_download_url === 'string' ? picked.browser_download_url.trim() : ''
+    if (url) return { version, url }
+  }
+  const meta = await fetchJsonWithTimeout(VERSION_JSON_URL, {})
+  if (meta && typeof meta === 'object') {
+    const version = String(meta.versionName || '').replace(/^v/i, '').trim()
+    const apkFile = typeof meta.apkFile === 'string' ? meta.apkFile.trim() : ''
+    if (version && apkFile && apkFile.endsWith('.apk')) {
+      return {
+        version,
+        url: `${REPO_URL}/releases/download/v${version}/${apkFile}`,
+      }
+    }
+    const dl = typeof meta.downloadUrl === 'string' ? meta.downloadUrl.trim() : ''
+    if (dl) return { version, url: dl }
+  }
+  return null
+}
+
 /**
  * 预览版（自带 Chromium 内核）的更新通道：只认带 -preview.N 的预发布和预览包，绝不下载正式版。
  * currentTag 形如 3.21.17-preview.1（打包时注入 window.__VOYRA_PREVIEW__）。

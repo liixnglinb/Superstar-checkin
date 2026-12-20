@@ -119,7 +119,7 @@
 
 | 版本 | 下载入口 | 适用人群与说明 |
 |---|---|---|
-| 🤖 **安卓正式版（推荐）** | [**SuperstarCheckin-3.26.11-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.11-stable-android.apk)<br><sub>备用固定链接：[SuperstarCheckin-stable-android.apk](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk)</sub> | **绝大多数用户首选** · 体积约 4.7 MB · 正式签名 release 包 · Android 6.0+ · 支持直接覆盖升级并保留全部数据 |
+| 🤖 **安卓正式版（推荐）** | [**SuperstarCheckin-3.26.12-stable-android.apk**](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-3.26.12-stable-android.apk)<br><sub>备用固定链接：[SuperstarCheckin-stable-android.apk](https://github.com/liixnglinb/Superstar-checkin/releases/latest/download/SuperstarCheckin-stable-android.apk)</sub> | **绝大多数用户首选** · 体积约 4.7 MB · 正式签名 release 包 · Android 6.0+ · 支持直接覆盖升级并保留全部数据 |
 | 🌐 **网页高速下载站** | [**lxlrwxs.top/checkin**](https://lxlrwxs.top/checkin/) | **国内网络推荐** · 自动测速选最快镜像源下载，无需科学上网 |
 | 🧪 **安卓预览版** | [Releases 预发布区](https://github.com/liixnglinb/Superstar-checkin/releases) | 内置独立 Chromium 内核 · 高刷体验 · 独立包名可与正式版共存（适合系统 WebView 过旧的机型） |
 
@@ -201,9 +201,17 @@ npm run security:check            # 扫描暂存文件的敏感信息（pre-comm
 商业化收口改动：数据容错、入参校验、安全响应头、DPAPI 加密 AppSecret、启动提速 66%、
 61 条回归测试、安装版数据迁出程序目录）。以下为各版本的用户向说明。
 
+### v3.26.12（2026-12-20，分享面板实时同步最新安卓下载链接）
+
+当前最新正式版，发布页：[v3.26.12](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.12)。
+
+- **右上角分享实时更新最新安卓下载链接**：每次打开分享弹窗自动从 GitHub 最新正式版同步最新下载直链（接口限流时自动回退 `version.json`，离线兜底固定 `latest` 直链），点卡片或复制分享文案都能拿到最新版地址
+- **精简复制分享文案**：去掉复制分享文案里的「纯开源无广告」字样
+- 版本号 3.26.12，versionCode 94，签名密钥不变，可直接覆盖安装
+
 ### v3.26.11（2026-12-19，下线手势签到，聚焦位置与二维码签到）
 
-当前最新正式版，发布页：[v3.26.11](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.11)。
+发布页：[v3.26.11](https://github.com/liixnglinb/Superstar-checkin/releases/tag/v3.26.11)。
 
 - **下线手势签到功能**：因学习通服务端仅对教师 / 助教 / 课程创建者下发明文手势码、普通学生账号无法自动读取，彻底移除核心引擎与移动端的手势签到逻辑、微信端取码接口、待确认卡片及九宫格输入弹层，代码与安装包更轻更稳
 - **聚焦位置签到与二维码签到**：完整保留位置签到全自动（课程预设位置 + 百度 BD-09 换算 + 10 米随机漂移 + 客户端定位签名链）与二维码签到（扫码/相册识图确认，支持老师开启「同时要求位置」）；普通 / 拍照 / 手势 / 签到码均不代签、不打扰

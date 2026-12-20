@@ -29,6 +29,7 @@ import { saveDonateQr } from './donate-native'
 import {
   checkForUpdate,
   checkPreviewUpdate,
+  fetchLatestStableApk,
   readAutoUpdate,
   writeAutoUpdate,
   rankSources,
@@ -4349,17 +4350,28 @@ const DOWNLOAD_PAGE_URL = 'https://lxlrwxs.top/checkin/'
 
 
 
-/** 安卓正式版下载地址：别人点开就能直接在浏览器下载（体积最小，最推荐） */
+/** 安卓正式版默认下载地址（兜底固定直链，始终指向 GitHub 最新正式版） */
 const ANDROID_STABLE_URL = `${REPO_URL}/releases/latest/download/SuperstarCheckin-stable-android.apk`
 /** 预览版（自带 Chromium 内核）的下载地址：GitHub 预发布，发新版时一起改 */
 const PREVIEW_APK_URL = `${REPO_URL}/releases/download/v3.21.19-preview.3/SuperstarCheckin-3.21.19-preview.3-openwebview.apk`
-/** 复制出去发给朋友的一段话：安卓两个版本 + 下载页一次带全 */
-const SHARE_TEXT = [
-  '学习通签到助手｜自动监听课程签到（位置 / 二维码），纯开源无广告。',
-  `安卓正式版（最推荐，体积最小）：${ANDROID_STABLE_URL}`,
-  `安卓预览版（自带 Chromium 内核）：${PREVIEW_APK_URL}`,
-  `下载页：${DOWNLOAD_PAGE_URL}`,
-].join('\n')
+/** 实时同步到的最新正式版安卓包信息（每次点右上角分享都会刷新） */
+let latestStableShare: { version: string; url: string } = {
+  version: '',
+  url: ANDROID_STABLE_URL,
+}
+let shareFetchGen = 0
+let shareRefreshPromise: Promise<void> | null = null
+
+/** 复制出去发给朋友的一段话：始终带入最新安卓正式版链接 + 预览版 + 下载页 */
+function buildShareText(stableUrl: string, stableVersion?: string): string {
+  const verSuffix = stableVersion ? ` v${stableVersion}` : ''
+  return [
+    '学习通签到助手｜自动监听课程签到（位置 / 二维码）',
+    `安卓正式版${verSuffix}（最推荐，体积最小）：${stableUrl}`,
+    `安卓预览版（自带 Chromium 内核）：${PREVIEW_APK_URL}`,
+    `下载页：${DOWNLOAD_PAGE_URL}`,
+  ].join('\n')
+}
 /** 复制文本到剪贴板：优先 navigator.clipboard，失败退回 textarea + execCommand（WebView 兜底） */
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -4384,38 +4396,69 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
     return false
   }
 }
-const SHARE_LINKS = [
-  {
-    name: '安卓正式版',
-    sub: '体积最小 · 点击复制下载链接',
-    url: ANDROID_STABLE_URL,
-    icon: ICON_PHONE_24,
-    /** 点卡片直接复制下载地址（不跳浏览器）：朋友收到链接点开就能下载 */
-    copyOnly: true,
-  },
-  {
-    name: '安卓预览版',
-    sub: '自带 Chromium 内核 · 高刷',
-    url: PREVIEW_APK_URL,
-    icon: ICON_PHONE_24,
-  },
-  {
-    name: '下载页',
-    sub: 'lxlrwxs.top/checkin',
-    url: DOWNLOAD_PAGE_URL,
-    icon: ICON_GLOBE_24,
-  },
-]
-/** 分享弹窗：精简到一屏展示；安卓正式版卡片点一下复制链接，主按钮复制完整分享文案 */
+function getShareLinks() {
+  const sub = latestStableShare.version
+    ? `最新版 v${latestStableShare.version} · 点击复制下载链接`
+    : '体积最小 · 点击复制最新下载链接'
+  return [
+    {
+      name: '安卓正式版',
+      sub,
+      url: latestStableShare.url,
+      icon: ICON_PHONE_24,
+      /** 点卡片直接复制下载地址（不跳浏览器）：朋友收到链接点开就能下载 */
+      copyOnly: true,
+      isStable: true,
+    },
+    {
+      name: '安卓预览版',
+      sub: '自带 Chromium 内核 · 高刷',
+      url: PREVIEW_APK_URL,
+      icon: ICON_PHONE_24,
+      isStable: false,
+    },
+    {
+      name: '下载页',
+      sub: 'lxlrwxs.top/checkin',
+      url: DOWNLOAD_PAGE_URL,
+      icon: ICON_GLOBE_24,
+      isStable: false,
+    },
+  ]
+}
+/** 分享弹窗：每次打开实时拉取最新正式版安卓包链接；点卡片复制链接，主按钮复制完整分享文案 */
 function openShare(): void {
-  const rows = SHARE_LINKS.map(
-    (l) => `
-    <button class="share-link" type="button" ${l.copyOnly ? `data-copy-url="${esc(l.url)}"` : `data-rel-url="${esc(l.url)}"`}>
+  const gen = ++shareFetchGen
+  const refreshPromise = fetchLatestStableApk()
+    .then((info) => {
+      if (!info || !info.url) return
+      latestStableShare = info
+      if (gen !== shareFetchGen) return
+      const btn = document.querySelector<HTMLElement>('#modal-layer [data-share-stable="1"]')
+      if (!btn) return
+      btn.setAttribute('data-copy-url', info.url)
+      const subEl = btn.querySelector<HTMLElement>('.share-meta small')
+      if (subEl) {
+        subEl.textContent = info.version
+          ? `最新版 v${info.version} · 点击复制下载链接`
+          : '体积最小 · 点击复制最新下载链接'
+      }
+    })
+    .catch(() => {
+      /* 离线或限流时保留兜底 latest 链接 */
+    })
+  shareRefreshPromise = refreshPromise
+
+  const rows = getShareLinks()
+    .map(
+      (l) => `
+    <button class="share-link" type="button" ${l.isStable ? 'data-share-stable="1" ' : ''}${l.copyOnly ? `data-copy-url="${esc(l.url)}"` : `data-rel-url="${esc(l.url)}"`}>
       <span class="share-ico" aria-hidden="true">${l.icon}</span>
       <span class="share-meta"><b>${esc(l.name)}</b><small>${esc(l.sub)}</small></span>
       <span class="share-arrow" aria-hidden="true">${ICON_CHEV_16}</span>
     </button>`,
-  ).join('')
+    )
+    .join('')
   openConfirm({
     title: '',
     msg: '',
@@ -4423,7 +4466,7 @@ function openShare(): void {
       <span class="share-badge" aria-hidden="true">${ICON_SHARE_24}</span>
       <h3 class="share-title">分享给朋友</h3>
       <p class="share-text">如果觉得这个软件好用，就分享给朋友吧。</p>
-      <p class="share-hint">点「安卓正式版」复制下载链接即可</p>
+      <p class="share-hint">点「安卓正式版」复制最新下载链接即可</p>
       <div class="share-links">${rows}</div>
       <div class="share-star">
         <p class="share-star-text"><span class="share-star-ico" aria-hidden="true">${ICON_STAR_24}</span>觉得有用的话，去 GitHub 点个星吧</p>
@@ -4437,7 +4480,9 @@ function openShare(): void {
     cancelLabel: '关闭',
     danger: false,
     onConfirm: async () => {
-      const ok = await copyTextToClipboard(SHARE_TEXT)
+      // 若本次打开刚触发的最新版查询仍在路上，最多等 800ms 拿到最新直链再复制
+      await Promise.race([refreshPromise, new Promise((r) => setTimeout(r, 800))])
+      const ok = await copyTextToClipboard(buildShareText(latestStableShare.url, latestStableShare.version))
       if (ok) toast('已复制，去发给朋友吧')
       else toast('复制失败：请长按链接手动复制', 'error')
     },
@@ -5427,10 +5472,17 @@ function bindModal(): void {
   root.querySelectorAll<HTMLElement>('[data-rel-url]').forEach((b) =>
     b.addEventListener('click', () => void openExternal(b.getAttribute('data-rel-url') || RELEASES_URL)),
   )
-  // 分享弹窗里的「复制下载地址」卡片（安卓正式版）：点一下把直链复制走，不跳浏览器
+  // 分享弹窗里的「复制下载地址」卡片（安卓正式版）：点一下把最新直链复制走，不跳浏览器
   root.querySelectorAll<HTMLElement>('[data-copy-url]').forEach((b) =>
     b.addEventListener('click', async () => {
-      const ok = await copyTextToClipboard(b.getAttribute('data-copy-url') || '')
+      if (b.getAttribute('data-share-stable') === '1' && shareRefreshPromise) {
+        await Promise.race([shareRefreshPromise, new Promise((r) => setTimeout(r, 800))])
+      }
+      const url =
+        b.getAttribute('data-share-stable') === '1'
+          ? latestStableShare.url
+          : b.getAttribute('data-copy-url') || ''
+      const ok = await copyTextToClipboard(url)
       toast(ok ? '下载链接已复制' : '复制失败，请长按链接手动复制', ok ? 'info' : 'error')
     }),
   )
